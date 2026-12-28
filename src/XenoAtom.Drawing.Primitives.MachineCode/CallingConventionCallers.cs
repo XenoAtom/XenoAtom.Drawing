@@ -9,6 +9,7 @@ namespace XenoAtom.Drawing.MachineCode;
 public static class CallingConventionCallers
 {
     [MethodImpl(MethodImplOptions.NoInlining)]
+    [StackLimit("System V passes a struct with vectors in memory", UnixX64 = 2)]
     public static PointF64 PointF64(PointF64 from, PointF64 to, double amount) => from + (to - from) * amount;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -19,7 +20,7 @@ public static class CallingConventionCallers
     public static Point32 Point32(Point32 from, Size32 offset) => from + offset + offset;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    [StackLimit("System V passes a struct with vectors in memory", UnixX64 = 2)]
+    [StackLimit("System V passes a struct with vectors in memory", UnixX64 = 3)]
     public static RectF64 RectF64(RectF64 rect, SizeF64 offset) => rect.Offset(offset);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -27,7 +28,7 @@ public static class CallingConventionCallers
     public static RectF64 RectF64Intersect(RectF64 left, RectF64 right) => Drawing.RectF64.Intersect(left, right);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    [StackLimit("System V passes a struct with vectors in memory", UnixX64 = 2)]
+    [StackLimit("System V passes a struct with vectors in memory", UnixX64 = 3)]
     public static bool RectF64Contains(RectF64 rect, PointF64 point) => rect.Contains(point);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -55,6 +56,7 @@ public static class CallingConventionCallers
     public static Matrix4x4F64 Matrix4x4F64(in Matrix4x4F64 left, in Matrix4x4F64 right) => left * right;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    [StackLimit("System V passes a struct with vectors in memory", UnixX64 = 1)]
     public static double Matrix4x4F64Transform(in Matrix4x4F64 matrix, PointF64 point)
     {
         var (x, y, z, w) = matrix.Transform(point);

@@ -115,6 +115,7 @@ public static class UsageCallers
 
     /// <summary>Makes a rectangle of numbers.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
+    [StackLimit("Windows passes the fifth argument in memory", WindowsX64 = 1)]
     public static void FromNumbers(double left, double top, double right, double bottom, ref RectF64 result) => result = new RectF64(left + 1, top + 1, right - 1, bottom - 1);
 
     /// <summary>Hands a rectangle over to a method, and needs it afterwards.</summary>
@@ -131,6 +132,7 @@ public static class UsageCallers
     /// <summary>Moves a rectangle on its way to another one, so that its center stays at a place.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     [InstructionLimit(65)]
+    [StackLimit("Windows passes the fifth argument in memory", WindowsX64 = 1)]
     public static void Animate(ref RectF64 from, ref RectF64 to, ref PointF64 center, double time, ref RectF64 result)
     {
         var rect = RectF64.Lerp(from, to, Math.Min(time, 1));
