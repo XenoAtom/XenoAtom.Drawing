@@ -40,6 +40,8 @@ internal static class DrawingCases
         {
             yield return ($"Lerp {interpolation}", () => Lerp(colors, result, interpolation));
         }
+        var opaque = Array.ConvertAll(colors, color => color.WithAlpha(1));
+        yield return ("Lerp opaque", () => Lerp(opaque, result, ColorSpace.Linear));
 
         // Small enough for the cache of the processor.
         var size = new Size32(256, 128);

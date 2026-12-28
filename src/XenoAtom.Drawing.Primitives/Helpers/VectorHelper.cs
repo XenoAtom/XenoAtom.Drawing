@@ -18,16 +18,17 @@ internal static class VectorHelper
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector128<double> Lerp(Vector128<double> from, Vector128<double> to, double amount)
     {
-        var (end, way) = amount < 0.5 ? (from, amount) : (to, amount - 1);
-        return end + (to - from) * way;
+        // Before the branch, so that the processor subtracts while it finds out where to go.
+        var difference = to - from;
+        return amount < 0.5 ? from + difference * amount : to + difference * (amount - 1);
     }
 
     /// <inheritdoc cref="Lerp(Vector128{double}, Vector128{double}, double)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector128<float> Lerp(Vector128<float> from, Vector128<float> to, float amount)
     {
-        var (end, way) = amount < 0.5f ? (from, amount) : (to, amount - 1);
-        return end + (to - from) * way;
+        var difference = to - from;
+        return amount < 0.5f ? from + difference * amount : to + difference * (amount - 1);
     }
 
     /// <summary>

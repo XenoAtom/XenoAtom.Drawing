@@ -311,12 +311,8 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Color Lerp(Color from, Color to, double amount)
     {
-        // The same formula as in LerpAlpha gives the alpha. If both are equal, as for two opaque colors, the light goes as far as the alpha.
-        var color = VectorHelper.Lerp(from._values, to._values, (float)amount);
-        float toAlpha = to.A, alpha = color.GetElement(3);
-        return from.A == toAlpha || alpha == 0
-            ? new(color)
-            : new(VectorHelper.Lerp(from._values, to._values, toAlpha * (float)amount / alpha).WithElement(3, alpha));
+        var (alpha, weight) = LerpAlpha(from.A, to.A, (float)amount);
+        return new(VectorHelper.Lerp(from._values, to._values, weight).WithElement(3, alpha));
     }
 
     /// <summary>Interpolates between two colors in a space of your choice.</summary>
@@ -511,8 +507,13 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static (float Alpha, float Weight) LerpAlpha(float from, float to, float amount)
     {
+        // As for two opaque colors.
+        if (from == to)
+        {
+            return (to, amount);
+        }
         var alpha = amount < 0.5f ? from + (to - from) * amount : to + (to - from) * (amount - 1);
-        return (alpha, alpha == 0 || from == to ? amount : to * amount / alpha);
+        return (alpha, alpha == 0 ? amount : to * amount / alpha);
     }
 
     /// <summary>Compares the numbers of two colors. <c>NaN</c> is never equal.</summary>
