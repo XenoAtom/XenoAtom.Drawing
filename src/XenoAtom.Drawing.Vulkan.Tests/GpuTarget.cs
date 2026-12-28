@@ -63,9 +63,12 @@ internal sealed class GpuTarget : IDisposable
     }
 
     /// <summary>Submits such a recording, waits for the GPU, and returns the pixels.</summary>
-    public unsafe T[] Submit<T>(CommandBuffer commands) where T : unmanaged
+    public T[] Submit<T>(CommandBuffer commands) where T : unmanaged => Submit<T>(new SubmitDescription { CommandBuffers = [commands] });
+
+    /// <summary>Submits such a recording with textures or semaphores from elsewhere, waits for the GPU, and returns the pixels.</summary>
+    public unsafe T[] Submit<T>(in SubmitDescription description) where T : unmanaged
     {
-        _device.Submit(commands).Wait();
+        _device.Submit(description).Wait();
         var mapped = _device.Map(_staging, MapMode.Read);
         var pixels = new T[_staging.Width * _staging.Height];
         for (var y = 0; y < _staging.Height; y++)
