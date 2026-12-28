@@ -31,6 +31,8 @@ public sealed partial class VulkanRenderer : IDisposable
     // What stays on the GPU for later frames, if the last one does not need more: 64 MB.
     internal const int MaxKeptEdges = 1 << 23;
 
+    private const uint NvidiaVendorId = 0x10DE;
+
     // The second color of a pixel says how much of each color of the target it hides.
     private static readonly BlendStateDescription s_subpixelBlend = new(RgbaFloat.Black, new BlendAttachmentDescription(
         true, BlendFactor.One, BlendFactor.InverseSource1Color, BlendFunction.Add, BlendFactor.One, BlendFactor.InverseSource1Alpha, BlendFunction.Add));
@@ -137,6 +139,7 @@ public sealed partial class VulkanRenderer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(device);
         _device = device;
+        FiltersInShader = device.Adapter.VendorId == NvidiaVendorId;
         _budgets = budgets;
         _frameSlots = _slots;
         _limiter = new();
@@ -250,6 +253,17 @@ public sealed partial class VulkanRenderer : IDisposable
     /// their pipelines with <see cref="WaitsForAreas"/>.
     /// </summary>
     internal bool HasExactPipelines { get; set; }
+
+    /// <summary>
+    /// Gets whether the shader mixes the four pixels around a place in an image, and not the texture unit. The first pipeline needs it.
+    /// </summary>
+    /// <remarks>
+    /// The texture unit of an NVIDIA GeForce RTX 4070 loses the light of a pixel with a small share beside a bright one: up to 0.008 of 1, so a dark pixel can
+    /// become darker than all four. The largest error of an AMD Radeon RX 7600 XT is 0.0005, and the one of an Apple M4 Pro 0.0003. The benchmark
+    /// <c>sampler</c> measures it. For a filtered image, the shader takes up to a third longer on the two cards, and up to twice as long on the Mac. So other GPUs
+    /// keep their texture unit.
+    /// </remarks>
+    internal bool FiltersInShader { get; init; }
 
     /// <summary>Gets how often the last frame began to draw into another target, without the conversion at its end.</summary>
     internal int TargetChanges { get; private set; }
@@ -1442,12 +1456,12 @@ public sealed partial class VulkanRenderer : IDisposable
         });
     }
 
-    private static SpecializationConstant[] GetConstants(FrameContent content, BlendSpace blendSpace, bool isClipped, OutputDescription output, bool blends = true) =>
+    private SpecializationConstant[] GetConstants(FrameContent content, BlendSpace blendSpace, bool isClipped, OutputDescription output, bool blends = true) =>
     [
         new(0, content >= FrameContent.Gradients), new(1, content >= FrameContent.AllPaints), new(2, content >= FrameContent.Effects),
         new(4, content >= FrameContent.AllPaints),
         new(5, blendSpace switch { BlendSpace.Linear => isClipped ? 0u : 3u, BlendSpace.EncodedSrgb => isClipped ? 1u : 4u, _ => isClipped ? 5u : 6u }),
-        new(7, content >= FrameContent.Clips), TargetPlan.GetBlendBits(output, blends),
+        new(7, content >= FrameContent.Clips), TargetPlan.GetBlendBits(output, blends), new(10, FiltersInShader),
     ];
 
     // What the shapes have. Each one has pipelines of its own, which can also draw what is before it, but not as fast: with gradients in its shader, a pixel

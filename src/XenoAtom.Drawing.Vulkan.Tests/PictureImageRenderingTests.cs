@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Tests;
+using XenoAtom.Drawing.Tests.Colors;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
@@ -66,27 +67,35 @@ public sealed class PictureImageRenderingTests
     [TestMethod]
     public void Image_IsTheSameWithoutAGpu()
     {
-        using var rented = RendererPool.Rent(out var renderer);
-        var bitmapRenderer = new BitmapRenderer();
+        // With floats, because a target with bytes in sRGB loses light when the GPU blends. An RTX 4070 leaves out the white below a color that covers all but
+        // half a step of 255 of it. That makes 25 of a dark 28.
+        using var gpu = new TestPainter(PainterKind.Gpu, Width, Height);
+        using var cpu = new TestPainter(PainterKind.Cpu, Width, Height);
         for (var seed = 0; seed < 12; seed++)
         {
             var random = new Random(seed);
             var scene = Record(new RandomScene(seed, new(100, 80), 8, RandomSceneParts.Gradients | RandomSceneParts.Clips | RandomSceneParts.Layers | RandomSceneParts.Pictures).Record);
             var image = new PictureImage(scene, new(0, 0, 100, 80), new(random.Next(20, 300), random.Next(20, 300)));
             var outer = new PictureImage(Record(recorder => recorder.DrawImage(image, new(5, 5, 60, 60), Matrix3x2F64.CreateRotation(0.1))), new(0, 0, 70, 70), new(110, 110));
-            var picture = Record(recorder =>
-            {
-                recorder.DrawImage(image, new(10, 10, 90, 100));
-                recorder.DrawImage(outer, new(70, 10, 150, 90));
-            });
             var options = new RenderOptions { Background = Colors.White, BlendSpace = (BlendSpace)(seed % 2) };
-            var bitmap = new WritableBitmap(new(Width, Height), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
-            Assert.IsTrue(bitmapRenderer.Render(bitmap, picture, options).IsComplete);
-            var expected = bitmap.ToBitmap().Pixels;
-            var actual = renderer.RenderToBitmap(picture, new(Width, Height), options).Pixels;
-            for (var i = 0; i < expected.Length; i++)
+            var (expected, actual) = (Draw(cpu), Draw(gpu));
+            for (var i = 0; i < expected.Length * 4; i++)
             {
-                Assert.IsLessThanOrEqualTo(2, Math.Abs(expected[i] - actual[i]), $"Scene {seed}: pixel {i / 4 % Width}, {i / 4 / Width} is {actual[i]} instead of {expected[i]}");
+                var (first, second) = (GetStep(expected), GetStep(actual));
+                Assert.IsLessThanOrEqualTo(2, Math.Abs(first - second), $"Scene {seed}: pixel {i / 4 % Width}, {i / 4 / Width} is {second} instead of {first}");
+
+                double GetStep(Vector4[] pixels) => 255 * (i % 4 == 3 ? pixels[i / 4].W : ColorReference.Encode(Math.Clamp(pixels[i / 4][i % 4], 0, 1)));
+            }
+
+            Vector4[] Draw(TestPainter painter)
+            {
+                var pixels = painter.Draw(recorder =>
+                {
+                    recorder.DrawImage(image, new(10, 10, 90, 100));
+                    recorder.DrawImage(outer, new(70, 10, 150, 90));
+                }, options);
+                Assert.IsTrue(painter.Result.IsComplete);
+                return pixels;
             }
         }
     }

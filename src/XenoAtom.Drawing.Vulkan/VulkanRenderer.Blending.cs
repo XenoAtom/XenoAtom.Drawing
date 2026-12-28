@@ -45,10 +45,10 @@ public sealed partial class VulkanRenderer
         PipelineSet<Pipeline> CreateSet(BlendWay way, BlendMode mode, OutputDescription output, bool keepsAlpha, bool isDisplayP3) => new(_ => way switch
         {
             // A frame with another mode never draws directly into 8 or 10 bits, so it needs nothing of SourceOver.glsl.
-            BlendWay.Factors => CreateBlendPipeline(output, GetFactors(mode), _shapeShadersWithImages, [_layout, _imageArray.Layout], 0, keepsAlpha, isDisplayP3 ? [new(5, 7u)] : null),
+            BlendWay.Factors => CreateBlendPipeline(output, GetFactors(mode), _shapeShadersWithImages, [_layout, _imageArray.Layout], 0, keepsAlpha, isDisplayP3 ? [new(5, 7u)] : []),
             BlendWay.Plane => CreateBlendPipeline(output, Create(BlendFactor.One, BlendFactor.InverseSourceAlpha), _planeShaders, [_layout, _imageArray.Layout], 0, keepsAlpha, [new(0, isDisplayP3), TargetPlan.GetBlendBits(output)]),
-            BlendWay.SecondColor => CreateBlendPipeline(output, GetFactors(mode), _blendedShaders, [_layout, _imageArray.Layout], (uint)Unsafe.SizeOf<GpuBlendConstants>(), keepsAlpha, isDisplayP3 ? [new(5, 7u)] : null),
-            _ => CreateBlendPipeline(output, null, _copyBlendedShaders, [_layout, _imageArray.Layout, _convertLayout], (uint)Unsafe.SizeOf<GpuBlendConstants>(), keepsAlpha, isDisplayP3 ? [new(5, 7u)] : null),
+            BlendWay.SecondColor => CreateBlendPipeline(output, GetFactors(mode), _blendedShaders, [_layout, _imageArray.Layout], (uint)Unsafe.SizeOf<GpuBlendConstants>(), keepsAlpha, isDisplayP3 ? [new(5, 7u)] : []),
+            _ => CreateBlendPipeline(output, null, _copyBlendedShaders, [_layout, _imageArray.Layout, _convertLayout], (uint)Unsafe.SizeOf<GpuBlendConstants>(), keepsAlpha, isDisplayP3 ? [new(5, 7u)] : []),
         }, 1);
     }
 
@@ -68,7 +68,7 @@ public sealed partial class VulkanRenderer
             => new(_ => CreateBlendPipeline(output, Create(BlendFactor.One, BlendFactor.One, BlendFunction.Minimum), _limitShaders, [_layout], sizeof(float)), 1);
     }
 
-    private Pipeline CreateBlendPipeline(OutputDescription output, BlendAttachmentDescription? blend, Shader[] shaders, ResourceLayout[] layouts, uint constantsSize, bool keepsAlpha = false, SpecializationConstant[]? constants = null)
+    private Pipeline CreateBlendPipeline(OutputDescription output, BlendAttachmentDescription? blend, Shader[] shaders, ResourceLayout[] layouts, uint constantsSize, bool keepsAlpha = false, ReadOnlySpan<SpecializationConstant> constants = default)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this); // Dispose waits for other threads
         var attachment = blend ?? BlendAttachmentDescription.OverrideBlend;
@@ -80,7 +80,7 @@ public sealed partial class VulkanRenderer
             new BlendStateDescription(RgbaFloat.Black, attachment),
             output.DepthAttachment is null ? DepthStencilStateDescription.Disabled : new(true, false, ComparisonKind.Greater),
             RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip,
-            constants is null ? new ShaderSetDescription([], shaders) : new ShaderSetDescription([], shaders, constants), layouts, output)
+            new ShaderSetDescription([], shaders, [new(10, FiltersInShader), .. constants]), layouts, output)
         {
             PushConstantRanges = constantsSize == 0 ? [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())]
                 : [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>()), new(ShaderStages.Fragment, (uint)Unsafe.SizeOf<GpuConstants>(), constantsSize)],

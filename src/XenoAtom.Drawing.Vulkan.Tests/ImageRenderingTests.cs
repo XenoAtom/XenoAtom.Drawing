@@ -438,6 +438,7 @@ public sealed class ImageRenderingTests
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
+    [DataRow(PainterKind.GpuWithoutTextureUnit)]
     public void TheFirstImageLevel_KeepsAHalfStepAtAnOddWidth(PainterKind kind)
     {
         // A tie must survive both a single read and the first contribution of a smaller level.
@@ -498,6 +499,7 @@ public sealed class ImageRenderingTests
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
+    [DataRow(PainterKind.GpuWithoutTextureUnit)]
     public void AnExactHalfScale_SeparatesTheTwoSidesOfATie(PainterKind kind)
     {
         // Multiplication by the level width of 193 rounds both places to 69673.75.
@@ -560,6 +562,7 @@ public sealed class ImageRenderingTests
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.GpuWithDepth)]
     [DataRow(PainterKind.Cpu)]
+    [DataRow(PainterKind.GpuWithoutTextureUnit)]
     public void Images_HaveTheirColors(PainterKind kind)
     {
         using var painter = new TestPainter(kind, Width, Height, LeaveOldMemory);
@@ -598,6 +601,7 @@ public sealed class ImageRenderingTests
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.GpuWithDepth)]
     [DataRow(PainterKind.Cpu)]
+    [DataRow(PainterKind.GpuWithoutTextureUnit)]
     public void NineParts_HaveTheirColors(PainterKind kind)
     {
         using var painter = new TestPainter(kind, Width, Height, LeaveOldMemory);
@@ -1552,25 +1556,32 @@ public sealed class ImageRenderingTests
     }
 
     [TestMethod]
-    [DataRow(PainterKind.Cpu)]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.GpuWithDepth)]
-    public void EnlargingAnImage_KeepsTheShareOfOneBrightPixel(PainterKind kind)
+    [DataRow(PainterKind.Cpu)]
+    [DataRow(PainterKind.GpuWithoutTextureUnit)]
+    public void SmallShares_KeepTheirLight(PainterKind kind)
     {
-        // The sample falls between columns 1 and 2, and rows 1 and 2 of the original.
-        // Only the top right pixel is white.
-        var bytes = new byte[16];
-        bytes[6] = 255;
-        var image = new Bitmap(new(4, 4), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, bytes);
-        const double x = 2.0 / 256, y = 195.0 / 256;
+        // The texture unit of an RTX 4070 makes the first one darker than all four pixels, and the others black.
         using var painter = new TestPainter(kind, 1, 1);
-        Check(ImageFilter.Pixelated, RectF64.FromSize(-3 - x, -3 - y, 8, 8));
-        Check(ImageFilter.Linear, RectF64.FromSize(0.5 - (1.5 + x) * 8, 0.5 - (1.5 + y) * 8, 32, 32));
+        Check([19, 248, 17, 242], 1, 94);
+        Check([0, 255, 0, 0], 2, 195);
+        Check([0, 255, 0, 0], 2, 195, scale: 8);
+        Check([0, 255, 0, 0], 2, 195, scale: 2, ImageFilter.Pixelated);
 
-        void Check(ImageFilter filter, RectF64 destination)
+        // The pixel of the target is between the four in the middle, with these 256ths of the way to the right and to the bottom.
+        void Check(byte[] values, int x, int y, int scale = 1, ImageFilter filter = ImageFilter.Linear)
         {
-            var pixels = painter.Draw(recorder => recorder.DrawImage(image, destination, new ImageOptions { Filter = filter }));
-            Assert.AreEqual(x * (1 - y), pixels[0].X, painter.Error, $"{filter}");
+            // At the edge of an image, the shader always mixes the pixels itself. So there are others around the four.
+            byte[] bytes = [0, 0, 0, 0, 0, values[0], values[1], 0, 0, values[2], values[3], 0, 0, 0, 0, 0];
+            var image = new Bitmap(new(4, 4), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, bytes);
+
+            // Only the last half pixel of the target before the next one of the image mixes them if it is pixelated.
+            var (left, top) = filter == ImageFilter.Pixelated ? (2 * scale - 0.5 + x / 256.0 - 0.5, 2 * scale - 0.5 + y / 256.0 - 0.5) : ((1.5 + x / 256.0) * scale - 0.5, (1.5 + y / 256.0) * scale - 0.5);
+            var pixels = painter.Draw(recorder => recorder.DrawImage(image, RectF64.FromSize(-left, -top, 4 * scale, 4 * scale), new ImageOptions { Filter = filter }));
+            var light = Array.ConvertAll(values, static value => ColorReference.Decode(value / 255.0));
+            var (first, second) = (light[0] + (light[1] - light[0]) * x / 256, light[2] + (light[3] - light[2]) * x / 256);
+            Assert.AreEqual(first + (second - first) * y / 256, pixels[0].X, 1.0 / 4096, $"{string.Join(", ", values)}, {x}, {y}, {scale}, {filter}");
         }
     }
 

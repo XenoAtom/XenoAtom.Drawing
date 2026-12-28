@@ -94,6 +94,7 @@ public sealed class ReducedImageTests
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
+    [DataRow(PainterKind.GpuWithoutTextureUnit)]
     public void AtExactHalves_OneLevelIsAsGoodAsTwo(PainterKind kind)
     {
         // A picture that is made smaller and smaller must not jump there. If it is moved by a very small part of a pixel, two levels are mixed.

@@ -16,19 +16,21 @@ internal static class RendererPool
     // together, or all of them leave. A test that uses several renderers at once can still have twice as many.
     private const int MaxPipelines = 100;
 
-    private static readonly Dictionary<(int, int, int), Stack<VulkanRenderer>> s_renderers = [];
+    private static readonly Dictionary<(int, int, int, bool), Stack<VulkanRenderer>> s_renderers = [];
 
     /// <summary>Gets a renderer of the device of all tests until the result is disposed. The renderer itself is never disposed by a test.</summary>
-    public static Rented Rent(out VulkanRenderer renderer, int minEdgeCapacity = EdgeStore.DefaultMinCapacity, int minAtlasCapacity = AtlasStore.DefaultMinCapacity, int maxTextures = 0)
+    public static Rented Rent(out VulkanRenderer renderer, int minEdgeCapacity = EdgeStore.DefaultMinCapacity, int minAtlasCapacity = AtlasStore.DefaultMinCapacity, int maxTextures = 0, bool filtersInShader = false)
     {
-        var key = (minEdgeCapacity, minAtlasCapacity, maxTextures);
+        var key = (minEdgeCapacity, minAtlasCapacity, maxTextures, filtersInShader);
         if (!s_renderers.TryGetValue(key, out var renderers))
         {
             s_renderers.Add(key, renderers = []);
         }
         if (!renderers.TryPop(out renderer!))
         {
-            renderer = new(GpuTarget.Device, minEdgeCapacity, minAtlasCapacity, maxTextures) { HasExactPipelines = true };
+            renderer = filtersInShader
+                ? new(GpuTarget.Device, minEdgeCapacity, minAtlasCapacity, maxTextures) { HasExactPipelines = true, FiltersInShader = true }
+                : new(GpuTarget.Device, minEdgeCapacity, minAtlasCapacity, maxTextures) { HasExactPipelines = true };
         }
         return new(renderer, renderers);
     }

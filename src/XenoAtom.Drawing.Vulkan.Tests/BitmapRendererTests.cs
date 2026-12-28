@@ -152,13 +152,14 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
-    [DataRow(BlendSpace.Linear)]
-    [DataRow(BlendSpace.EncodedSrgb)]
-    public void RandomImages_LookTheSame(BlendSpace blendSpace)
+    [DataRow(BlendSpace.Linear, false)]
+    [DataRow(BlendSpace.EncodedSrgb, false)]
+    [DataRow(BlendSpace.Linear, true)]
+    public void RandomImages_LookTheSame(BlendSpace blendSpace, bool filtersInShader)
     {
         // Each image covers the whole target, so only its colors count and no edge.
         using var target = new GpuTarget(Width, Height);
-        using var rented = RendererPool.Rent(out var renderer);
+        using var rented = RendererPool.Rent(out var renderer, filtersInShader: filtersInShader);
         var random = new RandomNumbers(8);
         var (count, largeCount) = (0, 0);
         const int pictureCount = 96;

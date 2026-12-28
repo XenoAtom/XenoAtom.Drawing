@@ -86,6 +86,8 @@ In Text, [Unicode](../src/XenoAtom.Drawing.Text/Unicode) finds boundaries, scrip
 
 **Why round to 1/256 of an image pixel?** A texture unit can round the position before mixing four pixels. Adding the offset of an image in a shared texture could then change which way it rounds. [Image.glsl](../src/XenoAtom.Drawing.Vulkan/Shaders/Image.glsl) rounds the position within the image first. Adding an integer offset and dividing by the power-of-two size of a shared texture then stay exact. The shader's individual reads and [ImageSampler](../src/XenoAtom.Drawing/Rendering/ImageSampler.cs) on the CPU use the same steps. Moving an image to another slot keeps its sampling weights.
 
+**Why does the shader mix the pixels on some GPUs?** The texture unit of an NVIDIA GPU loses the light of a pixel with a small weight beside a bright one. In linear light, this turns dark pixels visibly darker. So on these GPUs the shader reads the four pixels and mixes them itself, which `VulkanRenderer.FiltersInShader` decides. Other GPUs keep their faster texture unit. The benchmark `sampler` shows the errors of a GPU.
+
 ## Without a GPU
 
 `BitmapRenderer` gives `CellRenderer` a bitmap or a span. `CellFrame` organizes items by rows of cells, each cell the size of a tile. `CellRows` distributes rows among workers.

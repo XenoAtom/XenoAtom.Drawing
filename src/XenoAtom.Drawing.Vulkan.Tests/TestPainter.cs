@@ -15,6 +15,9 @@ public enum PainterKind
 
     /// <summary>The renderer without a GPU.</summary>
     Cpu,
+
+    /// <summary>The renderer for Vulkan, which mixes the pixels of images in its shader on each GPU. See <see cref="VulkanRenderer.FiltersInShader"/>.</summary>
+    GpuWithoutTextureUnit,
 }
 
 /// <summary>Draws pictures with one of the renderers, and returns linear and premultiplied pixels.</summary>
@@ -35,7 +38,7 @@ internal sealed class TestPainter : IDisposable
         if (kind != PainterKind.Cpu)
         {
             _target = new(width, height, hasDepth: kind == PainterKind.GpuWithDepth);
-            _rented = RendererPool.Rent(out _renderer, minAtlasCapacity: minAtlasCapacity, maxTextures: maxTextures);
+            _rented = RendererPool.Rent(out _renderer, minAtlasCapacity: minAtlasCapacity, maxTextures: maxTextures, filtersInShader: kind == PainterKind.GpuWithoutTextureUnit);
             configure?.Invoke(_renderer);
         }
     }
