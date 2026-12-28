@@ -66,6 +66,10 @@ internal struct BlendUse
     /// <summary>Whether the draws are not drawn, because there is no memory for something that they need.</summary>
     public bool IsLeftOut;
 
+    /// <summary>Gets whether another use can go into the same draw call. The shader for areas takes one at a time.</summary>
+    /// <param name="next">The use after this one.</param>
+    public readonly bool CanShareDraw(in BlendUse next) => Way != BlendWay.Area && Way == next.Way && Mode == next.Mode && Second == next.Second && IsLeftOut == next.IsLeftOut;
+
     /// <summary>Gets what mixes the colors.</summary>
     /// <param name="mode">The mode.</param>
     /// <param name="hasSecondColor">Whether the GPU can blend with two colors.</param>

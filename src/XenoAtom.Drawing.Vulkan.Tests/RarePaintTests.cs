@@ -344,6 +344,46 @@ public sealed class RarePaintTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
+    public void ManyShadows_ShareTheirShaderWithSmallShapes(bool hasDepth)
+    {
+        // Cards with a shadow each. The order of the pixels stays the same, also where a card covers the shadow of the one before.
+        using var target = new GpuTarget(Width, Height, hasDepth);
+        using var rented = RendererPool.Rent(out var renderer);
+        using var rentedReference = RentReference(out var reference);
+        var shadow = new Shadow { Color = Colors.Black.WithAlpha(0.5), Offset = new(1, 2), Blur = 5 };
+        const int Few = InstanceRuns.MaxSeparateGroups;
+
+        // While there are few of them, all other shapes have the faster shader.
+        Check(2, 1);
+        Check(2 * Few, Few);
+        Check(2, Few + 1); // The last card comes after all shadows
+
+        // A large shape is worth it.
+        renderer.MinCommonPixels = 100;
+        Check(2 * (Few + 1), Few + 1);
+
+        void Check(int expected, int count)
+        {
+            var recorder = new PictureRecorder();
+            for (var i = 0; i < count; i++)
+            {
+                var card = new RoundedRectF64(new RectF64(5.5 + 2 * i, 6.5 + i, 25.5 + 2 * i, 22.5 + i), 3);
+                recorder.DrawShadow(card, shadow);
+                recorder.FillRoundedRect(card, (i % 2 == 0 ? Colors.Teal : Colors.Orange).WithAlpha(0.75f));
+            }
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            Assert.AreEqual(expected, renderer.PipelineChanges, $"{count} cards");
+            var expectedPixels = target.Draw(commands => reference.Render(commands, target.Framebuffer, recorder, default));
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                Assert.IsLessThanOrEqualTo(1e-3f, Vector4.Distance(expectedPixels[i], pixels[i]), $"{count} cards, pixel {i % Width}, {i / Width}: {pixels[i]} instead of {expectedPixels[i]}");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
     public void OnlyShapesInClips_HaveTheShaderForClips(bool hasDepth)
     {
         using var target = new GpuTarget(Width, Height, hasDepth);

@@ -239,8 +239,8 @@ public sealed partial class VulkanRenderer : IDisposable
     internal long? MaxLayerPixels { get; set; }
 
     /// <summary>
-    /// Gets or sets how many pixels common shapes beside rare ones, or those inside of a clip, need for a draw call of their own, or <see langword="null"/>
-    /// for the limits of <see cref="InstanceRuns"/>. Tests have others, and then each group of shapes in a clip has a draw call of its own.
+    /// Gets or sets how many pixels common shapes beside rare ones, between two effects or inside of a clip need for a draw call of their own, or
+    /// <see langword="null"/> for the limits of <see cref="InstanceRuns"/>. Tests have others, and then each group of shapes in a clip has a draw call of its own.
     /// </summary>
     internal long? MinCommonPixels { get; set; }
 
@@ -1032,6 +1032,7 @@ public sealed partial class VulkanRenderer : IDisposable
                 // There is one batch, unless there are more images than a draw call can have. Opaque ones are drawn from the last to the first.
                 var batches = _frame.Images.Batches.Slice(pass.FirstBatch, pass.BatchCount);
                 var uses = isSolid ? default : _frame.Layers.GetUses(pass);
+                var minPixelsBetweenEffects = GetMinPixelsBetweenEffects(uses);
                 for (var i = 0; i < batches.Length; i++)
                 {
                     ref readonly var batch = ref batches[isSolid ? batches.Length - 1 - i : i];
@@ -1045,10 +1046,18 @@ public sealed partial class VulkanRenderer : IDisposable
                             break;
                         }
 
-                        // Uses that follow each other with the same mode are drawn together. The shader for areas takes one at a time.
+                        // Uses that follow each other with the same mode are drawn together. The shader for effects can draw everything, so small shapes between
+                        // two effects go with them.
                         var (endOfUse, count) = (ImageBatches.Find(use.EndDraw, instances), 1);
-                        while (endOfUse < end && count < uses.Length && use.Way != BlendWay.Area && uses[count].Way == use.Way && uses[count].Mode == use.Mode && uses[count].Second == use.Second && uses[count].IsLeftOut == use.IsLeftOut && ImageBatches.Find(uses[count].FirstDraw, instances) == endOfUse)
+                        while (endOfUse < end && count < uses.Length && use.CanShareDraw(uses[count]))
                         {
+                            var next = ImageBatches.Find(uses[count].FirstDraw, instances);
+                            var isJoined = next == endOfUse
+                                || (use.Way == BlendWay.Effect && !use.IsLeftOut && next < end && InstanceRuns.HasFewPixels(instances[endOfUse..next], minPixelsBetweenEffects));
+                            if (!isJoined)
+                            {
+                                break;
+                            }
                             endOfUse = ImageBatches.Find(uses[count++].EndDraw, instances);
                         }
                         DrawShapes(batch, instances, first, firstOfUse);
@@ -1345,6 +1354,21 @@ public sealed partial class VulkanRenderer : IDisposable
             content = use.Way == BlendWay.Effect ? (int)FrameContent.Effects : content;
         }
         return GetItem(GetSeamlessPipelines(_frame.BlendSpace, _frame.IsClipped), Math.Max(content, MinContent));
+    }
+
+    // The same limits as for rare shapes, because a change of the pipeline takes as long.
+    private long GetMinPixelsBetweenEffects(ReadOnlySpan<BlendUse> uses)
+    {
+        if (MinCommonPixels is { } pixels)
+        {
+            return pixels;
+        }
+        var count = 0;
+        foreach (ref readonly var use in uses)
+        {
+            count += use.Way == BlendWay.Effect ? 1 : 0;
+        }
+        return InstanceRuns.GetMinCommonPixels(count);
     }
 
     private Pipelines GetItem(PipelineSet<Pipelines> pipelines, int content) => HasExactPipelines ? pipelines.GetExact(content) : pipelines.Get(content);

@@ -20,7 +20,8 @@ internal readonly record struct InstanceRun(int First, int End, bool IsSeparate)
 internal static class InstanceRuns
 {
     /// <summary>
-    /// Up to so many groups of rare shapes and of shapes in clips, each one has draw calls of its own: together, they take less than 0.05 ms.
+    /// Up to so many groups of rare shapes and of shapes in clips, each one has draw calls of its own: together, they take less than 0.05 ms. The same number
+    /// of effects in a pass does.
     /// </summary>
     internal const int MaxSeparateGroups = 16;
 
@@ -31,10 +32,10 @@ internal static class InstanceRuns
     internal const int MinCommonPixels = 512 * 512;
 
     /// <summary>
-    /// Gets how many pixels common shapes between two rare ones need for a draw call of their own. With few groups any number is enough, so the shader of a
+    /// Gets how many pixels common shapes between two rare ones, or between two effects, need for a draw call of their own. With few groups any number is enough, so the shader of a
     /// shape does not depend on what else is in the area that a frame draws again.
     /// </summary>
-    /// <param name="groupCount">How many groups of rare draws the frame has: the length of <see cref="FrameBuilder.RareDraws"/>.</param>
+    /// <param name="groupCount">How many groups of rare draws the frame has, the length of <see cref="FrameBuilder.RareDraws"/>, or how many effects a pass has.</param>
     public static long GetMinCommonPixels(int groupCount) => groupCount <= MaxSeparateGroups ? 1 : MinCommonPixels;
 
     /// <summary>Finds the runs of some instances.</summary>
@@ -117,7 +118,10 @@ internal static class InstanceRuns
         return first;
     }
 
-    private static bool HasFewPixels(ReadOnlySpan<GpuInstance> instances, long minPixels)
+    /// <summary>Gets whether some instances together have fewer pixels than a limit.</summary>
+    /// <param name="instances">The instances.</param>
+    /// <param name="minPixels">The limit.</param>
+    public static bool HasFewPixels(ReadOnlySpan<GpuInstance> instances, long minPixels)
     {
         var pixels = 0L;
         foreach (ref readonly var instance in instances)
