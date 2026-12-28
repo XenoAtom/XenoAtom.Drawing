@@ -42,7 +42,7 @@ float GetShadowOfRow(float x, float halfWidth, vec4 radius, float height, float 
 }
 
 // The rows of two corners beside each other. radius has the widths of the left and the right one, and their heights.
-float GetShadowOfCorners(float x, float y, float halfWidth, vec4 radius, float height)
+float GetShadowOfCorners(float x, float y, float halfWidth, vec4 radius, float height, float fullRow)
 {
     precise float result = 0;
     precise float first = clamp(y - ShadowReach, 0, height), end = clamp(y + ShadowReach, 0, height);
@@ -67,7 +67,13 @@ float GetShadowOfCorners(float x, float y, float halfWidth, vec4 radius, float h
     }
     if (end < height)
     {
-        result = MultiplyAdd(GetNormal(end - y, height - y), GetShadowOfRow(x, halfWidth, radius, height, end), result);
+        // At row zero neither corner cuts the row, so its shadow is the one between the corners.
+        float row = fullRow;
+        if (end != 0)
+        {
+            row = GetShadowOfRow(x, halfWidth, radius, height, end);
+        }
+        result = MultiplyAdd(GetNormal(end - y, height - y), row, result);
     }
     return result;
 }
@@ -113,14 +119,15 @@ float GetShadow(vec2 position, vec2 halfSize, vec4 radiusX, vec4 radiusY)
     }
     float top = max(radiusY.x, radiusY.y), bottom = max(radiusY.z, radiusY.w);
     precise vec2 first = position - halfSize, last = position + halfSize;
-    precise float result = GetNormal(first.x, last.x) * GetNormal(first.y + bottom, last.y - top);
+    precise float fullRow = GetNormal(first.x, last.x);
+    precise float result = fullRow * GetNormal(first.y + bottom, last.y - top);
     if (top > 0)
     {
-        result += GetShadowOfCorners(position.x, -last.y + top, halfSize.x, vec4(radiusX.xy, radiusY.xy), top);
+        result += GetShadowOfCorners(position.x, -last.y + top, halfSize.x, vec4(radiusX.xy, radiusY.xy), top, fullRow);
     }
     if (bottom > 0)
     {
-        result += GetShadowOfCorners(position.x, first.y + bottom, halfSize.x, vec4(radiusX.wz, radiusY.wz), bottom);
+        result += GetShadowOfCorners(position.x, first.y + bottom, halfSize.x, vec4(radiusX.wz, radiusY.wz), bottom, fullRow);
     }
 
     // A frame ends the shadow at 3 standard deviations, and what is left there would be an edge. So the ends of the curve become 0 and 1.

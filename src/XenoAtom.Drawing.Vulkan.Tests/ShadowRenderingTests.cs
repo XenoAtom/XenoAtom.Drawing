@@ -387,6 +387,38 @@ public sealed class ShadowRenderingTests
     }
 
     [TestMethod]
+    public void BeyondTheReachOfTheCorners_TheShadowUsesTheFullRow()
+    {
+        using var painter = new TestPainter(PainterKind.Gpu, Width, Height);
+        var rect = new RectF64(20.5, 10.5, 140.5, 110.5);
+        var shadow = new Shadow { Color = Colors.White, Blur = 8 };
+        var square = painter.Draw(recorder => recorder.DrawShadow(rect, shadow));
+        var round = Draw(32);
+        var smaller = Draw(16);
+
+        // The right corners keep both bands 32 pixels high. On the left, 10 pixels beyond each band is just
+        // past the reach of 2.4 deviations. The tails still count, but both shapes use exactly the same rows.
+        for (var y = 52; y <= 68; y++)
+        {
+            for (var x = 10; x <= 30; x++)
+            {
+                var i = y * Width + x;
+                Assert.AreEqual(round[i], smaller[i], $"At {x}, {y}");
+                Assert.AreEqual(square[i].W, round[i].W, 1e-6f, $"At {x}, {y}");
+            }
+        }
+        Assert.AreNotEqual(round[51 * Width + 20], smaller[51 * Width + 20]);
+        Assert.AreNotEqual(round[69 * Width + 20], smaller[69 * Width + 20]);
+
+        Vector4[] Draw(double radius)
+        {
+            var left = new SizeF64(radius, radius);
+            var shape = new RoundedRectF64(rect, left, new(32, 32), new(32, 32), left);
+            return painter.Draw(recorder => recorder.DrawShadow(shape, shadow));
+        }
+    }
+
+    [TestMethod]
     public void TheMiddle_IsOneColor()
     {
         var shape = new RoundedRectF64(new(50, 50, 450, 450), 30);
