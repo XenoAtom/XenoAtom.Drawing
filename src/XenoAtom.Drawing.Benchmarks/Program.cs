@@ -11,6 +11,7 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 // dotnet run -c Release -- layouts          the study of the layouts
 // dotnet run -c Release -- coverage         the study of the ways to get coverage on the GPU
 // dotnet run -c Release -- images           the study of the ways to bring images to the GPU
+// dotnet run -c Release -- textures [--adapter name]  what the usages of an image cost when reading it
 // dotnet run -c Release -- scenes           all scenes, with our renderer and with Skia. Names of scenes can follow, and --images <folder>
 // dotnet run -c Release -- scenes --gpu     the time of the GPU for our renderer. Names of scenes can follow
 // dotnet run -c Release -- scenes --redraw  a caret or a row that changes, and only this is drawn again. Names of scenes can follow
@@ -76,6 +77,11 @@ if (args is ["images"])
 {
     ImageStudy.Run();
     return 0;
+}
+
+if (args is ["textures", .. var textureArguments])
+{
+    return TextureStudy.Run(textureArguments);
 }
 
 if (args is ["scenes", .. var sceneArguments])

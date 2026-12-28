@@ -26,7 +26,7 @@ internal static class PaintStudy
     public static readonly string[] LeftOut = [SkiaSceneRenderer.GetName(1)];
 
     private const string OneColor = "one color";
-    private const int Many = 20;
+    internal const int Many = 20;
 
     public static void Run(string[] arguments)
     {
@@ -254,11 +254,8 @@ internal static class PaintStudy
             }
             foreach (var (name, bitmap) in images)
             {
-                Measure(name, recorder => recorder.DrawImage(bitmap, target, new ImageOptions { Opacity = alpha }), renderer =>
-                {
-                    var (image, paint) = (renderer.Canvas.GetImage(bitmap), renderer.Canvas.Keep(new SKPaint { Color = SKColors.Black.WithAlpha((byte)Math.Round(alpha * 255)) }));
-                    return canvas => canvas.DrawImage(image, new SKRect(0, 0, Scene.Width, Scene.Height), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), paint);
-                });
+                Measure(name, recorder => recorder.DrawImage(bitmap, target, new ImageOptions { Opacity = alpha }),
+                    renderer => DrawImage(renderer, bitmap, alpha, SKMipmapMode.Linear));
             }
 
             void MeasurePaint(string name, Paint paint) => Measure(name, recorder => recorder.FillRect(target, paint), renderer =>
@@ -314,6 +311,13 @@ internal static class PaintStudy
                 }
             }
         }
+    }
+
+    internal static Action<SKCanvas> DrawImage(SkiaSceneRenderer renderer, Bitmap bitmap, float alpha, SKMipmapMode mipmaps)
+    {
+        var image = renderer.Canvas.GetImage(bitmap);
+        var paint = renderer.Canvas.Keep(new SKPaint { Color = SKColors.Black.WithAlpha((byte)Math.Round(alpha * 255)) });
+        return canvas => canvas.DrawImage(image, new SKRect(0, 0, Scene.Width, Scene.Height), new SKSamplingOptions(SKFilterMode.Linear, mipmaps), paint);
     }
 
     /// <summary>Creates what <see cref="LeastRenderer"/> draws.</summary>

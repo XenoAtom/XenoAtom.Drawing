@@ -56,6 +56,16 @@ The command shows its progress, and at the end the place of the file, such as `a
 
 `gpu` in place of `all` measures only the best GPU, or the one of `--adapter`, and writes a file with its name.
 
+## Reading the same texture with different usages
+
+From the benchmark folder, run `dotnet run -c Release -- textures --adapter 0`. Use a number or part of the name, or leave out `--adapter 0` for the best GPU. The two usages with `MutableSrgb` require a build of XenoAtom.Graphics with that flag. The command says when it leaves them out.
+
+The table gives GPU time in ns per pixel of each further layer. Each round draws one layer and twenty layers, all at half opacity. It averages both orders and shuffles the rows between passes to vary what is in cache. The difference divided by nineteen leaves out the cost of starting and finishing a frame. Each cell gives the median of seven block medians and their range.
+
+The photo is the one in *The time of a pixel*. Noise replaces its colors with random bytes. All application textures get identical copies from one staging texture, including the smaller levels for the reduction. Compare usages within the UNorm rows. The sRGB views of the writable textures should give the same pixels as `Bitmap`, which the command checks before measuring. A gain on the photo that disappears on noise is consistent with compression. Timing alone cannot show whether the driver enabled it. Adding `Storage` also changes the Vulkan layout.
+
+At its own size Drawing fetches one texel. At three times the size it samples one level. At two thirds it samples two and mixes them in the shader. The borders use individual texel reads. Ganesh requests linear filtering between mip levels and blends encoded colors. The line after the table estimates the mix by comparing the noise with two reference draws without mip filtering, one at full resolution and one with each block of four pixels averaged. A large error means the mix alone does not explain the pixels.
+
 ## How to read the file
 
 - **Other programs:** the lines at the top say how many cores and how much of each GPU all other programs used, and which ones. More than 2 cores or 5 % of the GPU in a part give a warning, because its numbers cannot be trusted. On Linux, the file does not know what they used of the GPU. The process `System` of Windows has numbers of its own and gives no warning: it works for the scene that is measured, such as on the textures of many layers.

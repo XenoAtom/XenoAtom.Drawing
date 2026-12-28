@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using SkiaSharp;
 using XenoAtom.Drawing.Benchmarks.Scenes;
 using XenoAtom.Graphics;
@@ -94,14 +93,15 @@ internal sealed class SkiaSceneRenderer : SceneRenderer
         _graphite?.Submit(new SKGraphiteSubmitInfo { Sync = true });
     }
 
-    public override byte[] ReadPixels()
+    public override unsafe byte[] ReadPixels()
     {
         var pixels = new byte[s_info.BytesSize];
         if (_ganesh is not null)
         {
-            var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
-            _surface!.ReadPixels(s_info, handle.AddrOfPinnedObject(), s_info.RowBytes, 0, 0);
-            handle.Free();
+            fixed (byte* data = pixels)
+            {
+                if (!_surface!.ReadPixels(s_info, (nint)data, s_info.RowBytes, 0, 0)) throw new InvalidOperationException("Ganesh could not read the target pixels.");
+            }
         }
         else
         {
