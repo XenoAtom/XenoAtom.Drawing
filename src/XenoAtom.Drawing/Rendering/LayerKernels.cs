@@ -6,6 +6,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
@@ -129,8 +130,8 @@ internal static class LayerKernels
     private static PixelColors Limit(in PixelColors colors, bool isClipped)
     {
         var one = Vector128<float>.One;
-        var alpha = Vector128.Min(colors.Alpha, one);
-        return isClipped ? new(Vector128.Min(colors.Red, one), Vector128.Min(colors.Green, one), Vector128.Min(colors.Blue, one), alpha)
+        var alpha = VectorHelper.Min(colors.Alpha, one);
+        return isClipped ? new(VectorHelper.Min(colors.Red, one), VectorHelper.Min(colors.Green, one), VectorHelper.Min(colors.Blue, one), alpha)
             : colors with { Alpha = alpha };
     }
 
@@ -206,7 +207,7 @@ internal static class LayerKernels
         return mode is BlendMode.Darken or BlendMode.Lighten or BlendMode.Difference ? new(red, green, blue, one)
             : new(Limit(red), Limit(green), Limit(blue), one);
 
-        static Vector128<float> Limit(Vector128<float> light) => Vector128.Min(Vector128.Max(light, Vector128<float>.Zero), Vector128<float>.One);
+        static Vector128<float> Limit(Vector128<float> light) => VectorHelper.Min(VectorHelper.Max(light, Vector128<float>.Zero), Vector128<float>.One);
     }
 
     // The modes that mix each number for itself.
@@ -216,9 +217,9 @@ internal static class LayerKernels
         switch (mode)
         {
             case BlendMode.Darken:
-                return Vector128.Min(source, below);
+                return VectorHelper.Min(source, below);
             case BlendMode.Lighten:
-                return Vector128.Max(source, below);
+                return VectorHelper.Max(source, below);
             case BlendMode.Difference:
                 return Vector128.Abs(source - below);
             case BlendMode.Overlay:
@@ -228,12 +229,12 @@ internal static class LayerKernels
             case BlendMode.SoftLight:
                 return MixSoftLight(source, below);
             case BlendMode.ColorDodge:
-                return Vector128.Min(below / Vector128.Max(one - source, minDivisor), one); // 0 stays 0
+                return VectorHelper.Min(below / VectorHelper.Max(one - source, minDivisor), one); // 0 stays 0
             case BlendMode.ColorBurn:
                 // 1 stays 1. White divided by its alpha can be a little less.
                 var rest = one - below;
                 rest = Vector128.ConditionalSelect(Vector128.GreaterThan(rest, Vector128.Create(1f / 65536)), rest, Vector128<float>.Zero);
-                return one - Vector128.Min(rest / Vector128.Max(source, minDivisor), one);
+                return one - VectorHelper.Min(rest / VectorHelper.Max(source, minDivisor), one);
             default:
                 return source;
         }
@@ -256,9 +257,9 @@ internal static class LayerKernels
 
     private static Vector128<float> GetLuminosity(in PixelColors color) => color.Red * 0.3f + color.Green * 0.59f + color.Blue * 0.11f;
 
-    private static Vector128<float> GetSmallest(in PixelColors color) => Vector128.Min(color.Red, Vector128.Min(color.Green, color.Blue));
+    private static Vector128<float> GetSmallest(in PixelColors color) => VectorHelper.Min(color.Red, VectorHelper.Min(color.Green, color.Blue));
 
-    private static Vector128<float> GetLargest(in PixelColors color) => Vector128.Max(color.Red, Vector128.Max(color.Green, color.Blue));
+    private static Vector128<float> GetLargest(in PixelColors color) => VectorHelper.Max(color.Red, VectorHelper.Max(color.Green, color.Blue));
 
     private static Vector128<float> GetSaturation(in PixelColors color) => GetLargest(color) - GetSmallest(color);
 
@@ -269,9 +270,9 @@ internal static class LayerKernels
         var change = luminosity - GetLuminosity(color);
         var result = new PixelColors(color.Red + change, color.Green + change, color.Blue + change, one);
         Vector128<float> smallest = GetSmallest(result), largest = GetLargest(result);
-        var factor = luminosity / Vector128.Max(luminosity - smallest, minDivisor);
+        var factor = luminosity / VectorHelper.Max(luminosity - smallest, minDivisor);
         result = MoveToGray(result, luminosity, factor, Vector128.LessThan(smallest, Vector128<float>.Zero));
-        factor = (one - luminosity) / Vector128.Max(largest - luminosity, minDivisor);
+        factor = (one - luminosity) / VectorHelper.Max(largest - luminosity, minDivisor);
         return MoveToGray(result, luminosity, factor, Vector128.GreaterThan(largest, one));
     }
 
@@ -326,7 +327,7 @@ internal static class LayerKernels
         {
             // The brightness of the color without its alpha, which is not more than 1.
             var brightness = colors.Red * 0.2126f + colors.Green * 0.7152f + colors.Blue * 0.0722f;
-            colors *= Clamp(brightness / Vector128.Max(colors.Alpha, Vector128.Create(MinAlpha)), zero, one);
+            colors *= Clamp(brightness / VectorHelper.Max(colors.Alpha, Vector128.Create(MinAlpha)), zero, one);
         }
         return filter.Color is { } color ? new PixelColors(color) * colors.Alpha : colors;
     }
@@ -347,7 +348,7 @@ internal static class LayerKernels
 
         // The color of a pixel below one step of 8 bits counts in proportion. Otherwise a matrix that makes an alpha of the color would show all of a
         // pixel that nobody could see before, such as at the end of a blur.
-        var share = Vector128.Min(colors.Alpha * 255, one);
+        var share = VectorHelper.Min(colors.Alpha * 255, one);
         var visible = new PixelColors(light.Red * share, light.Green * share, light.Blue * share, light.Alpha);
         var alpha = Clamp(GetSum(visible, matrix.Alpha, constants.W), Vector128<float>.Zero, one);
         light = matrix.FillsEmpty ? visible : light;
@@ -365,5 +366,5 @@ internal static class LayerKernels
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<float> Clamp(Vector128<float> value, Vector128<float> smallest, Vector128<float> largest)
-        => Vector128.Min(Vector128.Max(value, smallest), largest);
+        => VectorHelper.Min(VectorHelper.Max(value, smallest), largest);
 }

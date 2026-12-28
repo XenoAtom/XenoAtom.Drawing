@@ -5,6 +5,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
@@ -259,7 +260,7 @@ internal struct ShapeFormula
 
         /// <summary>Gets whether a corner has a smaller radius in pixels than the given ones.</summary>
         public readonly bool HasSmaller(double radiusX, double radiusY, double scaleX, double scaleY)
-            => Vector128.LessThanAny(Vector128.Min(TopX, BottomX) * scaleX, Vector128.Create(radiusX)) || Vector128.LessThanAny(Vector128.Min(TopY, BottomY) * scaleY, Vector128.Create(radiusY));
+            => Vector128.LessThanAny(VectorHelper.Min(TopX, BottomX) * scaleX, Vector128.Create(radiusX)) || Vector128.LessThanAny(VectorHelper.Min(TopY, BottomY) * scaleY, Vector128.Create(radiusY));
 
         /// <summary>Makes them the radii of the outer side of a stroke.</summary>
         public bool TryAddStroke(in Stroke stroke)

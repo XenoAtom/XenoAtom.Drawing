@@ -4,6 +4,7 @@
 
 using System.Numerics;
 using System.Runtime.Intrinsics;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
@@ -100,11 +101,11 @@ internal readonly partial struct CellShape
     private static Vector128<float> IsInRoundedRect(Vector128<float> x, Vector128<float> y, Vector2 halfSize, Vector2 radius)
     {
         var zero = Vector128<float>.Zero;
-        var cornerX = Vector128.Max(x - Vector128.Create(halfSize.X - radius.X), zero) / Math.Max(radius.X, 1e-30f);
-        var cornerY = Vector128.Max(y - Vector128.Create(halfSize.Y - radius.Y), zero) / Math.Max(radius.Y, 1e-30f);
+        var cornerX = VectorHelper.Max(x - Vector128.Create(halfSize.X - radius.X), zero) / Math.Max(radius.X, 1e-30f);
+        var cornerY = VectorHelper.Max(y - Vector128.Create(halfSize.Y - radius.Y), zero) / Math.Max(radius.Y, 1e-30f);
         var isInCorner = Vector128.LessThanOrEqual(cornerX * cornerX + cornerY * cornerY, Vector128<float>.One);
-        var isInRect = Vector128.LessThanOrEqual(Vector128.Max(x - Vector128.Create(halfSize.X), y - Vector128.Create(halfSize.Y)), zero);
-        var isNoCorner = Vector128.LessThanOrEqual(Vector128.Min(cornerX, cornerY), zero);
+        var isInRect = Vector128.LessThanOrEqual(VectorHelper.Max(x - Vector128.Create(halfSize.X), y - Vector128.Create(halfSize.Y)), zero);
+        var isNoCorner = Vector128.LessThanOrEqual(VectorHelper.Min(cornerX, cornerY), zero);
         return isInRect & (isInCorner | isNoCorner);
     }
 }

@@ -381,7 +381,7 @@ internal readonly record struct SurfaceTransfer(Size32 Size, BitmapFormat Format
         foreach (ref var color in MemoryMarshal.Cast<Color, Vector128<float>>(colors))
         {
             var isNumber = Vector128.Equals(color, color);
-            var clamped = Vector128.Min(Vector128.Max(color, minBound), maxBound);
+            var clamped = VectorHelper.Min(VectorHelper.Max(color, minBound), maxBound);
             color = Vector128.ConditionalSelect(isNumber, clamped, nanFallback);
         }
     }

@@ -512,7 +512,7 @@ internal sealed class GradientPieces
         {
             // An error in light counts as the one of the number of sRGB. Large numbers have the same relative error.
             var size = Vector128.Abs(values);
-            var limit = (blendSpace.IsEncoded() ? Vector128<float>.One : GetStep(size)) * Vector128.Max(size, Vector128<float>.One) * error;
+            var limit = (blendSpace.IsEncoded() ? Vector128<float>.One : GetStep(size)) * VectorHelper.Max(size, Vector128<float>.One) * error;
             return Vector128.LessThanOrEqualAll(Vector128.Abs(values - Compute(polynomial, places)), limit);
         }
 

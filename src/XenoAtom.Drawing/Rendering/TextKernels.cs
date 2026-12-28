@@ -6,6 +6,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
@@ -47,7 +48,7 @@ internal static class TextKernels
     // What a number is without the alpha. The smallest alpha is the one of the shader.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<float> GetPart(Vector128<float> number, Vector128<float> alpha)
-        => Vector128.Min(Vector128.Max(number / Vector128.Max(alpha, Vector128.Create(Paint.MinAlpha)), Vector128<float>.Zero), Vector128<float>.One);
+        => VectorHelper.Min(VectorHelper.Max(number / VectorHelper.Max(alpha, Vector128.Create(Paint.MinAlpha)), Vector128<float>.Zero), Vector128<float>.One);
 
     /// <summary>Gives the coverage of one pixel its weight.</summary>
     /// <param name="coverage">The coverage.</param>
@@ -123,7 +124,7 @@ internal static class TextKernels
                     var color = Vector128.LoadUnsafe(ref source, to + part * TileSize);
                     var share = Vector128.LoadUnsafe(ref shares, part * PixelCount + column * TileSize + row);
                     share = new Weight(GetPart(color, alpha), strength).Apply(share);
-                    largest = Vector128.Max(largest, share);
+                    largest = VectorHelper.Max(largest, share);
                     Blend(ref pixels, to + part * TileSize, color * share, alpha * share);
                 }
                 if (!isOpaque)

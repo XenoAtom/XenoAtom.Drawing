@@ -194,7 +194,7 @@ internal static class ShadowKernels
     private static Vector128<float> Finish(Vector128<float> share)
     {
         share = (share - Vector128.Create(End)) * (1 / (1 - 2 * End));
-        return Vector128.Min(share & Vector128.GreaterThan(share, Vector128<float>.Zero), Vector128<float>.One);
+        return VectorHelper.Min(share & Vector128.GreaterThan(share, Vector128<float>.Zero), Vector128<float>.One);
     }
 
     // Whether the sum goes over the columns, and not over the rows. The edge near the pixel must be steep across them, or it would need more nodes.

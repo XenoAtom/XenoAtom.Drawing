@@ -323,7 +323,7 @@ internal static class GradientKernels
         var sum = Vector128.ConditionalSelect(Vector128.LessThan(middle, zero), middle - root, middle + root);
         var second = Vector128.AndNot(rest / sum, Vector128.Equals(sum, zero));
         var first = factor != 0 ? sum / Vector128.Create(factor) : second;
-        Vector128<float> large = Vector128.Max(first, second), small = Vector128.Min(first, second);
+        Vector128<float> large = VectorHelper.Max(first, second), small = VectorHelper.Min(first, second);
         if (factor < 0)
         {
             return growth > 0 ? large : small; // One circle is in the other, so only one of both radii is positive

@@ -260,8 +260,8 @@ internal sealed partial class FilterKernels
                 + hasBelow * GetChange(belowLeft, below, belowRight, isFirst, isLast);
             var sumY = hasLeft * GetChange(aboveLeft, middleLeft, belowLeft, isTop, isBottom) + 2 * GetChange(above, middle, below, isTop, isBottom)
                 + hasRight * GetChange(aboveRight, middleRight, belowRight, isTop, isBottom);
-            var slopeX = 2 * sumX / ((hasAbove + hasBelow + Vector128.Create(2f)) * Vector128.Max(hasLeft + hasRight, one));
-            var slopeY = 2 * sumY / ((hasLeft + hasRight + Vector128.Create(2f)) * Vector128.Max(hasAbove + hasBelow, one));
+            var slopeX = 2 * sumX / ((hasAbove + hasBelow + Vector128.Create(2f)) * VectorHelper.Max(hasLeft + hasRight, one));
+            var slopeY = 2 * sumY / ((hasLeft + hasRight + Vector128.Create(2f)) * VectorHelper.Max(hasAbove + hasBelow, one));
             var normal = new Directions(-(slopeX * slopes.X + slopeY * slopes.Y), -(slopeX * slopes.Z + slopeY * slopes.W), one).Normalize();
 
             var toLight = new Directions(Vector128.Create(position.X), Vector128.Create(position.Y), Vector128.Create(position.Z));
@@ -280,10 +280,10 @@ internal sealed partial class FilterKernels
             var isDiffuse = exponent < 0;
             light *= isDiffuse ? normal.Dot(toLight) : PowOrZero(normal.Dot(new Directions(toLight.X, toLight.Y, toLight.Z + one).Normalize()), exponent);
             Vector128<float> red = Limit(light * color.X), green = Limit(light * color.Y), blue = Limit(light * color.Z);
-            new PixelColors(red, green, blue, isDiffuse ? one : Vector128.Max(Vector128.Max(red, green), blue)).CopyTo(ref pixels[x]);
+            new PixelColors(red, green, blue, isDiffuse ? one : VectorHelper.Max(VectorHelper.Max(red, green), blue)).CopyTo(ref pixels[x]);
         }
 
-        static Vector128<float> Limit(Vector128<float> value) => Vector128.Min(Vector128.Max(value, Vector128<float>.Zero), Vector128<float>.One);
+        static Vector128<float> Limit(Vector128<float> value) => VectorHelper.Min(VectorHelper.Max(value, Vector128<float>.Zero), Vector128<float>.One);
 
         // From one pixel to the next but one. The one in the middle stands for a missing one.
         static Vector128<float> GetChange(Vector128<float> first, Vector128<float> middle, Vector128<float> last, Vector128<float> hasNoFirst, Vector128<float> hasNoLast)
@@ -317,9 +317,9 @@ internal sealed partial class FilterKernels
         // The largest number becomes 1 first, or the squares of large ones would be infinite. Without a length, there is no direction.
         public Directions Normalize()
         {
-            var largest = Vector128.Max(Vector128.Max(Vector128.Abs(X), Vector128.Abs(Y)), Vector128.Max(Vector128.Abs(Z), Vector128.Create(Paint.MinAlpha)));
+            var largest = VectorHelper.Max(VectorHelper.Max(Vector128.Abs(X), Vector128.Abs(Y)), VectorHelper.Max(Vector128.Abs(Z), Vector128.Create(Paint.MinAlpha)));
             Directions same = new(X / largest, Y / largest, Z / largest);
-            var length = Vector128.Max(Vector128.Sqrt(same.Dot(same)), Vector128.Create(Paint.MinAlpha));
+            var length = VectorHelper.Max(Vector128.Sqrt(same.Dot(same)), Vector128.Create(Paint.MinAlpha));
             return new(same.X / length, same.Y / length, same.Z / length);
         }
     }

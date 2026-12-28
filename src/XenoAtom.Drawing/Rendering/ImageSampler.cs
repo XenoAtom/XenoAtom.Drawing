@@ -611,7 +611,7 @@ internal sealed class ImageSampler
         var alpha = Math.Clamp(color[3], 0, 1);
         if (!hasExtendedRange)
         {
-            color = Vector128.Min(Vector128.Max(color, Vector128<float>.Zero), Vector128.Create(alpha));
+            color = VectorHelper.Min(VectorHelper.Max(color, Vector128<float>.Zero), Vector128.Create(alpha));
         }
         return color.WithElement(3, alpha).AsVector4();
     }
@@ -704,7 +704,7 @@ internal sealed class ImageSampler
         public Vector128<int> GetPixel(int column, int row, out Vector128<float> share)
         {
             var place = _perColumn * (_left + column + 0.5f) + _perRow * (_top + row + 0.5f) + _offset;
-            place = Vector128.Min(Vector128.Max(place, Vector128.Create(-1e9f)), Vector128.Create(1e9f)); // It becomes an integer
+            place = VectorHelper.Min(VectorHelper.Max(place, Vector128.Create(-1e9f)), Vector128.Create(1e9f)); // It becomes an integer
             place *= _scale;
             if (_isRounded)
             {
@@ -714,7 +714,7 @@ internal sealed class ImageSampler
                     var first = Vector128.Floor(place);
                     var way = (place - first) * _multiple;
                     var half = Vector128.Create(0.5f);
-                    place = first + half + Vector128.Min(way - half, Vector128<float>.Zero) + Vector128.Max(way - _multiple + half, Vector128<float>.Zero);
+                    place = first + half + VectorHelper.Min(way - half, Vector128<float>.Zero) + VectorHelper.Max(way - _multiple + half, Vector128<float>.Zero);
                 }
                 place = Vector128.Floor(place * 256 + Vector128.Create(0.5f)) * (1f / 256);
             }

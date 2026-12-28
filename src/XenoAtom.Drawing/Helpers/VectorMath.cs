@@ -120,7 +120,7 @@ internal static class VectorMath
     {
         // First the angle to the nearest axis, up to 45 degrees, where one above 22.5 degrees is counted from the 45.
         Vector128<float> sizeX = Vector128.Abs(x), sizeY = Vector128.Abs(y);
-        Vector128<float> large = Vector128.Max(sizeX, sizeY), ratio = Vector128.Min(sizeX, sizeY) / large;
+        Vector128<float> large = VectorHelper.Max(sizeX, sizeY), ratio = VectorHelper.Min(sizeX, sizeY) / large;
         var isFar = Vector128.GreaterThan(ratio, Vector128.Create(0.41421356f));
         var part = Vector128.ConditionalSelect(isFar, (ratio - Vector128<float>.One) / (ratio + Vector128<float>.One), ratio);
         var square = part * part;

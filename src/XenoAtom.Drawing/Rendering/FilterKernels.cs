@@ -319,7 +319,7 @@ internal sealed partial class FilterKernels
         for (nint i = 0; i < pixels.Length; i += 4)
         {
             var light = Divide(Load(ref first, i), out _, out var hasColor);
-            var share = Vector128.Max(Vector128.Min(light.Alpha * 255, Vector128<float>.One), fullShare) & hasColor;
+            var share = VectorHelper.Max(VectorHelper.Min(light.Alpha * 255, Vector128<float>.One), fullShare) & hasColor;
             new PixelColors(light.Red * share, light.Green * share, light.Blue * share, light.Alpha).CopyTo(ref Unsafe.Add(ref first, i));
         }
         var numbers = MemoryMarshal.Cast<Vector4, float>(pixels);
@@ -344,9 +344,9 @@ internal sealed partial class FilterKernels
                 {
                     var number = Vector128.Create(numbers[i], numbers[i + 4], numbers[i + 8], numbers[i + 12]);
                     var isPositive = Vector128.GreaterThan(number, Vector128<float>.Zero);
-                    var power = Vector128.ConditionalSelect(isPositive, VectorMath.Pow(Vector128.Min(number, Vector128<float>.One), curve.Z), Vector128.Create(curve.Z > 0 ? 0 : ColorCurve.LargestPower));
-                    power = Vector128.Min(power, Vector128.Create(ColorCurve.LargestPower)); // An infinite one times 0 is no number
-                    var value = Vector128.Min(Vector128.Max(power * curve.Y + Vector128.Create(curve.W), Vector128<float>.Zero), Vector128<float>.One);
+                    var power = Vector128.ConditionalSelect(isPositive, VectorMath.Pow(VectorHelper.Min(number, Vector128<float>.One), curve.Z), Vector128.Create(curve.Z > 0 ? 0 : ColorCurve.LargestPower));
+                    power = VectorHelper.Min(power, Vector128.Create(ColorCurve.LargestPower)); // An infinite one times 0 is no number
+                    var value = VectorHelper.Min(VectorHelper.Max(power * curve.Y + Vector128.Create(curve.W), Vector128<float>.Zero), Vector128<float>.One);
                     (numbers[i], numbers[i + 4], numbers[i + 8], numbers[i + 12]) = (value[0], value[1], value[2], value[3]);
                 }
                 break;

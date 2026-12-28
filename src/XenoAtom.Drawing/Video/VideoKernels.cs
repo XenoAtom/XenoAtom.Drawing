@@ -467,7 +467,7 @@ internal static class VideoKernels
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             static Vector128<uint> Clip(Vector128<float> numbers)
-                => Vector128.ConvertToInt32Native(Vector128.Min(Vector128Helper.ClipNegative(numbers), Vector128.Create((float)ushort.MaxValue))).AsUInt32();
+                => Vector128.ConvertToInt32Native(VectorHelper.Min(Vector128Helper.ClipNegative(numbers), Vector128.Create((float)ushort.MaxValue))).AsUInt32();
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

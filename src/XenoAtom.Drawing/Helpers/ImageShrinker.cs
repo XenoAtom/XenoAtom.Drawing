@@ -184,7 +184,7 @@ internal static class ImageShrinker
     {
         const float max = 65504;
         color = Vector128.ConditionalSelect(Vector128.Equals(color, color), color, Vector128<float>.Zero);
-        color = Vector128.Min(Vector128.Max(color, Vector128.Create(-max)), Vector128.Create(max));
+        color = VectorHelper.Min(VectorHelper.Max(color, Vector128.Create(-max)), Vector128.Create(max));
         var opacity = alpha == BitmapAlpha.Opaque ? 1 : Math.Clamp(color.GetElement(3), 0, 1);
         return (alpha == BitmapAlpha.Straight ? color * opacity : color).WithElement(3, opacity);
     }
