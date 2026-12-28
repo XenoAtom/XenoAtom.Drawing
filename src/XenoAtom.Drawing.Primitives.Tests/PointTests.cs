@@ -32,8 +32,8 @@ public sealed class PointTests
             Equal(Math.Max(x, z), Math.Max(y, w), PointF64.Max(p, q));
             Equal(Math.Min(x, z), Math.Min(y, w), (PointF64)SizeF64.Min(a, b));
             Equal(Math.Max(x, z), Math.Max(y, w), (PointF64)SizeF64.Max(a, b));
-            Assert.AreEqual(x * z + y * w, SizeF64.Dot(a, b));
-            Assert.AreEqual(x * w - y * z, SizeF64.Cross(a, b));
+            SameBits(x * z + y * w, SizeF64.Dot(a, b));
+            SameBits(x * w - y * z, SizeF64.Cross(a, b));
             Assert.AreEqual(x * x + y * y, a.LengthSquared);
             Assert.AreEqual(Math.Sqrt(x * x + y * y), a.Length);
             Assert.AreEqual((p - q).Length, PointF64.Distance(p, q));
@@ -56,6 +56,26 @@ public sealed class PointTests
             var (dx, dy) = actual;
             Assert.AreEqual((x, y), (dx, dy));
         }
+
+        // The bits of a NaN are not the same on all processors.
+        static void SameBits(double expected, double actual)
+            => Assert.AreEqual(BitConverter.DoubleToInt64Bits(double.IsNaN(expected) ? double.NaN : expected), BitConverter.DoubleToInt64Bits(double.IsNaN(actual) ? double.NaN : actual));
+    }
+
+    [TestMethod]
+    public void Products_AreRoundedBeforeTheyAreAdded()
+    {
+        // The product is a little less than 1, and rounds to 1. An instruction that multiplies and adds at once would keep the difference.
+        const double a = 1 + 1.0 / (1 << 27), b = 1 - 1.0 / (1 << 27);
+        Assert.AreEqual(0, SizeF64.Dot(new(a, 1), new(b, -1)));
+        Assert.AreEqual(0, SizeF64.Cross(new(a, 1), new(1, b)));
+
+        var matrix = new Matrix3x2F64(b, 0, 0, b, -1, -1);
+        Assert.AreEqual(PointF64.Zero, matrix.Transform(new PointF64(a, a)));
+        var points = new PointF64[9];
+        Array.Fill(points, new(a, a));
+        matrix.Transform(points, points);
+        CollectionAssert.AreEqual(new PointF64[9], points);
     }
 
     [TestMethod]

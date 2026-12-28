@@ -98,7 +98,7 @@ internal static class VectorHelper
     /// </summary>
     /// <remarks>
     /// The instruction of x64 gives its second operand if one is NaN, or if both are zero. The JIT corrects this with about 13 instructions. The
-    /// bits of both orders together say the same with 3: a zero with a sign and NaN win.
+    /// bits of both orders together say the same with 3 operations: a zero with a sign and NaN win.
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector128<double> Min(Vector128<double> left, Vector128<double> right)
@@ -125,8 +125,8 @@ internal static class VectorHelper
     /// Gets the larger number of each lane, and exactly the same as <see cref="Math.Max(double, double)"/>, also for NaN and zeros with a sign.
     /// </summary>
     /// <remarks>
-    /// As for the minimum, but here a zero without a sign wins. Where both orders differ, one is NaN, or only the sign of a zero is different.
-    /// Then the difference of both has the right sign, and stays NaN.
+    /// As for the minimum, but here a zero without a sign wins. If both orders give the same bits, only 0 is subtracted from them. For two zeros
+    /// with different signs, it is -0 - -0, which is 0. A NaN is in the joined bits, and stays NaN.
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector128<double> Max(Vector128<double> left, Vector128<double> right)

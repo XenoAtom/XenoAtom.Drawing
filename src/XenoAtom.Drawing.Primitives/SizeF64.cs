@@ -15,7 +15,7 @@ namespace XenoAtom.Drawing;
 /// <para>As a vector, it can point to the left or to the top: its numbers are then negative. In memory, width comes first, then height, without a gap.</para>
 /// <para>
 /// Give a native function a pointer to it, or both numbers, but not the size by value: .NET passes it in one vector register, and a struct of
-/// two <c>double</c> in C is not there.
+/// two <c>double</c> in C is not there. In a struct, it starts at a multiple of 16 bytes, so there can be a gap before it.
 /// </para>
 /// </remarks>
 [DebuggerDisplay("Width = {Width}, Height = {Height}")]
@@ -94,7 +94,12 @@ public readonly struct SizeF64 : IEquatable<SizeF64>, ISpanFormattable, ISpanPar
 
     /// <summary>Computes the dot product of two vectors. It is zero when they are perpendicular.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static double Dot(SizeF64 left, SizeF64 right) => Vector128.Sum(left.Vector * right.Vector);
+    public static double Dot(SizeF64 left, SizeF64 right)
+    {
+        // On a processor without vectors, Vector128.Sum starts with 0, and a result of -0 would lose its sign.
+        var products = left.Vector * right.Vector;
+        return Vector128.IsHardwareAccelerated ? Vector128.Sum(products) : products.ToScalar() + products.GetElement(1);
+    }
 
     /// <summary>
     /// Computes the cross product of two vectors. It is zero when they are parallel, and positive when the second one is reached from the

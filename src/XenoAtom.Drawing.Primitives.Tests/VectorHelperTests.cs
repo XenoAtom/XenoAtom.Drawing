@@ -17,6 +17,7 @@ public sealed class VectorHelperTests
     [
         0.0, -0.0, 1, -1, 0.5, -0.5, 1.9, -1.9, 2.5, Math.PI, 1e-300, -1e-300, double.Epsilon, -double.Epsilon, 1e300, -1e300, double.MaxValue, double.MinValue,
         double.PositiveInfinity, double.NegativeInfinity, double.NaN, BitConverter.UInt64BitsToDouble(0x7FF8_0000_0000_007B), BitConverter.UInt64BitsToDouble(0xFFF8_0000_0000_0001),
+        BitConverter.UInt64BitsToDouble(0x7FF0_0000_0000_0001), float.Epsilon, -float.Epsilon,
         int.MaxValue, int.MinValue, int.MaxValue + 0.5, int.MaxValue + 1.0, int.MinValue - 0.5, int.MinValue - 1.0, uint.MaxValue, long.MaxValue, long.MinValue,
     ];
 
@@ -62,8 +63,31 @@ public sealed class VectorHelperTests
                 Assert.AreEqual(Vector128.Create((double)integers[0], integers[1]), ToDouble(integers));
 
                 var singles = NarrowLower(value);
-                Assert.AreEqual(((float)x, (float)y), (singles[0], singles[1]));
+                Same((float)x, singles[0]);
+                Same((float)y, singles[1]);
             }
+        }
+
+        static void Same(float expected, float actual)
+            => Assert.AreEqual(BitConverter.SingleToInt32Bits(float.IsNaN(expected) ? float.NaN : expected), BitConverter.SingleToInt32Bits(float.IsNaN(actual) ? float.NaN : actual));
+    }
+
+    [TestMethod]
+    public void AllTrue_NeedsEveryLane()
+    {
+        for (var mask = 0; mask < 16; mask++)
+        {
+            var lanes = Vector128.Create(mask & 1, mask & 2, mask & 4, mask & 8);
+            var comparison = Vector128.GreaterThan(lanes, Vector128<int>.Zero).AsSingle();
+            var isLowerTrue = (mask & 3) == 3;
+            var isUpperTrue = (mask & 12) == 12;
+            Assert.AreEqual(isLowerTrue && isUpperTrue, IsAllTrue(comparison), $"{mask}");
+            Assert.AreEqual(mask == 0, IsNoneTrue(comparison), $"{mask}");
+            Assert.AreEqual(isLowerTrue, IsLowerTrue(comparison), $"{mask}");
+
+            var two = Vector128.GreaterThan(Vector128.Create((long)(mask & 1), mask & 2), Vector128<long>.Zero).AsDouble();
+            Assert.AreEqual(isLowerTrue, IsAllTrue(two), $"{mask}");
+            Assert.AreEqual((mask & 3) == 0, IsNoneTrue(two), $"{mask}");
         }
     }
 
@@ -132,6 +156,15 @@ public sealed class VectorHelperTests
 
     [MethodImpl(Optimized)]
     private static Vector128<float> NarrowLower(Vector128<double> value) => VectorHelper.NarrowLower(value);
+
+    [MethodImpl(Optimized)]
+    private static bool IsAllTrue<T>(Vector128<T> comparison) => VectorHelper.IsAllTrue(comparison);
+
+    [MethodImpl(Optimized)]
+    private static bool IsNoneTrue<T>(Vector128<T> comparison) => VectorHelper.IsAllTrue(~comparison);
+
+    [MethodImpl(Optimized)]
+    private static bool IsLowerTrue<T>(Vector128<T> comparison) => VectorHelper.IsLowerTrue(comparison);
 
     [MethodImpl(Optimized)]
     private static bool IsTrue0(Vector128<double> comparison) => VectorHelper.IsTrue(comparison, 0);

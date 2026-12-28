@@ -119,7 +119,7 @@ public static class UsageCallers
 
     /// <summary>Hands a rectangle over to a method, and needs it afterwards.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    [StackLimit("The rectangle must survive a call, and on x64 no whole vector register does.", Calls = 2, Arm64 = 12, UnixX64 = 12, WindowsX64 = 12)]
+    [StackLimit("The rectangle must survive a call. Whole vector registers do so only on Windows, where the method itself saves them.", Calls = 2, Arm64 = 12, UnixX64 = 12, WindowsX64 = 12)]
     public static double AcrossCalls(ref RectF64 rect, ref SizeF64 offset)
     {
         var local = rect.Offset(offset);

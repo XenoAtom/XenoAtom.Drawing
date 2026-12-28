@@ -15,7 +15,7 @@ namespace XenoAtom.Drawing;
 /// <para>It is the point of everything a caller sees: layout, paths, matrices. In memory, x comes first, then y, without a gap.</para>
 /// <para>
 /// Give a native function a pointer to it, or both numbers, but not the point by value: .NET passes it in one vector register, and a struct of
-/// two <c>double</c> in C is not there.
+/// two <c>double</c> in C is not there. In a struct, it starts at a multiple of 16 bytes, so there can be a gap before it.
 /// </para>
 /// </remarks>
 [DebuggerDisplay("X = {X}, Y = {Y}")]
