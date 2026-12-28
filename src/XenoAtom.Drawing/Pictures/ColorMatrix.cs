@@ -163,10 +163,10 @@ public readonly struct ColorMatrix(Vector4 red, Vector4 green, Vector4 blue, Vec
     public override int GetHashCode() => HashCode.Combine(Red, Green, Blue, Alpha, Constants);
 
     /// <summary>Compares two matrices.</summary>
-    public static bool operator ==(ColorMatrix left, ColorMatrix right) => left.Equals(right);
+    public static bool operator ==(in ColorMatrix left, in ColorMatrix right) => left.Equals(right);
 
     /// <summary>Compares two matrices.</summary>
-    public static bool operator !=(ColorMatrix left, ColorMatrix right) => !left.Equals(right);
+    public static bool operator !=(in ColorMatrix left, in ColorMatrix right) => !left.Equals(right);
 
     /// <summary>Writes the numbers in the order of the constructor that takes 20 of them.</summary>
     internal void CopyTo(Span<double> values)

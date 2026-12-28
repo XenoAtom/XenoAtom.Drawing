@@ -130,13 +130,13 @@ public readonly struct ColorCurve : IEquatable<ColorCurve>
     /// <param name="left">The first curve.</param>
     /// <param name="right">The second curve.</param>
     /// <returns><c>true</c> if both are of the same kind and have the same numbers.</returns>
-    public static bool operator ==(ColorCurve left, ColorCurve right) => left.Equals(right);
+    public static bool operator ==(in ColorCurve left, in ColorCurve right) => left.Equals(right);
 
     /// <summary>Compares two curves.</summary>
     /// <param name="left">The first curve.</param>
     /// <param name="right">The second curve.</param>
     /// <returns><c>true</c> if their kind or a number differs.</returns>
-    public static bool operator !=(ColorCurve left, ColorCurve right) => !left.Equals(right);
+    public static bool operator !=(in ColorCurve left, in ColorCurve right) => !left.Equals(right);
 
     private static ColorCurve Create(ColorCurveKind kind, ReadOnlySpan<double> values)
         => values.Length > MaxValueCount ? throw new ArgumentException($"A curve can have at most {MaxValueCount} values.", nameof(values))

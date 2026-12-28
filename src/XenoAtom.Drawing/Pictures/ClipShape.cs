@@ -70,8 +70,8 @@ public readonly struct ClipShape : IEquatable<ClipShape>
     public override int GetHashCode() => HashCode.Combine(Path, Builder, (int)FillRule, Transform);
 
     /// <summary>Compares two shapes with <see cref="Equals(ClipShape)"/>.</summary>
-    public static bool operator ==(ClipShape left, ClipShape right) => left.Equals(right);
+    public static bool operator ==(in ClipShape left, in ClipShape right) => left.Equals(right);
 
     /// <summary>Compares two shapes with <see cref="Equals(ClipShape)"/>.</summary>
-    public static bool operator !=(ClipShape left, ClipShape right) => !left.Equals(right);
+    public static bool operator !=(in ClipShape left, in ClipShape right) => !left.Equals(right);
 }
