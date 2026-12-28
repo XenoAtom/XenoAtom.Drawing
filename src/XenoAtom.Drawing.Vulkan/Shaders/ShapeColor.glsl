@@ -141,8 +141,25 @@ float GetCoverageOfShape(Shape shape, Box box)
 
 bvec4 IsInRoundedRect(vec4 x, vec4 y, vec2 halfSize, vec2 radius)
 {
-    vec4 cornerX = max(x - (halfSize.x - radius.x), 0) / max(radius.x, 1e-30), cornerY = max(y - (halfSize.y - radius.y), 0) / max(radius.y, 1e-30);
+    precise vec4 dx = max(x - (halfSize.x - radius.x), 0);
+    precise vec4 dy = max(y - (halfSize.y - radius.y), 0);
+    vec2 divisor = max(radius, 1e-30);
+    precise vec2 scale = vec2(1) / divisor;
+    precise vec4 cornerX = dx * scale.x, cornerY = dy * scale.y;
     precise vec4 squared = cornerX * cornerX + cornerY * cornerY;
+
+    // Near the circle divide as in the CPU mask. For example, 12 * (1/13) can put (5, 12)
+    // just outside it. With 2.5 ulps per division and half an ulp per product and sum,
+    // the two squared lengths near one differ by less than 16 ulps of one.
+    bvec4 nearEdge = lessThanEqual(abs(squared - 1), vec4(16.0 / 8388608));
+    uint nearMask = uint(nearEdge.x) | (uint(nearEdge.y) << 1) | (uint(nearEdge.z) << 2) | (uint(nearEdge.w) << 3);
+    while (nearMask != 0)
+    {
+        int i = findLSB(nearMask);
+        precise vec2 unit = vec2(dx[i], dy[i]) / divisor;
+        squared[i] = unit.x * unit.x + unit.y * unit.y;
+        nearMask &= nearMask - 1;
+    }
     bvec4 isInCorner = lessThanEqual(squared, vec4(1));
     bvec4 isInRect = lessThanEqual(max(x - halfSize.x, y - halfSize.y), vec4(0));
     bvec4 isNoCorner = lessThanEqual(min(cornerX, cornerY), vec4(0));
@@ -155,20 +172,21 @@ uint GetMaskOfShape(Shape shape, Box box)
     precise vec2 center = matrix * (box.Corner - vec2(shape.Origin) + box.Size * 0.5) + shape.Offset;
     vec2 radius = GetRadius(shape, GetSide(shape, center)), inner = shape.HalfSize - shape.Inset;
     bool hasInner = min(inner.x, inner.y) > 0;
-    bvec4 isInside[4];
-    for (int i = 0; i < 4; i++)
+    // The low 16 bits are the samples within the outer edge. The high 16 are the hole.
+    // Use the same loop for both so the shader needs only one copy of the corner test.
+    vec2 innerRadius = max(radius - shape.Inset, 0);
+    uint mask = 0;
+    for (int j = 0; j < (hasInner ? 8 : 4); j++)
     {
+        int i = j & 3;
         vec4 columns = (SampleColumns[i] - 0.5) * box.Size.x, rows = (SampleRows[i] - 0.5) * box.Size.y;
         precise vec4 x = center.x + matrix[0].x * columns + matrix[1].x * rows, y = center.y + matrix[0].y * columns + matrix[1].y * rows;
         x = mix(-x, x, greaterThanEqual(x, vec4(shape.Split.x)));
         y = mix(-y, y, greaterThanEqual(y, vec4(shape.Split.y)));
-        isInside[i] = IsInRoundedRect(x, y, shape.HalfSize, radius);
-        if (hasInner)
-        {
-            isInside[i] = bvec4(uvec4(isInside[i]) & (1u - uvec4(IsInRoundedRect(x, y, inner, max(radius - shape.Inset, 0)))));
-        }
+        bvec4 inside = IsInRoundedRect(x, y, j < 4 ? shape.HalfSize : inner, j < 4 ? radius : innerRadius);
+        mask |= uint(dot(vec4(inside), vec4(1, 2, 4, 8))) << (4 * j);
     }
-    return ToMask(isInside[0], isInside[1], isInside[2], isInside[3]);
+    return mask & ~(mask >> 16) & 0xFFFFu;
 }
 
 #include "ClipCoverage.glsl"
@@ -263,23 +281,38 @@ float GetCoverage(vec4 color, inout vec3 coverageOfColors)
         float visible = GetCoverageOfClip(i, ivec2(pixel), box, share);
         if (IsPart(visible) && IsPart(coverage))
         {
+            // A formula has no tile grid. GetMaskOfClip can read it just like a clip,
+            // so the two partial outlines share one copy of the mask calculation.
+            uint first = None;
             if (!hasMask)
             {
                 hasMask = true;
-                if (firstClip != None)
+                first = firstClip;
+                if (first == None)
                 {
-                    mask = GetMaskOfClip(firstClip, ivec2(pixel), box);
-                }
-                else if (kind >= KindShape)
-                {
-                    mask = GetMaskOfShape(Shapes[InTile.z], box);
-                }
-                else if (kind == KindEdges)
-                {
-                    mask = GetMaskOfEdges(InTile.y, InTile.z, tileBox);
+                    if (kind >= KindShape)
+                    {
+                        first = InTile.z;
+                    }
+                    else if (kind == KindEdges)
+                    {
+                        mask = GetMaskOfEdges(InTile.y, InTile.z, tileBox);
+                    }
                 }
             }
-            uint clipMask = GetMaskOfClip(i, ivec2(pixel), box);
+            uint clipMask;
+            for (int pass = first == None ? 1 : 0; pass < 2; pass++)
+            {
+                uint samples = GetMaskOfClip(pass == 0 ? first : i, ivec2(pixel), box);
+                if (pass == 0)
+                {
+                    mask = samples;
+                }
+                else
+                {
+                    clipMask = samples;
+                }
+            }
             coverage = HasTiles(Shapes[i]) && (Shapes[i].Tiles & 1u) != 0
                 ? coverage - GetIntersection(coverage, 1 - visible, mask, ~clipMask & 0xFFFFu)
                 : GetIntersection(coverage, visible, mask, clipMask);
@@ -301,6 +334,16 @@ float GetCoverage(vec4 color, inout vec3 coverageOfColors)
 void main()
 {
     // Most pixels of a large shape are completely inside, and the code for its edges costs more than the color of a pixel.
+#ifndef IS_PLANE
+    if (BlendBits != 0 && !HasPaints && InTile.x == KindWhole)
+    {
+        OutColor = InColor; // Shape.vert already applied ForSourceOver
+#ifdef HAS_SUBPIXELS
+        OutCoverage = vec4(InColor.a);
+#endif
+        return;
+    }
+#endif
     vec4 color = GetColor(InColor);
     float coverage = 1;
     vec3 coverageOfColors = vec3(1);

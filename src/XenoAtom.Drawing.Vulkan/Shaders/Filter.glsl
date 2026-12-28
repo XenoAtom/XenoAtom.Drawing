@@ -63,7 +63,8 @@ vec4 GetColorOfStep(Filter layer)
     {
         vec4 tap = Stops[layer.FirstStop + i].Color;
         vec2 offset = tap.xy * layer.Step;
-        sum += (ReadLayer(layer, place + offset) + ReadLayer(layer, place - offset)) * tap.z;
+        precise vec4 pair = ReadLayer(layer, place + offset) + ReadLayer(layer, place - offset);
+        sum = MultiplyAdd(pair, vec4(tap.z), sum);
     }
     return sum;
 }

@@ -359,6 +359,34 @@ public sealed class ShadowRenderingTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void PartialShadows_KeepTheSameLightWithSubpixelText(bool isInner)
+    {
+        // Even a large shadow uses the effects pipeline. Asking for LCD text changes the outputs
+        // on a device with dual-source blending. Draw one shadow over transparent black so the
+        // float target shows its last bit without the rounding of a blend with another shadow.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        var box = new RoundedRectF64(new RectF64(25, 30, 130, 90), new SizeF64(18, 12));
+        var shadow = new Shadow { Color = s_color, Blur = isInner ? 7 : 13, IsInner = isInner };
+        recorder.DrawShadow(box, shadow, Matrix3x2F64.CreateRotation(0.1, new(80, 60)));
+        var options = new RenderOptions { Background = default(Color) };
+        var whole = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+        var area = new Rect32(11, 12, 144, 105);
+        var part = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options with { Area = area, SubpixelOrder = SubpixelOrder.Rgb }));
+        Assert.IsTrue(whole.Any(pixel => pixel.W is > 0 and < 1));
+        for (var y = area.Top; y < area.Bottom; y++)
+        {
+            for (var x = area.Left; x < area.Right; x++)
+            {
+                Assert.AreEqual(whole[y * Width + x], part[y * Width + x], $"At {x}, {y}");
+            }
+        }
+    }
+
+    [TestMethod]
     public void TheMiddle_IsOneColor()
     {
         var shape = new RoundedRectF64(new(50, 50, 450, 450), 30);

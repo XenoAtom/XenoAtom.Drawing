@@ -1,6 +1,10 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "Shared.glsl"
+#include "SourceOver.glsl"
+
+// The same constant as in Paint.glsl. A plane uses this slot for its primaries instead.
+layout(constant_id = 0) const bool HasPaints = true;
 
 layout(set = 0, binding = 0, std430) readonly buffer InstanceBuffer { Instance Instances[]; };
 layout(set = 0, binding = 1, std430) readonly buffer DrawBuffer { Draw Draws[]; };
@@ -59,6 +63,12 @@ void main()
 
     OutColor = draw.Color;
     OutTile = GetTile(instance, draw, clip);
+    // For a whole rectangle of one color the final alpha is already known here. A negative
+    // alpha identifies a paint, including a plane, whose color the fragment shader still needs.
+    if (BlendBits != 0 && !HasPaints && OutTile.x == KindWhole && draw.Color.a >= 0)
+    {
+        OutColor = ForSourceOver(draw.Color);
+    }
     OutCorner = corner;
     OutClip = rect;
     OutClipShape = clip.Shape;

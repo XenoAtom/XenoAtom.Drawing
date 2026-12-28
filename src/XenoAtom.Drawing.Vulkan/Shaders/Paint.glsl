@@ -1,5 +1,6 @@
 // The colors of paints that are not one color. Who includes this file includes Shared.glsl first.
 #include "Srgb.glsl"
+#include "Rounding.glsl"
 #include "Shadow.glsl"
 
 // The kind of a paint: the lowest 8 bits of its flags.
@@ -88,16 +89,21 @@ vec4 ToTarget(vec4 color, uint flags)
     {
         return vec4(0);
     }
-    vec3 light = color.rgb / color.a;
-    if (isEncoded)
+    if (!isEncoded)
     {
-        light = Encode(light);
+        // Clip the products directly. Dividing by alpha and multiplying back can put
+        // saturated red and alpha on opposite sides of a half-float tie in a layer.
+        return vec4(clamp(color.rgb, 0, color.a), color.a);
     }
-    if (isClipped)
-    {
-        light = clamp(light, 0, 1);
-    }
-    return vec4(light * color.a, color.a);
+    precise vec3 light = color.rgb * Reciprocal(color.a);
+    // The common pipeline only reads nonnegative sRGB texels with nearest or linear filtering.
+    light = !HasRarePaints && !IsDisplayP3() ? EncodePositive(light) : Encode(light);
+    // Encode(1) can round down. Keep saturated products exact even for sRGB images
+    // that need no clipping. On a float target brighter components must survive.
+    bvec3 saturated = isClipped ? greaterThanEqual(color.rgb, vec3(color.a)) : equal(color.rgb, vec3(color.a));
+    light = mix(isClipped ? clamp(light, 0, 1) : light, vec3(1), saturated);
+    precise vec3 product = light * color.a;
+    return vec4(product, color.a);
 }
 
 // An ordered pattern of 8 x 8 pixels with the numbers from -63/128 to 63/128, each once. The bits of the order are the lowest ones of x and of x ^ y, in
@@ -117,29 +123,31 @@ vec4 GetSteps(vec4 color, uint target)
     {
         return vec4(1, 1, 1, 0);
     }
-    vec4 light = vec4(color.rgb, max(max(color.r, color.g), color.b) + (1 - color.a));
+    precise vec4 light = vec4(color.rgb, max(max(color.r, color.g), color.b) + (1 - color.a));
     if (!IsClipped(target))
     {
         light = max(light, vec4(0));
     }
-    precise vec4 steps = max(1.7308 * sqrt(light) + 0.6061 * light - 0.0214, vec4(1 / 12.92));
-    return vec4(steps.rgb, steps.a - max(max(steps.r, steps.g), steps.b));
+    precise vec4 steps = max(MultiplyAdd(vec4(1.7308), sqrt(light), MultiplyAdd(vec4(0.6061), light, vec4(-0.0214))), vec4(1 / 12.92));
+    steps.a -= max(max(steps.r, steps.g), steps.b);
+    return steps;
 }
 
 // Moves a color, multiplied by its alpha, by less than half a step of the final target. So a slow gradient has a pattern there and no bands.
 vec4 AddPattern(vec4 color, uint target)
 {
     vec4 steps = GetSteps(color, target);
-    float pattern = GetPattern(uvec2(gl_FragCoord.xy)) / ((target & TargetDithered8) != 0 ? 255 : 1023);
-    precise vec3 light = color.rgb + pattern * steps.rgb;
+    precise float pattern = GetPattern(uvec2(gl_FragCoord.xy)) * ((target & TargetDithered8) != 0 ? 1.0 / 255 : 1.0 / 1023);
+    precise vec3 light = MultiplyAdd(vec3(pattern), steps.rgb, color.rgb);
     if (IsClipped(target))
     {
         // What is below has larger steps if it is brighter, and black has nothing to take away. The part that is missing goes into the alpha. It is
         // never too much, whatever is below.
-        precise float below = 1 - color.a + pattern * steps.a + min(min(min(light.r, light.g), light.b), 0);
-        return vec4(clamp(light, 0, 1), clamp(1 - below, 0, 1));
+        precise float below = MultiplyAdd(pattern, steps.a, 1 - color.a) + min(min(min(light.r, light.g), light.b), 0);
+        precise float alpha = clamp(1 - below, 0, 1);
+        return vec4(clamp(light, 0, 1), alpha);
     }
-    return vec4(light, clamp(color.a - pattern * steps.a, 0, 1));
+    return vec4(light, clamp(MultiplyAdd(-pattern, steps.a, color.a), 0, 1));
 }
 
 // Where a place of a gradient is between its start (0) and its end (1).
@@ -147,9 +155,19 @@ float GetPlaceInGradient(float place, uint spread)
 {
     if (spread == SpreadRepeat)
     {
-        return place > 0 ? place - ceil(place) + 1 : place - floor(place); // At each end, the last color wins over the first one
+        precise float repeated = place > 0 ? place - ceil(place) + 1 : place - floor(place); // At each end, the last color wins over the first one
+        return repeated;
     }
-    return clamp(spread == SpreadReflect ? abs(place - 2 * round(place * 0.5)) : place, 0, 1);
+    precise float result = clamp(spread == SpreadReflect ? abs(place - 2 * round(place * 0.5)) : place, 0, 1);
+    return result;
+}
+
+// A zero radius still has a color. Like GradientKernels, round the product before the sum:
+// 1 - 0.1 * 10 in floats can otherwise become negative.
+bool HasRadius(float radius, float growth, float place)
+{
+    precise float value = radius + growth * place;
+    return value >= 0;
 }
 
 // The place of a point between two circles: the largest one whose circle goes through the point. Returns whether there is one.
@@ -159,14 +177,8 @@ bool GetPlaceBetweenCircles(vec2 point, vec4 circles, precise out float place)
     float way = circles.x, growth = circles.y, radius = circles.z, factor = circles.w;
     point = clamp(point, -1e15, 1e15); // Its square is no infinity
 
-    // factor * place^2 - 2 * middle * place + rest = 0. This form of the discriminant loses no digits.
-    float middle = point.x * way + radius * growth, rest = point.x * point.x + point.y * point.y - radius * radius;
-    if (factor == 0 && middle == 0)
-    {
-        // The circles touch in one point, and this is the line across it. The point itself is on all of them.
-        place = growth > 0 ? 1 : -radius / growth;
-        return point.y == 0;
-    }
+    // First reject the pixels outside the cone. Most of a large area can be empty.
+    // Even for touching circles (factor zero) the discriminant here is nonnegative.
     precise float atCenter = growth * point.x + way * radius;
     if (factor > 0 && point.y == 0 && atCenter == 0)
     {
@@ -175,23 +187,37 @@ bool GetPlaceBetweenCircles(vec2 point, vec4 circles, precise out float place)
         place = point.x;
         return true;
     }
+    // At a tangent both squares must round before the subtraction.
     precise float discriminant = atCenter * atCenter - factor * point.y * point.y;
     if (discriminant < 0)
     {
         return false;
     }
-    float root = sqrt(discriminant), sum = middle < 0 ? middle - root : middle + root;
-    float second = sum != 0 ? rest / sum : 0, first = factor != 0 ? sum / factor : second;
+
+    // factor * place^2 - 2 * middle * place + rest = 0.
+    // Keep the separate products of GradientKernels. A zero decides whether there is a
+    // circle, and a different last bit of a root can select a different stop.
+    precise float middle = point.x * way + radius * growth;
+    precise float rest = point.x * point.x + point.y * point.y - radius * radius;
+    if (factor == 0 && middle == 0)
+    {
+        // The circles touch in one point, and this is the line across it. The point itself is on all of them.
+        place = growth > 0 ? 1 : -radius / growth;
+        return point.y == 0;
+    }
+    precise float root = sqrt(discriminant), sum = middle < 0 ? middle - root : middle + root;
+    precise float second = sum != 0 ? rest / sum : 0;
+    precise float first = factor != 0 ? sum / factor : second;
     float large = max(first, second), small = min(first, second);
     if (factor < 0)
     {
-        place = growth > 0 ? large : small; // One circle is in the other, so only one of both radii is positive
+        // At the tip of nested circles the two roots can round to opposite sides of a
+        // repeated stop. Compare both rounded roots as GradientKernels does.
+        place = growth > 0 ? large : small;
         return true;
     }
-    place = radius + growth * large >= 0 ? large : small;
-    // A radius of zero still has a color. Use the same rounding as for the choice above.
-    precise float finalRadius = radius + growth * place;
-    return finalRadius >= 0;
+    place = HasRadius(radius, growth, large) ? large : small;
+    return HasRadius(radius, growth, place);
 }
 
 // The angle of a point around (0, 0) in turns, from 0 to 1, clockwise from the axis of x. The polynomial is the angle up to 45 degrees, with an error of 6e-8
@@ -199,12 +225,20 @@ bool GetPlaceBetweenCircles(vec2 point, vec4 circles, precise out float place)
 float GetTurns(vec2 point)
 {
     vec2 size = abs(point);
-    float large = max(size.x, size.y), ratio = large > 0 ? min(size.x, size.y) / large : 0, square = ratio * ratio;
-    precise float turns = ((((((0.00108412905 * square - 0.00534827333) * square + 0.012672496) * square - 0.0210615154) * square + 0.0315251169) * square
-        - 0.0530262381) * square + 0.159154324) * ratio;
+    float large = max(size.x, size.y);
+    // A rounded reciprocal can split a ray at a hard stop, for example for x = 1 and x = 41.
+    precise float ratio = large > 0 ? min(size.x, size.y) / large : 0;
+    precise float square = ratio * ratio;
+    precise float turns = MultiplyAdd(0.00108412905, square, -0.00534827333);
+    turns = MultiplyAdd(turns, square, 0.012672496);
+    turns = MultiplyAdd(turns, square, -0.0210615154);
+    turns = MultiplyAdd(turns, square, 0.0315251169);
+    turns = MultiplyAdd(turns, square, -0.0530262381);
+    turns = MultiplyAdd(turns, square, 0.159154324) * ratio;
     turns = size.y > size.x ? 0.25 - turns : turns;
     turns = point.x < 0 ? 0.5 - turns : turns;
-    return point.y < 0 ? 1 - turns : turns;
+    turns = point.y < 0 ? 1 - turns : turns;
+    return turns;
 }
 
 // Whether all gradients of a draw call have one piece, as most with two stops. A large area knows it, and then there is no search.
@@ -251,7 +285,8 @@ layout(constant_id = 2) const bool HasEffects = true;
 // The place of a pixel in the space of a paint.
 vec2 GetPosition(Paint paint, vec2 pixel)
 {
-    // The same paint can pass through several pipelines when only part of a frame is drawn.
+    // Match GradientKernels and ImageSampler. Adding the offset before both products have
+    // rounded can move a pixel across a repeated stop, a sweep's start ray or a tile boundary.
     precise vec2 position = paint.Matrix.xy * pixel.x + paint.Matrix.zw * pixel.y + paint.Offset;
     return position;
 }
@@ -263,7 +298,9 @@ vec4 GetColorOfGradient(Paint paint, uint kind, vec2 pixel, float opacity)
     precise float place = position.x;
     if (kind == PaintCircleStops)
     {
-        place = length(clamp(position, -1e15, 1e15)) * paint.Start.x + paint.Start.y;
+        vec2 point = clamp(position, -1e15, 1e15);
+        precise float squared = point.x * point.x + point.y * point.y;
+        place = sqrt(squared) * paint.Start.x + paint.Start.y;
     }
     else if (HasRarePaints && kind == PaintRadialStops)
     {
@@ -283,9 +320,10 @@ vec4 GetColorOfGradient(Paint paint, uint kind, vec2 pixel, float opacity)
 
     uint piece = FindPiece(paint.FirstStop * VectorsOfStop, uint(paint.End.x), place);
     vec4 color0 = Pieces[piece], color1 = Pieces[piece + 1], color2 = Pieces[piece + 2], color3 = Pieces[piece + 3];
-    float share = (place - color2.w) * color3.w;
+    precise float share = (place - color2.w) * color3.w;
     share = share > 0 ? min(share, 1) : 0; // Also if it is no number
-    precise vec4 color = vec4(((color3.rgb * share + color2.rgb) * share + color1.rgb) * share + color0.rgb, color1.a * share + color0.a);
+    precise vec3 slope = MultiplyAdd(MultiplyAdd(color3.rgb, vec3(share), color2.rgb), vec3(share), color1.rgb);
+    precise vec4 color = MultiplyAdd(vec4(slope, color1.a), vec4(share), color0);
     if (IsClipped(target))
     {
         color.rgb = clamp(color.rgb, 0, color.a);
@@ -346,12 +384,15 @@ vec4 GetColorOfImage(uint index, uint kind, vec2 pixel)
 // The color of a draw, or the one of its paint at this pixel. Only in a fragment shader.
 vec4 GetColor(vec4 color)
 {
+#ifndef IS_AREA
+    // Large areas always have a paint. FrameBuilder.CanBeLargeArea excludes plain colors.
     if (!(HasPaints && color.a < 0))
     {
         return color;
     }
+#endif
     uint index = uint(color.x), kind = KnownKind != 0 ? KnownKind : Paints[index].Flags & 0xFFu;
-    vec2 pixel = gl_FragCoord.xy - color.yz; // In the page of a layer, the target is somewhere else
+    precise vec2 pixel = gl_FragCoord.xy - color.yz; // In the page of a layer, the target is somewhere else
 #ifdef HAS_IMAGES
     if (kind >= PaintImage)
     {

@@ -1293,11 +1293,20 @@ public sealed partial class VulkanRenderer : IDisposable
     private AreaContent GetContentOfArea(Vector4 color)
     {
         ref readonly var paint = ref _frame.Paints.Paints[(int)color.X];
-        return GpuPaint.IsRare(paint.Flags) ? AreaContent.AllPaints : (GpuPaintKind)(paint.Flags & 0xFF) switch
+        // A two-circle gradient needs the rare gradient math, but none of the image samplers.
+        var kind = (GpuPaintKind)(paint.Flags & 0xFF);
+        if (kind == GpuPaintKind.RadialStops)
         {
-            GpuPaintKind.Image => AreaContent.Image,
+            return AreaContent.Radial;
+        }
+        return GpuPaint.IsRare(paint.Flags) ? AreaContent.AllPaints : kind switch
+        {
+            GpuPaintKind.LinearStops => paint.End.X == 1 ? AreaContent.OnePiece : AreaContent.Linear,
+            GpuPaintKind.CircleStops => AreaContent.Circle,
+            GpuPaintKind.SweepStops => AreaContent.Sweep,
+            GpuPaintKind.Image => (GpuImageFilter)(paint.Flags >> 20 & 0xF) == GpuImageFilter.Nearest ? AreaContent.Nearest : AreaContent.Image,
             GpuPaintKind.Layer => AreaContent.Layer,
-            _ => paint.End.X == 1 ? AreaContent.OnePiece : AreaContent.Pieces,
+            _ => AreaContent.AllPaints,
         };
     }
 
@@ -1402,11 +1411,20 @@ public sealed partial class VulkanRenderer : IDisposable
         Pipelines CreateArea(AreaContent content)
         {
             var hasImages = content >= AreaContent.Image;
-            var kind = content switch { AreaContent.Image => GpuPaintKind.Image, AreaContent.Layer => GpuPaintKind.Layer, _ => default };
+            var kind = content switch
+            {
+                AreaContent.OnePiece or AreaContent.Linear => GpuPaintKind.LinearStops,
+                AreaContent.Circle => GpuPaintKind.CircleStops,
+                AreaContent.Radial => GpuPaintKind.RadialStops,
+                AreaContent.Sweep => GpuPaintKind.SweepStops,
+                AreaContent.Image or AreaContent.Nearest => GpuPaintKind.Image,
+                AreaContent.Layer => GpuPaintKind.Layer,
+                _ => default,
+            };
             SpecializationConstant[] constants =
             [
-                .. GetConstants(content == AreaContent.AllPaints ? FrameContent.AllPaints : FrameContent.Images, blendSpace, isClipped, output),
-                new(3, content == AreaContent.OnePiece), new(6, (uint)kind),
+                .. GetConstants(content is AreaContent.Radial or AreaContent.AllPaints ? FrameContent.AllPaints : FrameContent.Images, blendSpace, isClipped, output),
+                new(3, content == AreaContent.OnePiece), new(6, (uint)kind), new(9, content == AreaContent.Nearest),
             ];
             return new(null, CreatePipeline(blend, test, hasImages ? _areaShadersWithImages : _areaShaders, constants, hasImages, isArea: true), hasImages);
         }
@@ -1444,9 +1462,13 @@ public sealed partial class VulkanRenderer : IDisposable
     // What a large area has. Only the last one can draw everything.
     private enum AreaContent
     {
-        OnePiece, // A gradient without a search for its piece
-        Pieces,
+        OnePiece, // A linear gradient without a search for its piece
+        Linear,
+        Circle,
+        Radial,
+        Sweep,
         Image,
+        Nearest,
         Layer,
         AllPaints, // Also the rare ones
     }

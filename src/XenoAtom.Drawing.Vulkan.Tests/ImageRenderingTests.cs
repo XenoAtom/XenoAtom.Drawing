@@ -358,6 +358,162 @@ public sealed class ImageRenderingTests
     }
 
     [TestMethod]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb, BlendSpace.Linear)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, BlendSpace.EncodedSrgb)]
+    public void ClippingALinearImage_KeepsSaturatedRedAtAHalfTie(PixelFormat format, BlendSpace blendSpace)
+    {
+        // Red equals alpha. Green exceeds it, so both products must clip to the same value.
+        // The first pair averages to a half-float tie, the second tests truncation at a half.
+        var bitmap = Bitmap.Create(new(4, 1), BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, 0, static (pixels, _) =>
+        {
+            var values = MemoryMarshal.Cast<byte, Half>(pixels);
+            values.Clear();
+            values[0] = values[3] = (Half)(2035f / 2048);
+            values[4] = values[7] = (Half)(2036f / 2048);
+            values[8] = values[11] = values[12] = values[15] = (Half)(41f / 64);
+            values[1] = values[5] = values[9] = values[13] = Half.One;
+        });
+        var pattern = new ImagePattern(bitmap)
+        {
+            Filter = ImageFilter.Linear,
+            TileX = ImageTile.Repeat,
+            Transform = Matrix3x2F64.CreateTranslation(-0.5, 0),
+        };
+        // Either half is fine. If they differ, the matrix turns that step into a visible red.
+        var matrix = new ColorMatrix(new(-2048, 2048, 0, 0), default, default, Vector4.UnitW, default);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(new LayerOptions { ColorMatrix = matrix }))
+        {
+            recorder.FillRect(new(0, 0, 3, 1), pattern);
+        }
+        using var rented = RendererPool.Rent(out var renderer);
+        using var target = new GpuTarget(3, 1, hasDepth: false, format);
+        var pixels = target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { Background = default(Color), BlendSpace = blendSpace }));
+        foreach (var pixel in pixels)
+        {
+            Assert.IsGreaterThan((byte)0, pixel.A);
+            Assert.AreEqual(pixel.G, pixel.R);
+        }
+    }
+
+    [TestMethod]
+    public void SaturatedRed_StaysSaturatedInBothImageFormats()
+    {
+        var red = Bitmap.Create(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0,
+            static (bytes, _) => MemoryMarshal.Cast<byte, ColorRgba8>(bytes)[0] = new(255, 0, 0));
+        using var rented = RendererPool.Rent(out var renderer);
+        using var target = new GpuTarget(1, 1, hasDepth: false, PixelFormat.R8_G8_B8_A8_UNorm);
+        // A red just below one can round to a different half than the alpha after opacity.
+        var matrix = new ColorMatrix(-2048 * Vector4.UnitX, default, default, Vector4.UnitW, 2047.5f * Vector4.UnitX);
+        foreach (var opacity in new[] { 4071f / 4096, 41f / 64 })
+        {
+            var pixel = Draw(red);
+            Assert.AreEqual(Draw(red.ConvertTo(BitmapFormat.RgbaF16Linear)), pixel);
+            Assert.IsGreaterThan((byte)0, pixel.A);
+            Assert.AreEqual(pixel.G, pixel.R);
+
+            ColorRgba8 Draw(Bitmap image)
+            {
+                var recorder = new PictureRecorder();
+                using (recorder.Layer(new LayerOptions { ColorMatrix = matrix }))
+                {
+                    recorder.DrawImage(image, new(0, 0, 1, 1), new() { Filter = ImageFilter.Nearest, Opacity = opacity });
+                }
+                var options = new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb, Background = default(Color) };
+                return target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, recorder, options))[0];
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void TheFirstImageLevel_KeepsAHalfStepAtAnOddWidth(PainterKind kind)
+    {
+        // A tie must survive both a single read and the first contribution of a smaller level.
+        // Multiplication by 41 and its rounded reciprocal can push the place below the tie.
+        var bitmap = Bitmap.Create(new(41, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
+        {
+            pixels.Clear();
+            pixels[2] = pixels[4] = 255;
+        });
+        using var painter = new TestPainter(kind, 1, 1);
+        Check(1, 1, ImageFilter.Linear);
+        // The second level contributes less than half an ulp at 1/256.
+        Check(3, Math.Sqrt(2) * (1 + 1e-10), ImageFilter.LinearMipmap);
+
+        void Check(int column, double scale, ImageFilter filter)
+        {
+            var pattern = new ImagePattern(bitmap)
+            {
+                Filter = filter,
+                TileX = ImageTile.Repeat,
+                Transform = Matrix3x2F64.CreateTranslation(-column - 0.5 - 1.0 / 512, 0)
+                    * Matrix3x2F64.CreateScale(1 / scale, 1) * Matrix3x2F64.CreateTranslation(0.5, 0),
+            };
+            var pixels = painter.Draw(recorder => recorder.FillRect(new(0, 0, 1, 1), pattern));
+            // The wrong side of the tie loses the whole share. How a device rounds the light is far below a quarter of it.
+            Assert.AreEqual(1f / 256, pixels[0].X, 1f / 1024, $"{filter}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void TheFiltersPhoto_KeepsTheNearerShare(PainterKind kind)
+    {
+        // The horizontal transform at (232, 390) on the Filters page. Only column 355 is white.
+        // 90 + (232.5 - 64) * 540 / 344 is 354.505814, just below the tie at 354.505859375.
+        // In steps of 1/256 the two levels read 354 + 129/256 and 177 + 65/256.
+        var bitmap = Bitmap.Create(new(720, 2), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
+        {
+            pixels.Clear();
+            pixels[355] = pixels[720 + 355] = 255;
+        }).ConvertTo(BitmapFormat.RgbaF16Linear);
+        var pattern = new ImagePattern(bitmap)
+        {
+            Filter = ImageFilter.LinearMipmap,
+            TileX = ImageTile.Repeat,
+            Transform = Matrix3x2F64.CreateTranslation(-90, 0) * Matrix3x2F64.CreateScale(344.0 / 540, 1) * Matrix3x2F64.CreateTranslation(64, 0),
+        };
+        using var painter = new TestPainter(kind, 233, 1);
+        var pixels = painter.Draw(recorder => recorder.FillRect(new(0, 0, 233, 1), pattern));
+        // At level one column 177 is half white. The other side of the tie at level zero is a whole share away.
+        var next = Math.Log2(540.0 / 344) - 0.5;
+        var share = (1 - next) / 256;
+        Assert.AreEqual(share + next * 193 / 512, pixels[232].X, share / 4);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void AnExactHalfScale_SeparatesTheTwoSidesOfATie(PainterKind kind)
+    {
+        // Multiplication by the level width of 193 rounds both places to 69673.75.
+        var bitmap = Bitmap.Create(new(386, 2), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
+        {
+            pixels.Clear();
+            pixels[362] = pixels[363] = pixels[386 + 362] = pixels[386 + 363] = 255;
+        });
+        using var painter = new TestPainter(kind, 181, 1);
+        Check(1.0 / 256, 1f / 512);
+        Check(1.0 / 256 - 1.0 / 32768, 0);
+
+        void Check(double offset, float expected)
+        {
+            var pattern = new ImagePattern(bitmap)
+            {
+                Filter = ImageFilter.LinearMipmap,
+                TileX = ImageTile.Repeat,
+                Transform = Matrix3x2F64.CreateScale(0.5) * Matrix3x2F64.CreateTranslation(-offset * 0.5, 0),
+            };
+            var pixels = painter.Draw(recorder => recorder.FillRect(new(0, 0, 181, 1), pattern));
+            Assert.AreEqual(expected, pixels[180].X, 1f / 2048);
+        }
+    }
+
+    [TestMethod]
     public void EqualTexels_KeepTheSameBitsAtEveryShare()
     {
         // A tiled image uses the shader's own weights. A uniform video frame must have one color,

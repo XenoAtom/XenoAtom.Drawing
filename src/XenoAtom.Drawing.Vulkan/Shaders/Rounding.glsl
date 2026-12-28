@@ -1,14 +1,29 @@
 #ifndef ROUNDING
 #define ROUNDING
 
-// A texel or a layer can have much more light than its neighbor. In a + (b - a) * t the subtraction can lose b,
-// even for t = 1. Keep the products separate, also when the compiler can rearrange a mix.
+// State which products and sums belong together. GLSL treats fma consumed by a precise
+// variable as one operation. SPIR-V GLSL.std.450 Fma can still round once or twice. We rely
+// on a driver making the same choice for the same inputs across pipelines. Keep precise
+// inside these helpers so it does not also constrain the expressions that supply the inputs.
+float MultiplyAdd(float a, float b, float c) { precise float result = fma(a, b, c); return result; }
+vec3 MultiplyAdd(vec3 a, vec3 b, vec3 c) { precise vec3 result = fma(a, b, c); return result; }
+vec4 MultiplyAdd(vec4 a, vec4 b, vec4 c) { precise vec4 result = fma(a, b, c); return result; }
+
+// Isolate a single division. Its inputs and the operations on its result are ordered
+// by the caller, so there is no other operation here to fuse or reassociate. As for sqrt,
+// Vulkan allows a few ulps. We rely on one GPU returning the same result for the same inputs.
+float Reciprocal(float x) { return 1.0 / x; }
+vec2 Reciprocal(vec2 x) { return vec2(1.0) / x; }
+
+// Start at the nearer texel so the other cannot cancel it at an endpoint. Equal texels
+// give a zero difference, even with separate rounding. The difference fits in a float
+// for image and layer samples, whose textures have at most 16 bits per component.
 vec4 MixColors(vec4 a, vec4 b, float t)
 {
-    precise vec4 light = a * (1 - t) + b * t;
-    // Two rounded products need not add back to the original. A constant video frame has
-    // to stay constant even where a different pair of texels or mip levels is used.
-    return mix(light, a, equal(a, b));
+    vec4 start = t < 0.5 ? a : b;
+    precise float share = t < 0.5 ? t : t - 1;
+    precise vec4 delta = b - a;
+    return MultiplyAdd(delta, vec4(share), start);
 }
 
 // What a texture with 8 bits stores. Vulkan lets a device take either of the two nearest numbers, so it gets numbers that need no rounding.

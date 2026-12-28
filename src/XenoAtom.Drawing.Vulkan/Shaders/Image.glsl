@@ -14,6 +14,10 @@ const uint FilterNearest = 1;
 const uint FilterCubic = 2;
 const uint FilterPixelated = 3; // Linear, after each pixel was repeated as many times as NextFirst and NextEnd say
 
+// A large area of a common image has just one of these two filters. GpuImage.IsRare
+// sends cubic, pixelated and tiled images to the general pipeline.
+layout(constant_id = 9) const bool NearestImage = false;
+
 // What is outside of an image.
 const uint TileClamp = 0;
 const uint TileRepeat = 1;
@@ -172,12 +176,33 @@ vec4 ReadPixel(Image image, ImageLevel level, ivec2 pixel)
 vec4 ReadLinear(Image image, bool isNext, vec2 place)
 {
     ImageLevel level = GetImageLevel(image, isNext);
-    place *= IsWindow(image) ? vec2(isNext ? 0.5 : 1) : vec2(HasTiles(image) ? level.End - level.First : level.Size) / vec2(UnpackPair(image.Size));
+    // The matrix already gives a place in level zero. Even width * (1 / width)
+    // can move it by one share before the rounding below, for example at width 41.
+    precise vec2 scaled = place;
+    if (level.Number != 0)
+    {
+        if (IsWindow(image))
+        {
+            // A window starts at the larger of the two levels being read.
+            scaled *= isNext ? 0.5 : 1;
+        }
+        else
+        {
+            // As in ImageSampler.Level.GetPixel, round the ratio before the product.
+            // An axis that lost no odd pixel has an exact power of two. Vulkan allows a quotient that is off by 2.5 ulps, also for this one.
+            ivec2 size = HasTiles(image) ? level.End - level.First : level.Size;
+            ivec2 original = UnpackPair(image.Size);
+            precise vec2 scale = vec2(size) / vec2(original);
+            float exact = uintBitsToFloat(uint(127 - level.Number) << 23);
+            scaled *= mix(scale, vec2(exact), equal(size << level.Number, original));
+        }
+    }
 
     // The texture unit rounds a place to 1/256 of a pixel, or to larger steps on some devices. In these steps, the sum and the division below are exact
     // in a shared texture, where the size is a power of two. So the unit rounds in the same way wherever the image is in its texture. The way without
     // the unit has the same steps.
-    place = floor(place * 256 + 0.5) / 256;
+    precise vec2 rounded = floor(scaled * 256 + 0.5) * (1.0 / 256);
+    place = rounded;
 
     // The texture unit reads all four pixels around a place, also one that has no share, and NaN stays NaN without a share. So it only gets the
     // places where all four belong to the image. Beside them can be another image, or memory that nobody wrote. For a part of a large image, it would get
@@ -230,7 +255,7 @@ vec4 ReadFiltered(Image image, vec2 pixel)
 {
     // Same order as ImageSampler.Level.GetPixel, also at the boundary between two texels.
     precise vec2 place = image.Matrix.xy * pixel.x + image.Matrix.zw * pixel.y + image.Offset;
-    uint filterKind = (image.Flags >> 20) & 0xFu;
+    uint filterKind = KnownKind == PaintImage ? (NearestImage ? FilterNearest : FilterLinear) : (image.Flags >> 20) & 0xFu;
     place = clamp(place, -1e9, 1e9); // It becomes an integer
     if (filterKind == FilterNearest)
     {

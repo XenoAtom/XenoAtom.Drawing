@@ -55,7 +55,9 @@ vec4 Blend(vec4 source, float coverage)
             }
             break;
     }
-    return MixColors(below, result, coverage);
+    // A copy of the target can have 32-bit floats. Subtracting opposite extremes can overflow.
+    precise vec4 light = below * (1 - coverage) + result * coverage;
+    return mix(light, below, equal(below, result));
 }
 
 #endif

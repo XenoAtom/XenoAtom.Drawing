@@ -196,6 +196,80 @@ public sealed class GradientRenderingTests
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.GpuWithDepth)]
     [DataRow(PainterKind.Cpu)]
+    public void TheFirstPixelOfAGradient_StaysOnItsStop(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, 4, 2);
+        PointF64 start = new(0.5, 0.5), end = new(1.5, 2.5);
+        // In floats the two products at the start add up to 0.3. Adding the offset
+        // to the second product first moves the point to the other side of the stop.
+        Check(new LinearGradient(start, end, Colors.Red, Colors.Blue) { Spread = GradientSpread.Repeat }, 0, Colors.Red);
+        Check(new LinearGradient(start, end, [new(0, Colors.Red), new(0, Colors.Lime), new(1, Colors.Blue)]), 0, Colors.Lime);
+        Check(new SweepGradient(new(0, 0.3), [new(0, Colors.Red), new(1, Colors.Blue)]) { Transform = Matrix3x2F64.CreateScale(5) }, 4, Colors.Red);
+
+        void Check(Gradient gradient, int pixel, Color color)
+        {
+            var pixels = painter.Draw(recorder => recorder.FillRect(new(0, 0, 4, 2), gradient));
+            Assert.AreEqual((ColorRgba8)color, (ColorRgba8)Color.FromLinear(pixels[pixel]));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ASweep_HasOneColorAlongAStop(PainterKind kind)
+    {
+        // The vectors (1, 1/16384) and (41, 41/16384) give the same ratio. Multiplying
+        // by a rounded reciprocal of 41 can move the second pixel before the hard stop.
+        const float stop = 0.159154324f / 16384;
+        var gradient = new SweepGradient(new(0.5, 0.5 / 16384), [new(stop, Colors.Red), new(stop, Colors.Lime)])
+        {
+            Transform = Matrix3x2F64.CreateScale(1, 16384),
+        };
+        using var painter = new TestPainter(kind, 42, 42);
+        var pixels = painter.Draw(recorder => recorder.FillRect(new(0, 0, 42, 42), gradient));
+        Assert.AreEqual((ColorRgba8)Colors.Lime, (ColorRgba8)Color.FromLinear(pixels[43]));
+        Assert.AreEqual(pixels[43], pixels[^1]);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void NestedCircles_CompareBothRootsAtTheTip(PainterKind kind)
+    {
+        // Both roots are 3 in real arithmetic. With floats their order is reversed,
+        // and choosing the smaller one puts this pixel just before the repeat.
+        const double e = 7.0 / 32768;
+        var gradient = new RadialGradient(new(0.5 + 3 * e, 0.5), 3, new(1.5 + 2 * e, 0.5), 2, Colors.Red, Colors.Blue)
+        {
+            Spread = GradientSpread.Repeat,
+            Interpolation = ColorSpace.Linear,
+        };
+        using var painter = new TestPainter(kind, 4, 1);
+        var pixels = painter.Draw(recorder => recorder.FillRect(new(0, 0, 4, 1), gradient));
+        Assert.IsGreaterThan(0.99f, pixels[3].Z);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ATangentOfTwoEqualCircles_IsInsideTheGradient(PainterKind kind)
+    {
+        // At y = 1.5 both squares in the discriminant are 0.3f squared. Rounding just
+        // the first one before subtracting the second makes the difference negative.
+        using var painter = new TestPainter(kind, 5, 3);
+        var gradient = new RadialGradient(new(0, 0), 1.5, new(5, 0), 1.5, Colors.Red, Colors.Blue);
+        var pixels = painter.Draw(recorder => recorder.FillRect(new(0, 0, 5, 3), gradient));
+        Assert.AreEqual(1f, pixels[1 * 5 + 2].W);
+        Assert.AreEqual(0f, pixels[2 * 5 + 2].W);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
     public void TheLastCircleOfAShrinkingGradient_HasRadiusZero(PainterKind kind)
     {
         // At place 10 the radius is 1 - 0.1 * 10. A fused multiply-add with 0.1f gives a negative radius.

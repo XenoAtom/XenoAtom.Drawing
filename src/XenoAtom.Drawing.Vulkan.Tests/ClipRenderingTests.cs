@@ -18,6 +18,23 @@ public sealed class ClipRenderingTests
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.GpuWithDepth)]
     [DataRow(PainterKind.Cpu)]
+    public void ASampleOnACircle_CountsInTheIntersection(PainterKind kind)
+    {
+        // The first sample of (18, 25) is the only one inside both circles. Its offset from
+        // the first center is (5, 12). Multiplying by the rounded reciprocal of 13 can drop it.
+        using var painter = new TestPainter(kind, Width, Height);
+        var pixels = painter.Draw(recorder =>
+        {
+            using var clip = recorder.Clip(new RoundedRectF64(new RectF64(0.84375, 0.03125, 26.84375, 26.03125), 13));
+            recorder.FillEllipse(new(18.5, 12.5, 44.5, 38.5), Colors.Red);
+        });
+        Assert.IsGreaterThan(0f, pixels[25 * Width + 18].W);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
     public void RectThatCutsPixels_IsExact(PainterKind kind)
     {
         // The clip is part of the shape for the reference: a polygon that is cut at each of its sides.

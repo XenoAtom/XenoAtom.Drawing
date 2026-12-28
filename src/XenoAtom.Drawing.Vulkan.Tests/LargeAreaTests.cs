@@ -126,6 +126,42 @@ public sealed class LargeAreaTests
     }
 
     [TestMethod]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, BlendSpace.EncodedSrgb)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb, BlendSpace.Linear)]
+    public void SpecializedAreas_KeepTheBytesOfTheShapePipeline(PixelFormat format, BlendSpace space)
+    {
+        using var target = new GpuTarget(Width, Height, format: format);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { WaitsForAreas = true, HasExactPipelines = true };
+        var options = new RenderOptions { Background = Colors.White, BlendSpace = space };
+        var stops = new GradientStop[] { new(0, Colors.Teal), new(0.4, Colors.Gold), new(1, Colors.Crimson) };
+        var bitmap = Bitmap.Create(new(41, 31), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (bytes, _) => new Random(17).NextBytes(bytes));
+        Paint[] paints =
+        [
+            new LinearGradient(new(0, 0), new(Width, 30), Colors.Red, Colors.Blue) { Interpolation = space == BlendSpace.Linear ? ColorSpace.Linear : ColorSpace.EncodedSrgb },
+            new LinearGradient(new(3, 5), new(Width, 80), stops),
+            new RadialGradient(new(60, 40), 72, stops),
+            new RadialGradient(new(30, 30), 10, new(50, 40), 60, stops),
+            new SweepGradient(new(60, 40), stops),
+            new ImagePattern(bitmap) { Filter = ImageFilter.Nearest, Transform = Matrix3x2F64.CreateScale(2.5) },
+            new ImagePattern(bitmap) { Filter = ImageFilter.Linear, Transform = Matrix3x2F64.CreateScale(2.5) },
+        ];
+        foreach (var paint in paints)
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(new(0, 0, Width, Height), paint.MultiplyOpacity(0.6));
+            renderer.MinAreaPixels = long.MaxValue;
+            var expected = Draw();
+            Assert.AreEqual(0, CountAreas(renderer, isInPage: null));
+            renderer.MinAreaPixels = 1;
+            var actual = Draw();
+            Assert.AreEqual(1, CountAreas(renderer, isInPage: null));
+            CollectionAssert.AreEqual(expected, actual, $"{paint.Source}");
+
+            uint[] Draw() => target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+        }
+    }
+
+    [TestMethod]
     public void EachArea_HasThePipelineForItsPaint()
     {
         // Colors, gradients with one piece, a few or many, and images take turns in one pass.
