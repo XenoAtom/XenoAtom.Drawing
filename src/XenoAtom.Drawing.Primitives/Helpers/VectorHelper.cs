@@ -125,17 +125,16 @@ internal static class VectorHelper
     /// Gets the larger number of each lane, and exactly the same as <see cref="Math.Max(double, double)"/>, also for NaN and zeros with a sign.
     /// </summary>
     /// <remarks>
-    /// As for the minimum, but here a zero without a sign wins. If both orders give the same bits, only 0 is subtracted from them. For two zeros
-    /// with different signs, it is -0 - -0, which is 0. A NaN is in the joined bits, and stays NaN.
+    /// As for the minimum, but here a zero without a sign wins: the result has a sign only if both orders have one. The other bits are joined, so
+    /// that a NaN stays NaN. A subtraction would need one operation less, but takes longer than all of these.
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector128<double> Max(Vector128<double> left, Vector128<double> right)
     {
         if (Sse2.IsSupported)
         {
-            var first = Sse2.Max(left, right);
-            var difference = first ^ Sse2.Max(right, left);
-            return (first | difference) - difference;
+            Vector128<double> first = Sse2.Max(left, right), second = Sse2.Max(right, left);
+            return (first & second) | Vector128.Abs(first | second);
         }
         return Vector128.Max(left, right);
     }
@@ -146,9 +145,8 @@ internal static class VectorHelper
     {
         if (Sse.IsSupported)
         {
-            var first = Sse.Max(left, right);
-            var difference = first ^ Sse.Max(right, left);
-            return (first | difference) - difference;
+            Vector128<float> first = Sse.Max(left, right), second = Sse.Max(right, left);
+            return (first & second) | Vector128.Abs(first | second);
         }
         return Vector128.Max(left, right);
     }
@@ -160,9 +158,8 @@ internal static class VectorHelper
         if (Sse2.IsSupported)
         {
             Vector128<double> a = Vector128.CreateScalarUnsafe(left), b = Vector128.CreateScalarUnsafe(right);
-            var first = Sse2.MaxScalar(a, b);
-            var difference = first ^ Sse2.MaxScalar(b, a);
-            return Sse2.SubtractScalar(first | difference, difference).ToScalar();
+            Vector128<double> first = Sse2.MaxScalar(a, b), second = Sse2.MaxScalar(b, a);
+            return ((first & second) | Vector128.Abs(first | second)).ToScalar();
         }
         return Math.Max(left, right);
     }
