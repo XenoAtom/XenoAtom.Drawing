@@ -295,7 +295,12 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
         }
 
         image.FirstByte = _bytes.Count;
-        _bytes.UnsafeSetCount(_bytes.Count + sizeOfPart * image.PartCount);
+        var count = _bytes.Count + sizeOfPart * image.PartCount;
+        if (count > _bytes.Capacity)
+        {
+            Grow(count);
+        }
+        _bytes.UnsafeSetCount(count);
         _bytes.AsSpan()[image.FirstByte..].Clear();
         for (var part = 0; part < image.PartCount; part++)
         {
@@ -303,6 +308,15 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
             _waiting.Add(new(index, source, glyph, toImage, look.IsFitted, new(image.Width, image.Height), image.FirstByte + part * sizeOfPart + Room));
         }
         return true;
+    }
+
+    // The list would double by itself, also beyond the limit, and take up to twice as much.
+    private void Grow(int count)
+    {
+        var bytes = new UnsafeList<byte>((int)Math.Max(count, Math.Min(2L * _bytes.Capacity, _maxSizeOfFrame)));
+        bytes.UnsafeSetCount(_bytes.Count);
+        _bytes.CopyTo(bytes.AsSpan());
+        _bytes = bytes;
     }
 
     /// <summary>Makes the bytes of all images that are seen.</summary>

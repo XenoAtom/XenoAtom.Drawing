@@ -99,6 +99,28 @@ public sealed class CacheBudgetTests
         Assert.AreEqual(0L, smaller.CachedShapeBytes);
     }
 
+    [TestMethod]
+    [DataRow(1_300_000)]
+    [DataRow(1_700_000)]
+    public void SmallGlyphsOfManySizesStayWithinTheirLimit(int limit)
+    {
+        var renderer = new BitmapRenderer(CellLimits.Default with { GlyphBytes = limit });
+        var target = new WritableBitmap(s_bounds.Size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var font = new OutlineGlyph();
+        var recorder = new PictureRecorder();
+        var largest = 0L;
+        for (var i = 0; i < 2000; i++)
+        {
+            recorder.DrawGlyphs(new GlyphRun(font, 40 + i * 0.01, [1u], [new(10, 62)]), Colors.Black);
+            Assert.AreEqual(default(RenderResult), renderer.Render(target, recorder.Finish(), s_options));
+            largest = Math.Max(largest, renderer.CachedShapeBytes);
+        }
+
+        // Each size has an image of at least 40 x 40 bytes and two entries of 64, which are less than a tenth of it.
+        Assert.IsGreaterThan(limit * 0.9, largest);
+        Assert.IsLessThanOrEqualTo(limit * 1.1, largest);
+    }
+
     private sealed class OutlineGlyph : GlyphSource
     {
         public int Count { get; private set; }
