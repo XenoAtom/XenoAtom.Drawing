@@ -81,6 +81,8 @@ public sealed class BlendingTests
         using var target = new GpuTarget(Width, Height, format: format);
         using var renderer = new VulkanRenderer(GpuTarget.Device) { MinAreaPixels = 1, WaitsForAreas = true };
         var recorder = new PictureRecorder();
+        // The smallest alpha that the shader leaves as it is. It raises the ones from half a step on to this.
+        var firstKept = steps == 255 ? 1029.0 / 524288 : 1538.0 / 2097152;
         foreach (var options in new[] { s_encoded, s_encoded with { SubpixelOrder = SubpixelOrder.Rgb }, s_encoded with { IsPrecise = true } })
         {
             // With a working target the final shader sees half floats. Use exactly representable alphas there.
@@ -94,7 +96,9 @@ public sealed class BlendingTests
             var gradient = new LinearGradient(new(Width, 0), new(Width + 1, 0), color, Colors.Red);
             recorder.FillRect(new(0, 32, Width, 48), new Paint(gradient).MultiplyOpacity(inside));
             recorder.FillRect(new(0, 48, Width, 56), Colors.Black.WithAlpha(0.4 / steps));
-            recorder.FillRect(new(0, 56, Width, 64), Colors.Black.WithAlpha(0.6 / steps));
+            recorder.FillRect(new(0, 56, Width / 3, 64), Colors.Black.WithAlpha(0.6 / steps));
+            recorder.FillRect(new(Width / 3, 56, 2 * Width / 3, 64), Colors.Black.WithAlpha(firstKept));
+            recorder.FillRect(new(2 * Width / 3, 56, Width, 64), Colors.Black.WithAlpha(1.1 / steps));
             recorder.FillRect(new(Width / 2, 0, Width, 16), Colors.White.WithAlpha(1 - 0.7 / steps));
             var black = DrawOver(RgbaFloat.Black);
             var white = DrawOver(RgbaFloat.White);
@@ -106,7 +110,10 @@ public sealed class BlendingTests
             Assert.AreEqual(1, Red(white, 24), $"{format}, below the opaque limit");
             Assert.AreEqual(steps, Red(white, 8, Width - 8), $"{format}, white on white");
             Assert.AreEqual(steps, Red(white, 52), $"{format}, faint black");
-            Assert.AreEqual(steps - 1, Red(white, 60), $"{format}, visible black");
+            // With 8 bits that is just above half a step. With 10 bits it is three quarters: 1022.25 becomes 1022, or 1023 on Lavapipe, which
+            // mixes 16 bits and cuts them off. So this only has to be the same as the alpha that stays as it is, and a whole step must show anywhere.
+            Assert.AreEqual(steps == 255 ? steps - 1 : Red(white, 60, Width / 2), Red(white, 60), $"{format}, visible black");
+            Assert.IsLessThan(steps, Red(white, 60, Width - 8), $"{format}, black with a whole step");
 
             uint[] DrawOver(RgbaFloat background)
                 => target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options), background);
