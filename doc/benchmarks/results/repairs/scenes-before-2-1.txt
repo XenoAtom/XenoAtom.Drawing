@@ -1,0 +1,7 @@
+The clock of the GPU was steady with 5 ms of work before each frame: 4 times as much changes a further layer by 0.2 %.
+| Time of the GPU in ms | Dashboard | List | Icons | Map | Moving shapes | Mixed shapes | Mixed, repeated ground | Mixed, clip by a path | Mixed, often a rare thing | Editor | Page | Cut pictures | Fading rows | Small groups | Nested layers | Blended cards | Shadows | Soft icons | Blurred window | Slanted blur | Glass cards | Seamless map | Web article | Web shop | Web tables | Web feed | Web animations | Web game |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| XenoAtom | 0.142 | 0.194 | 0.086 | 0.293 | 0.214 | 0.372 | 0.483 | 0.436 | 0.694 | 0.063 | 0.153 | 0.729 | 0.254 | 0.249 | 0.712 | 0.966 | 0.485 | 0.360 | 0.674 | 3.095 | 0.784 | 3.850 | 0.081 | 0.399 | 0.205 | 0.355 | 0.717 | 0.614 |
+| Passes | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 2 | 2 | 5 | 73 | 1 | 5 | 7 | 4 | 7 | 2 | 1 | 2 | 1 | 8 | 10 | 1 |
+| XenoAtom, all changed | 0.466 | 0.313 | 0.434 | 0.516 | 0.249 | 0.432 | 0.729 | 0.485 | 0.776 | 0.075 | 0.107 | 0.834 | 0.445 | 0.372 | 0.745 | 0.904 | 0.480 | 0.399 | 0.947 | 3.242 | 1.039 | 3.968 | 0.120 | 0.545 | 0.295 | 0.365 | 0.970 | 0.610 |
+| XenoAtom, no depth | 0.151 | 0.355 | 0.084 | 0.300 | 0.148 | 0.390 | 0.555 | 0.467 | 0.826 | 0.041 | 0.071 | 0.778 | 0.257 | 0.243 | 0.656 | 0.931 | 0.991 | 0.305 | 0.765 | 3.087 | 0.758 | 3.729 | 0.126 | 0.702 | 0.425 | 0.334 | 0.818 | 0.568 |

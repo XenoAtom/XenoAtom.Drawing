@@ -1,0 +1,84 @@
+Test run for src\XenoAtom.Drawing.Vulkan.Tests\bin\Release\net11.0\XenoAtom.Drawing.Vulkan.Tests.dll (.NETCoreApp,Version=v11.0)
+A total of 1 test files matched the specified pattern.
+src\XenoAtom.Drawing.Vulkan.Tests\bin\Release\net11.0\XenoAtom.Drawing.Vulkan.Tests.dll
+  Passed RandomImages_LookTheSame (Linear) [3 s]
+  Standard Output Messages:
+ All tests run on AMD Radeon RX 7600 XT, driver AMD proprietary driver 2026.04.17 (LLPC)
+ 
+ 
+ TestContext Messages:
+ Image 15, Bitmap 120 × 85, Rgba8DisplayP3, Straight, Cubic, image: 1 pixels differ by more than 1, 0 of them by more than 5, and 2 at most: pixel 253, 2 is #875e19 instead of #875e17
+ Image 31, Bitmap 23 × 100, Rgba8Srgb, Opaque, Cubic, image: 3 pixels differ by more than 1, 0 of them by more than 5, and 2 at most: pixel 40, 13 is #8cdd03 instead of #8cdd01
+ Image 39, Bitmap 437 × 364, Bgra8Srgb, Straight, Cubic, image: 5 pixels differ by more than 1, 0 of them by more than 5, and 2 at most: pixel 282, 44 is #90630a instead of #906308
+ Image 87, Bitmap 79 × 24, Bgra8Srgb, Straight, Cubic, image: 40 pixels differ by more than 1, 0 of them by more than 5, and 3 at most: pixel 106, 133 is #307907 instead of #317904
+ 49 of 7372800 pixels differ by 2 to 5, and 0 by more
+
+
+  Passed RandomImages_LookTheSame (EncodedSrgb) [2 s]
+  Standard Output Messages:
+ 
+ 
+ TestContext Messages:
+ Image 8, Bitmap 29 × 89, Rgba8DisplayP3, PremultipliedEncoded, LinearMipmap, pattern Repeat Mirror: 34 pixels differ by more than 1, 0 of them by more than 5, and 3 at most: pixel 208, 30 is #679cc0 instead of #649bc0
+ Image 15, Bitmap 120 × 85, Rgba8DisplayP3, Straight, Cubic, image: 181 pixels differ by more than 1, 0 of them by more than 5, and 3 at most: pixel 115, 12 is #823c76 instead of #823976
+ Image 22, Bitmap 30 × 12, Bgra8Srgb, PremultipliedEncoded, Cubic, pattern Repeat Clamp: 19 pixels differ by more than 1, 0 of them by more than 5, and 4 at most: pixel 123, 1 is #4321b3 instead of #4225b4
+ Image 27, Bitmap 90 × 93, Rgba8DisplayP3, PremultipliedEncoded, Linear, image: 14 pixels differ by more than 1, 0 of them by more than 5, and 3 at most: pixel 40, 45 is #74cf68 instead of #71cf68
+ Image 31, Bitmap 23 × 100, Rgba8Srgb, Opaque, Cubic, image: 4 pixels differ by more than 1, 0 of them by more than 5, and 2 at most: pixel 40, 13 is #8cdd03 instead of #8cdd01
+ Image 39, Bitmap 437 × 364, Bgra8Srgb, Straight, Cubic, image: 132 pixels differ by more than 1, 0 of them by more than 5, and 4 at most: pixel 198, 150 is #804911 instead of #804915
+ Image 47, Bitmap 4 × 3, Rgba8DisplayP3, PremultipliedEncoded, Cubic, image: 158 pixels differ by more than 1, 0 of them by more than 5, and 2 at most: pixel 148, 134 is #b18040 instead of #b1803e
+ Image 48, Bitmap 89 × 109, Rgba8DisplayP3, Straight, LinearMipmap, pattern Clamp Clamp: 7 pixels differ by more than 1, 0 of them by more than 5, and 2 at most: pixel 19, 3 is #9078a1 instead of #9278a1
+ Image 55, Bitmap 2 × 3, Bgra8Srgb, Straight, Cubic, image: 474 pixels differ by more than 1, 0 of them by more than 5, and 2 at most: pixel 98, 180 is #39d09b instead of #3bd09b
+ Image 74, Bitmap 333 × 297, Rgba8DisplayP3, Straight, Linear, pattern Clamp Mirror: 3 pixels differ by more than 1, 0 of them by more than 5, and 2 at most: pixel 79, 69 is #679844 instead of #679842
+ Image 87, Bitmap 79 × 24, Bgra8Srgb, Straight, Cubic, image: 139 pixels differ by more than 1, 0 of them by more than 5, and 4 at most: pixel 124, 192 is #813b54 instead of #813754
+ 1165 of 7372800 pixels differ by 2 to 5, and 0 by more
+
+
+  Passed NineParts_HaveTheirColors (Gpu) [819 ms]
+  Standard Output Messages:
+ The largest error of a share: 0.500 of 1/256
+ The largest error of a texture with 8 bits: 0.304 of a step
+
+
+  Passed NineParts_HaveTheirColors (GpuWithDepth) [969 ms]
+  Passed NineParts_HaveTheirColors (Cpu) [280 ms]
+  Passed LinearFilter_KeepsSmallSharesOfBrightNeighbors [4 ms]
+  Passed OpenLayersInAnyClip_AreTheSameInEachRenderer (Gpu,Linear,0) [4 s]
+  Standard Output Messages:
+ 
+ 
+ TestContext Messages:
+ Picture 29, pixel 130, 79: <0.31445312, 0.31323242, 0.40234375, 1> instead of <0.31054688, 0.3095703, 0.40161133, 1>
+
+
+  Passed OpenLayersInAnyClip_AreTheSameInEachRenderer (Gpu,EncodedSrgb,0) [1 s]
+  Standard Output Messages:
+ 
+ 
+ TestContext Messages:
+ Picture 8, pixel 14, 47: <0.21858843, 0.36618233, 1.029124, 1> instead of <0.21923828, 0.36743164, 1.0351562, 1>
+
+
+  Passed OpenLayersInAnyClip_AreTheSameInEachRenderer (GpuWithDepth,EncodedSrgb,0) [339 ms]
+  Standard Output Messages:
+ 
+ 
+ TestContext Messages:
+ Picture 8, pixel 14, 47: <0.21858843, 0.36618233, 1.029124, 1> instead of <0.21923828, 0.36743164, 1.0351562, 1>
+
+
+  Passed OpenLayersInAnyClip_AreTheSameInEachRenderer (GpuWithDepth,Linear,2) [4 s]
+  Standard Output Messages:
+ 
+ 
+ TestContext Messages:
+ Picture 29, pixel 130, 79: <0.31445312, 0.31323242, 0.40234375, 1> instead of <0.31054688, 0.3095703, 0.40161133, 1>
+
+
+  Passed Image_IsTheSameWithoutAGpu [2 s]
+  Passed AtExactHalves_OneLevelIsAsGoodAsTwo (Gpu) [53 ms]
+  Passed AtExactHalves_OneLevelIsAsGoodAsTwo (Cpu) [39 ms]
+
+Test Run Successful.
+Total tests: 13
+     Passed: 13
+ Total time: 21.7950 Seconds
