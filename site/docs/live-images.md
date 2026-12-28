@@ -121,8 +121,39 @@ video.SetPlanes(new VideoPlanes(planeY, 1920, planeUV, 1920));
 
 - **Any thread can call `SetPlanes`.** It copies the planes and does not wait for the GPU.
 - **For planes that are on the GPU already,** call `SetTextures`. It copies nothing. Use a texture again only after the next call, and when the GPU has finished the frames that show it.
-- **On macOS,** lock the `IOSurface` of the hardware decoder, and pass its planes to `SetPlanes`.
 - **For a video with an alpha,** set `HasAlpha`, and pass the plane as `Alpha`.
+
+### Frames of a hardware decoder
+
+On Windows, a decoder gives Direct3D 11 textures. The renderer can read one that is shared with a keyed mutex and an NT handle. If yours are not, let Direct3D copy the frame to such a texture. Nothing goes through the memory of the CPU:
+
+```csharp
+// Once for each texture of the decoder. P010 is the format for 10 bits
+using var decoded = device.ImportTexture(
+    TextureDescription.Texture2D(1920, 1080, 1, 1, PixelFormat.NV12, TextureUsage.Sampled),
+    TextureImportDescription.FromD3D11Texture(sharedHandle));
+using var y = device.CreatePlaneView(decoded, 0);
+using var uv = device.CreatePlaneView(decoded, 1);
+
+// When the decoder has written a frame and released the mutex with the key 0
+var video = new VideoImage(new Size32(1920, 1080), new VideoFormat());
+video.SetTextures(new VideoTextures(y, uv));
+
+// Each time you draw the video, also when its frame is still the same
+device.Submit(new SubmitDescription
+{
+    CommandBuffers = [commands],
+    Swapchain = swapchain,
+    AcquiredTextures =
+        [ExternalTextureTransfer.AcquireKeyed(decoded, 0, TimeSpan.FromMilliseconds(100))],
+    ReleasedTextures = [ExternalTextureTransfer.ReleaseKeyed(decoded, 0)],
+});
+```
+
+- **Acquire the texture in the submission that has the commands of the renderer,** and release it there. The renderer reads it nowhere else.
+- **Ask first whether the GPU can do it,** with `device.Adapter.TryGetExternalTextureProperties`. If not, copy the planes to memory and call `SetPlanes`.
+- **On Linux,** import the planes with `TextureImportDescription.FromDmaBuf`.
+- **On macOS,** lock the `IOSurface` of the decoder, and pass its planes to `SetPlanes`.
 
 ### The format of a video
 

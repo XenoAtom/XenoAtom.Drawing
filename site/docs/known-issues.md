@@ -17,7 +17,7 @@ If a font, an image or an effect looks wrong, check these limits and what you ca
 | Problem | What to do |
 | :--- | :--- |
 | AVIF and JPEG XL have no built-in decoder | Convert the file or register an `IBitmapCodec` with [BitmapCodecs.Register](image-files.md) |
-| The video decoder gives you a Direct3D 11 texture on Windows or an IOSurface on macOS | Copy the planes to memory and pass them to `VideoImage.SetPlanes` |
+| The renderer cannot read the IOSurface of a video decoder on macOS | Lock it and pass its planes to `VideoImage.SetPlanes` |
 | Bright detail disappears in a [WritableBitmap](live-images.md) with `PeakLuminance` | Draw the `Bitmap` from `ToBitmap()` to bring the highlights into the range of the screen |
 
 For example, take a copy after you finish writing the pixels. Keep it until the next change.
@@ -38,10 +38,6 @@ var area = RectF64.FromSize(0, 0, 400, 200);
 var filtered = new PictureImage(picture, area, new Size32(200, 100));
 recorder.DrawImage(filtered, area);
 ```
-
-## Windows and screens
-
-The renderer cannot tell you when a frame reached the screen. Use your own clock for animation.
 
 ## Ideas for later
 

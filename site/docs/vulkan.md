@@ -58,6 +58,26 @@ if (status is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
 
 Keep the window and its layer alive until you dispose of the swapchain and the device.
 
+### When a frame was on the screen
+
+A window can tell you when its last frames appeared, for example to keep a video and its sound together. Create the device with `EnablePresentTiming`, and read the times after `Present`:
+
+```csharp
+using var manager = GraphicsManager.Create();
+using var device = manager.GetBestAdapter().CreateDevice(
+    new GraphicsDeviceOptions { EnablePresentTiming = true });
+
+// After Present
+Span<PresentTiming> timings = stackalloc PresentTiming[8];
+var count = window.ReadPresentTimings(timings);
+foreach (var timing in timings[..count])
+{
+    var age = System.Diagnostics.Stopwatch.GetElapsedTime(timing.Timestamp);
+}
+```
+
+Here `window` is the `SurfaceSwapchain` from `CreateSwapchain`. Not every system knows these times: `window.TimingStage` is then `None`. Use your own clock there.
+
 ## Vulkan on macOS
 
 Install the [Vulkan SDK](https://vulkan.lunarg.com/). Its KosmicKrisp driver translates Vulkan to Metal. Run the setup script in the shell that starts your program. Use the version you installed.

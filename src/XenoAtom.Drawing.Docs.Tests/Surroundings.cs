@@ -20,6 +20,7 @@ public abstract class Surroundings
     protected VulkanRenderer renderer = null!;
     protected CommandBuffer commands = null!;
     protected Swapchain swapchain = null!;
+    protected SurfaceSwapchain window = null!;
     protected nint windowHandle;
     protected RenderOptions options;
     protected double scaleOfTheScreen;
@@ -61,6 +62,7 @@ public abstract class Surroundings
     protected byte[] pixels = null!;
     protected byte[] planeY = null!;
     protected byte[] planeUV = null!;
+    protected nint sharedHandle;
     protected Texture sceneTexture = null!;
     protected Framebuffer sceneFramebuffer = null!;
 
