@@ -60,7 +60,7 @@ paw web-shapes 50,300,136,136 440 84
 sea clips 402,280,184,138 440 84
 dunes masks 289,290,222,150 440 84
 brush masks 548,292,206,144 440 82
-waves web-shapes 618,298,138,138 440 84
+waves web-shapes 617,296.5,137,137 440 84
 paper filters 224,288,164,142 440 82
 beach filters 600,288,164,142 440 82
 neon effects 36,348,228,90 440 84
@@ -72,7 +72,7 @@ galaxy gradients 482,302,136,136 440 84
 sunrise gradients 34,104,132,132 440 84
 spiral strokes 614,300,136,136 440 84
 stitches strokes 234,296,144,144 440 84
-cabin live-images 372,100,372,214 640 82
+cabin live-images 372,100,372,210 640 82
 rosette fine-lines 48,92,314,314 560 70
 ampersand typography 30,28,342,342 640 82
 lanterns music-player 54,50,258,258 640 82
@@ -82,7 +82,7 @@ glass backdrops 40,92,720,372 1200 80
 cards planes 54,102,396,322 900 84
 moving live-images 0,71,800,411 1200 82
 lake poster 0,204,800,296 1600 82
-scene masks 541,92,220,146 640 82
+scene masks 542.5,92.5,217,144 640 82
 TILES
 } > "$work/list"
 

@@ -29,13 +29,13 @@ internal sealed class Banner : Page
         ]),
         (120,
         [
-            ("filters", RectF64.FromSize(224, 288, 164, 142)), ("masks", RectF64.FromSize(541, 92, 220, 146)), ("typography", RectF64.FromSize(30, 28, 342, 342)),
+            ("filters", RectF64.FromSize(224, 288, 164, 142)), ("masks", RectF64.FromSize(542.5, 92.5, 217, 144)), ("typography", RectF64.FromSize(30, 28, 342, 342)),
             ("shapes", RectF64.FromSize(632, 300, 136, 136)), ("transforms", RectF64.FromSize(460, 94, 136, 136)),
         ]),
         (80,
         [
             ("color-fonts", RectF64.FromSize(43, 84, 214, 214)), ("pictures", RectF64.FromSize(43, 95, 212, 318)), ("transforms", RectF64.FromSize(36, 147, 232, 232)),
-            ("live-images", RectF64.FromSize(372, 100, 372, 214)),
+            ("live-images", RectF64.FromSize(372, 100, 372, 210)),
         ]),
     ];
 
