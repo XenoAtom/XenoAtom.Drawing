@@ -93,4 +93,4 @@ A push confined to the readme, `doc`, `img` or `site` skips the full build. [doc
 
 MinVer reads the version from Git tags. All packages in a release have the same version. Some share internal types, so [Library.props](../src/Library.props) pins dependencies between them to that exact version. To check packages locally, run `dotnet pack -c Release` in `src`.
 
-For a release, tag the tested commit with the version, such as `1.0.0`, and push the tag. The build job waits for all test jobs. It runs dotnet-releaser with [dotnet-releaser.toml](../src/dotnet-releaser.toml) to pack the solution and publish the packages to NuGet through trusted publishing. It skips a second test run and changelog publication. Deploy the site separately.
+For a release, tag the tested commit with the version and push the tag. The build job waits for all test jobs. It runs dotnet-releaser with [dotnet-releaser.toml](../src/dotnet-releaser.toml) to pack the solution and publish the packages to NuGet through trusted publishing. It skips a second test run and changelog publication. Deploy the site separately.

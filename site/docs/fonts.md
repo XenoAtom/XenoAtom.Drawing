@@ -152,15 +152,15 @@ static FontFace? ReadFont(byte[] file)
 <ItemGroup>
   <PackageReference
       Include="HarfBuzzSharp.NativeAssets.Linux"
-      Version="15.0.0.100"
+      Version="*"
       ExcludeAssets="all" />
   <PackageReference
       Include="HarfBuzzSharp.NativeAssets.macOS"
-      Version="15.0.0.100"
+      Version="*"
       ExcludeAssets="all" />
   <PackageReference
       Include="HarfBuzzSharp.NativeAssets.Win32"
-      Version="15.0.0.100"
+      Version="*"
       ExcludeAssets="all" />
 </ItemGroup>
 ```

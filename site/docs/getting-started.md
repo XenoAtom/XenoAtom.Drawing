@@ -5,9 +5,6 @@ title: Getting started
 
 This page takes you from an empty project to a picture in a file, and then to a window.
 
-> [!NOTE]
-> Version 1.0 is not on nuget.org yet. Until then, clone the [repository](https://github.com/XenoAtom/XenoAtom.Drawing) and add references to its projects.
-
 ## Choose your packages
 
 You need .NET 11.
@@ -20,7 +17,11 @@ You need .NET 11.
 | `XenoAtom.Drawing.Text.Words` | Finds the words of Thai, Lao, Khmer and Burmese |
 | `XenoAtom.Drawing.Processes` | Sends pictures to another process |
 
-All of them work with NativeAOT and trimming.
+Each package brings the ones it needs. All of them work with NativeAOT and trimming.
+
+```sh
+dotnet add package XenoAtom.Drawing
+```
 
 ## Draw a first picture
 

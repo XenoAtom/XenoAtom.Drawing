@@ -7,7 +7,7 @@ If a font, an image or an effect looks wrong, check these limits and what you ca
 
 ## Fonts and text
 
-- **A crafted font can make HarfBuzz 15.0 loop forever.** Load [untrusted fonts](fonts.md#fonts-you-do-not-trust) and shape their text in a separate process you can stop.
+- **A crafted font can make HarfBuzz loop forever.** Load [untrusted fonts](fonts.md#fonts-you-do-not-trust) and shape their text in a separate process you can stop.
 - **PingFang outlines on macOS are not supported.** Let the system collection fall back to another Chinese face, such as Hiragino Sans GB.
 - **Emoji lose their colors if the font has them only as SVG.** Choose a [color font](fonts.md#color-fonts) with `COLR` layers or bitmaps.
 - **Small text looks lighter than in some macOS applications.** For a closer comparison in the browser, try `-webkit-font-smoothing: antialiased`.

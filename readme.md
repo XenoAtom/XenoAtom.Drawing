@@ -6,9 +6,6 @@ XenoAtom.Drawing is a 2D vector drawing library for .NET. It draws shapes, text 
 
 **[Website](https://xenoatom.github.io/drawing/)** · [User guide](https://xenoatom.github.io/drawing/docs/) · [Gallery](https://xenoatom.github.io/drawing/gallery/) · [Benchmarks](https://xenoatom.github.io/drawing/docs/benchmarks/)
 
-> [!NOTE]
-> This project is in development. There is no package yet.
-
 [![A lake in the mountains at night, with the moon, northern lights, a tent, and the words XenoAtom.Drawing](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/site/img/gallery/poster.png)](https://xenoatom.github.io/drawing/gallery/)
 
 ## ✨ Features
