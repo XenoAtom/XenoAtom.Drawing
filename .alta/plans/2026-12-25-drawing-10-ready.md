@@ -210,7 +210,7 @@ Commit `c1ede483`, with all plans, on 27 December 2026. The clock of both GPUs w
 | What other programs used of the GPU | The file names them: nothing else than Windows itself, with 6.4 % on the RTX 4070 that shows the desktop |
 | 55 failures on the small Radeon in the processor, and its numbers | Not run yet |
 
-**What failed.** 29 tests of the renderer: 19 on the RTX 4070 and 10 on the RX 7600 XT. All other projects pass. 22 are repaired on the Mac, and Windows has to confirm it:
+**What failed.** 29 tests of the renderer: 19 on the RTX 4070 and 10 on the RX 7600 XT. All other projects pass. 22 were repaired on the Mac, and a run on Windows with `340aabe4` confirmed all of them:
 
 | Why | What changed |
 | :--- | :--- |
@@ -219,7 +219,17 @@ Commit `c1ede483`, with all plans, on 27 December 2026. The clock of both GPUs w
 | For a number exactly between two steps, such as 127.5, Vulkan lets a GPU store either of both | The tests allow both, only for a GPU and only there |
 | The RTX 4070 reads sRGB with a table that is a bit coarse | The tests take what the same GPU reads from a texture |
 
-The other seven are on the RTX 4070, and stay open: `RandomImages_LookTheSame` (2), `NineParts_HaveTheirColors` (2), `OpenLayersInAnyClip_AreTheSameInEachRenderer`, `Image_IsTheSameWithoutAGpu` and `AtExactHalves_OneLevelIsAsGoodAsTwo`. In dark pixels beside bright ones, its texture unit seems to lose the light of the dark ones. Four separate reads would avoid it, but would make each filtered image slower. The commands `sampler` and `blend` of the benchmarks measure both causes without the renderer, and the next run on Windows decides.
+That run found more, and `69f321ca` from the Windows computer repairs it:
+
+| Why | What changed |
+| :--- | :--- |
+| Both cards divide by multiplying with a rounded reciprocal. A sample exactly on a circle was lost, and a hard stop of a sweep gradient changed its color along one ray | `CorrectQuotient` in `Rounding.glsl` corrects the quotient with what is left of the division. With a reciprocal that is up to 3 units in the last place off, it is the exact quotient for all pairs of half pixels up to 2,048, and for all but 26 of 20 million random pairs. The sweep has to be confirmed on Windows |
+| The texture unit of the RTX 4070 loses the light of a pixel with a small share, up to 0.0085 | An image that is enlarged more than 4 times, `Pixelated` and Display P3 mix four separate reads |
+| The RTX 4070 stores 4.529 steps as 4, which Vulkan allows | The test takes what the same GPU stores for a plain gray |
+
+Four tests on the RTX 4070 stay open, all with its texture unit: `RandomImages_LookTheSame` (2), `Image_IsTheSameWithoutAGpu` and `AtExactHalves_OneLevelIsAsGoodAsTwo`.
+
+**The four reads cost time where nobody needs them.** An image that is enlarged 5 times takes 0.0325 ns for each pixel on an M4 Pro, and took 0.0167 with the texture unit, whose largest error there is 0.00012. Enlarged 3 times, it takes 0.0168 as before. Part 2 of the next run on Windows measures the texture units of both cards. Then only the GPUs that need the four reads should get them, perhaps for all filtered images.
 
 **What the exact order costs.** The first repair made a frame of `Shadows` 58 % slower on an M4 Pro, and none of the five scenes that we count showed it. A change of a shader is now measured with all paints and all scenes. Only the calculations that decide something still keep their order, and a product and a sum that belong together are one `fma`. The time of the GPU for a frame that stays the same, against the renderer before the repair:
 
@@ -227,13 +237,13 @@ The other seven are on the RTX 4070, and stay open: `RandomImages_LookTheSame` (
 | :--- | :--- |
 | One color | None in linear light, −1 % in encoded sRGB |
 | Gradients | −4 to −25 %. Each large rectangle has a pipeline for its kind of gradient |
-| Sweep gradients | +10 %. Two points on one ray must be on the same side of a stop, so the quotient stays exact |
+| Sweep gradients | None. Two points on one ray must be on the same side of a stop, so the quotient is exact. The division of the GPU cost 10 %, and the corrected reciprocal nothing |
 | Images | −17 to 0 % |
 | `Shadows` | None |
 | `Cut pictures`, `Seamless map` | −4 to −5 % |
 | Three of the four `Mixed` scenes, `Web shop`, `Web feed`, `Soft icons` | +3 to +7 %, and up to +9 % when all of it changes: for the exact edge of a circle, the exact scale of a smaller level and a mix that keeps equal colors equal |
 
-These did not help, and are not in the code: a branch around the correction of almost opaque colors, a reciprocal in place of a quotient (it moves a stop, and loses a sample on the edge of a circle), and bits from the processor that say when the scale of a level is a power of two (0.5 % at most in the `Mixed` scenes without depth).
+These did not help, and are not in the code: a branch around the correction of almost opaque colors, a reciprocal in place of a quotient without a correction (it moves a stop, and loses a sample on the edge of a circle), and bits from the processor that say when the scale of a level is a power of two (0.5 % at most in the `Mixed` scenes without depth).
 
 - [ ] The 29 tests are repaired, and pass on all three GPUs.
 - [ ] Images on the RX 7600 XT: the reason is measured, and repaired if it is ours.
