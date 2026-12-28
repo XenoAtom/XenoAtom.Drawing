@@ -25,6 +25,9 @@ template_theme_default_mode = "light"
 template_theme_storage_key = "xenoatom-drawing-theme"
 template_theme_override_styles = ["/css/drawing.scss", "/css/home.scss", "/css/gallery.scss"]
 
+# In the addresses of the style sheet and the scripts, see _builtins/bundle.sbn-html
+build_version = date.now | date.to_string "%Y%m%d%H%M%S"
+
 with bundle
     js "/js/drawing.js"
 end
