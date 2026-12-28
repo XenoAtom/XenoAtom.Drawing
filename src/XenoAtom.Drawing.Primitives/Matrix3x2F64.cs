@@ -26,6 +26,9 @@ namespace XenoAtom.Drawing;
 [DebuggerDisplay("[{M11}, {M12}] [{M21}, {M22}] [{M31}, {M32}]")]
 public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable, ISpanParsable<Matrix3x2F64>
 {
+    // Of the difference of two rounded products, relative to their sum. When nothing but this is left, a determinant is as good as 0.
+    private const double RoundingError = 1.0 / (1L << 51);
+
     // One vector for each row: see the study of the layouts in XenoAtom.Drawing.Benchmarks.
     private readonly Vector128<double> _row0;
     private readonly Vector128<double> _row1;
@@ -228,7 +231,7 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     /// <returns>The matrix. If the numbers and their difference are finite, it is exact at both ends, and when both matrices are equal.</returns>
     /// <remarks>
     /// Every point moves in a straight line. That is right for translations and scales. A rotation shrinks on its way: interpolate the
-    /// angle instead.
+    /// <see cref="MatrixPartsF64"/> of both matrices instead.
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Matrix3x2F64 Lerp(in Matrix3x2F64 from, in Matrix3x2F64 to, double amount)
@@ -340,12 +343,10 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
             var (row0, row1) = (_row0 / size, _row1 / size);
             (m11, m12, m21, m22) = (row0.ToScalar(), row0.GetElement(1), row1.ToScalar(), row1.GetElement(1));
 
-            // The determinant is the difference of two rounded products. When nothing but their rounding errors is left, it is as good as 0.
             var product1 = m11 * m22;
             var product2 = m12 * m21;
             var determinant = product1 - product2;
-            const double roundingError = 1.0 / (1L << 51);
-            if (!(Math.Abs(determinant) > (Math.Abs(product1) + Math.Abs(product2)) * roundingError))
+            if (!(Math.Abs(determinant) > (Math.Abs(product1) + Math.Abs(product2)) * RoundingError))
             {
                 result = default;
                 return false;
@@ -362,6 +363,61 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
 
         var isFinite = inverse.IsFinite;
         result = isFinite ? inverse : default;
+        return isFinite;
+    }
+
+    /// <summary>Finds the scale, the skew, the rotation and the translation of this matrix, to animate each one.</summary>
+    /// <param name="result">The parts, or the default value if there are none.</param>
+    /// <returns>
+    /// <c>false</c> if the matrix makes a line of the plane although no direction has the scale 0, or comes so close to it that rounding errors
+    /// would decide the result, or if a number of the matrix or of its parts is not finite.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// <see cref="MatrixPartsF64.ToMatrix"/> gives this matrix again, except for rounding errors. The rotation is between minus half a turn and
+    /// half a turn. A matrix that only scales and moves by finite numbers gives exactly them, except that two negative factors are half a turn.
+    /// </para>
+    /// <para>
+    /// If the matrix mirrors, one factor of the scale is negative: the one that leaves the smaller rotation. A direction with the scale 0 is
+    /// lost, so the other one gives the rotation. If both are 0, the rotation is 0.
+    /// </para>
+    /// </remarks>
+    public bool TryDecompose(out MatrixPartsF64 result)
+    {
+        double m11 = M11, m12 = M12, m21 = M21, m22 = M22;
+        var (scaleX, scaleY, skew) = (double.Hypot(m11, m12), double.Hypot(m21, m22), 0.0);
+
+        // The rotated horizontal axis. Without a horizontal scale, it is the vertical axis turned back by a quarter.
+        var (x, y) = scaleX != 0 ? (m11, m12) : scaleY != 0 ? (m22, 0 - m21) : (1, 0);
+        var canMirror = true;
+        if (scaleX != 0 && scaleY != 0)
+        {
+            // Both axes with the length 1, and the sine and the cosine of the angle between them.
+            var (x0, y0, x1, y1) = (m11 / scaleX, m12 / scaleX, m21 / scaleY, m22 / scaleY);
+            var product1 = x0 * y1;
+            var product2 = y0 * x1;
+            var sine = product1 - product2;
+            if (!(Math.Abs(sine) > (Math.Abs(product1) + Math.Abs(product2)) * RoundingError))
+            {
+                result = default;
+                return false;
+            }
+
+            scaleY *= sine;
+            skew = (x0 * x1 + y0 * y1) / sine;
+            canMirror = sine < 0;
+        }
+
+        // Of two mirrored axes, or with an axis that is lost, either sign of the scale is right. This one leaves the smaller rotation.
+        if (canMirror && x < 0)
+        {
+            (scaleX, scaleY, x, y) = (0 - scaleX, 0 - scaleY, 0 - x, 0 - y);
+        }
+
+        // Adding 0 takes the sign of a zero away, with which the angle would be minus half a turn.
+        var parts = new MatrixPartsF64(new(scaleX, scaleY), skew + 0.0, Math.Atan2(y + 0.0, x), Translation);
+        var isFinite = parts.IsFinite;
+        result = isFinite ? parts : default;
         return isFinite;
     }
 

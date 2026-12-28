@@ -2,7 +2,7 @@ using XenoAtom.Drawing;
 
 namespace Gallery.Pages;
 
-/// <summary>A matrix moves, turns, scales, mirrors and skews what is drawn, with its outlines and its paints.</summary>
+/// <summary>A matrix moves, turns, scales, mirrors and skews what is drawn, with its outlines and its paints. Its parts give the way between two.</summary>
 internal sealed class TransformsPage : Page
 {
     private static readonly RoundedRectF64 s_petal = new(new RectF64(20, -11, 106, 11), 11);
@@ -16,16 +16,19 @@ internal sealed class TransformsPage : Page
     private readonly (Matrix3x2F64 Ghost, Matrix3x2F64 Van)[] _places =
     [
         (Matrix3x2F64.CreateTranslation(344, 132), Matrix3x2F64.CreateTranslation(384, 196)),
-        (Matrix3x2F64.CreateTranslation(364, 364), Matrix3x2F64.CreateRotation(-Math.PI / 7) * Matrix3x2F64.CreateTranslation(364, 364)),
         (Matrix3x2F64.CreateTranslation(528, 163), Matrix3x2F64.CreateScale(1.5) * Matrix3x2F64.CreateTranslation(528, 163)),
         (Matrix3x2F64.CreateTranslation(528, 364), Matrix3x2F64.CreateSkew(-0.6, 0) * Matrix3x2F64.CreateTranslation(528, 364)),
         (Matrix3x2F64.CreateTranslation(692, 130), Matrix3x2F64.CreateScale(-1, 1) * Matrix3x2F64.CreateTranslation(692, 194)),
         (Matrix3x2F64.CreateFromRects(s_vanBounds, s_frame), Matrix3x2F64.CreateFromRects(s_vanBounds, s_frame)),
     ];
 
+    // The first and the last van of a jump
+    private readonly MatrixPartsF64 _start = new(new SizeF64(0.24, 0.24), -2.6, new SizeF64(308, 414));
+    private readonly MatrixPartsF64 _end = new(new SizeF64(0.72, 0.72), 0.2, new SizeF64(398, 320));
+
     private readonly Picture _captions = Captions.Create("Transforms", "A matrix changes a shape together with its outline and its paint",
         ("`CreateRotation`, 24 times", 152, 446), ("`CreateTranslation`", 364, 246), ("`CreateScale(1.5)`", 528, 246), ("`CreateScale(-1, 1)`", 692, 246),
-        ("`CreateRotation`", 364, 446), ("`CreateSkew`", 528, 446), ("`CreateFromRects`", 692, 446));
+        ("`MatrixPartsF64.Lerp`", 364, 446), ("`CreateSkew`", 528, 446), ("`CreateFromRects`", 692, 446));
 
     public override void Draw(PictureRecorder recorder, double seconds)
     {
@@ -49,6 +52,16 @@ internal sealed class TransformsPage : Page
         {
             recorder.Stroke(Scenery.VanBody, _ghost, Palette.Muted, place.Ghost);
             recorder.Draw(_van, place.Van);
+        }
+
+        // Four steps of an animation: each part changes evenly, so the van turns while it grows
+        for (var i = 0; i <= 3; i++)
+        {
+            var place = MatrixPartsF64.Lerp(_start, _end, i / 3.0).ToMatrix();
+            using (recorder.Layer(0.4 + i * 0.2))
+            {
+                recorder.Draw(_van, place);
+            }
         }
     }
 }

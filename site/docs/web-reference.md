@@ -65,6 +65,7 @@ recorder.StrokeLine(new(0, 2), new(length, 2), dashes, Colors.Teal);
 | `transform-style: preserve-3d` | Put sibling [planes](planes.md) directly inside `Space()` |
 | `offset-path`, `offset-distance`, `offset-rotate` | `PathMeasure.TryGetPoint` gives a point and a direction |
 | `animation`, `transition` | Change the matrix, layer opacity or `FilterChange` values at each frame |
+| Interpolation of `matrix()` | [`MatrixPartsF64.Lerp`](primitives.md#animate-a-matrix), equal to CSS for matrices without a skew |
 
 ## Filters
 

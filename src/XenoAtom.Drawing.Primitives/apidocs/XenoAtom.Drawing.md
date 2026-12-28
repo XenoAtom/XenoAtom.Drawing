@@ -11,7 +11,7 @@ A <xref:XenoAtom.Drawing.PictureRecorder> records a <xref:XenoAtom.Drawing.Pictu
 | For | Begin with | Guide |
 | :--- | :--- | :--- |
 | Shapes, clips and pictures | <xref:XenoAtom.Drawing.PictureRecorder>, <xref:XenoAtom.Drawing.Picture> | [Shapes and pictures](https://xenoatom.github.io/drawing/docs/drawing/) |
-| Points, rectangles and matrices | <xref:XenoAtom.Drawing.PointF64>, <xref:XenoAtom.Drawing.RectF64>, <xref:XenoAtom.Drawing.RoundedRectF64>, <xref:XenoAtom.Drawing.Matrix3x2F64> | [Geometry and colors](https://xenoatom.github.io/drawing/docs/primitives/) |
+| Points, rectangles and matrices | <xref:XenoAtom.Drawing.PointF64>, <xref:XenoAtom.Drawing.RectF64>, <xref:XenoAtom.Drawing.RoundedRectF64>, <xref:XenoAtom.Drawing.Matrix3x2F64>, <xref:XenoAtom.Drawing.MatrixPartsF64> | [Geometry and colors](https://xenoatom.github.io/drawing/docs/primitives/) |
 | Colors | <xref:XenoAtom.Drawing.Color>, <xref:XenoAtom.Drawing.Colors>, <xref:XenoAtom.Drawing.ColorComponents> | [Geometry and colors](https://xenoatom.github.io/drawing/docs/primitives/) |
 | Paths and strokes | <xref:XenoAtom.Drawing.GeometryPath>, <xref:XenoAtom.Drawing.PathBuilder>, <xref:XenoAtom.Drawing.Stroke>, <xref:XenoAtom.Drawing.PathMeasure> | [Paths and strokes](https://xenoatom.github.io/drawing/docs/paths/) |
 | Paints | <xref:XenoAtom.Drawing.Paint>, <xref:XenoAtom.Drawing.LinearGradient>, <xref:XenoAtom.Drawing.RadialGradient>, <xref:XenoAtom.Drawing.SweepGradient>, <xref:XenoAtom.Drawing.ImagePattern> | [Paints and gradients](https://xenoatom.github.io/drawing/docs/paints/) |

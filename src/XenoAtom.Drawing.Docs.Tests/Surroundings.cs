@@ -68,6 +68,9 @@ public abstract class Surroundings
 
     // Values
     protected Matrix3x2F64 matrix;
+    protected Matrix3x2F64 start;
+    protected Matrix3x2F64 end;
+    protected double amount;
     protected PointF64[] points = null!;
     protected PointF64[] result = null!;
     protected Color[] colors = null!;

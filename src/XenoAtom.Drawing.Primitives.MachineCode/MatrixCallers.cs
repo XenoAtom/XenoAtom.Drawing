@@ -19,6 +19,13 @@ public static class MatrixCallers
     public static void Lerp(ref Matrix3x2F64 from, ref Matrix3x2F64 to, double amount) => from = Matrix3x2F64.Lerp(from, to, amount);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    [InstructionLimit(65)]
+    public static void LerpParts(ref MatrixPartsF64 from, ref MatrixPartsF64 to, double amount) => from = MatrixPartsF64.Lerp(from, to, amount);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void PartsWithRotation(ref MatrixPartsF64 parts, double rotation) => parts = parts with { Rotation = rotation };
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool IsTranslation(ref Matrix3x2F64 matrix) => matrix.IsTranslation;
 
     [MethodImpl(MethodImplOptions.NoInlining)]

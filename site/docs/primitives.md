@@ -22,6 +22,7 @@ Color hover = Color.Lerp(accent, Colors.White, 0.2);
 | `RoundedRectF64` | A rectangle with four elliptic corners, as in CSS |
 | `InsetsF64` | A margin or a padding: one distance for each side |
 | `Matrix3x2F64` | A move, a scale, a turn or a skew |
+| `MatrixPartsF64` | The move, the scale, the turn and the skew of a matrix, each on its own |
 | `Matrix4x4F64` | A turn in 3D, with perspective |
 | `Color` | A color with an alpha, to compute with |
 | `ColorRgba8` | A color in four bytes, to store |
@@ -40,7 +41,7 @@ A large radius on a `RoundedRectF64` makes a pill shape: radii that do not fit s
 
 ## Matrices
 
-![A van that is moved, enlarged, mirrored, turned, skewed and fitted into a rectangle](../img/gallery/transforms.png)
+![A van that is moved, enlarged, mirrored, skewed, fitted into a rectangle, and drawn at four steps of a jump](../img/gallery/transforms.png)
 
 ```csharp
 // First the scale, then the move
@@ -63,6 +64,38 @@ if (matrix.TryInvert(out var inverse))
 ```
 
 `Matrix4x4F64` works in the same way, for [planes in 3D](planes.md).
+
+### Animate a matrix
+
+Between two matrices, interpolate their parts:
+
+```csharp
+if (start.TryDecompose(out var from) && end.TryDecompose(out var to))
+{
+    to = to.NearestTo(from); // turn the short way around
+    Matrix3x2F64 between = MatrixPartsF64.Lerp(from, to, amount).ToMatrix();
+    recorder.Draw(picture, between);
+}
+```
+
+- **`Matrix3x2F64.Lerp` is for moves and scales only.** With it, a shape that turns shrinks on its way.
+- You can also create the parts yourself. A rotation of `2 * Math.Tau` makes two whole turns if you leave out `NearestTo`.
+- `TryDecompose` returns `false` for a matrix that flattens everything into a line. A scale of 0 works.
+
+The shape turns around its origin. For another center, move it to the origin first:
+
+```csharp
+var toOrigin = Matrix3x2F64.CreateTranslation(-center.X, -center.Y);
+var fromOrigin = Matrix3x2F64.CreateTranslation(center.X, center.Y);
+
+if ((fromOrigin * start).TryDecompose(out var first)
+    && (fromOrigin * end).TryDecompose(out var last))
+{
+    last = last.NearestTo(first);
+    var step = MatrixPartsF64.Lerp(first, last, amount).ToMatrix();
+    recorder.Draw(picture, toOrigin * step);
+}
+```
 
 ## Colors
 

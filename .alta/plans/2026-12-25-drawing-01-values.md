@@ -38,6 +38,7 @@ Known faults of the prototype, which must not come back: `VectorHelpers.FusedMul
 | `RoundedRectF64` | A rectangle and four elliptic corners, as CSS has them, with the CSS rule for radii that are too large. Uniform radius is the fast case |
 | `InsetsF64` | Left, top, right, bottom |
 | `Matrix3x2F64`, `Matrix3x2F32` | With a cheap way to ask: only a translation, only a scale and a translation, a rotation by quarters. Most of an interface uses the first two |
+| `MatrixPartsF64` | Scale, skew, rotation and translation of a matrix, for animations. `Matrix3x2F64.TryDecompose` finds them. Without a skew, the way between two matrices is the one of CSS. With one, CSS interpolates a rest of four numbers instead of the skew |
 | `Color` | Linear light, primaries of sRGB, four `float` in one register, not premultiplied. Made from sRGB, Display P3, Rec. 2020, HSL, Oklab and Oklch. Interpolation in linear light, encoded sRGB, Oklab. No public constructor: `Color.FromLinear` says what the numbers are, `Color.FromSrgb` takes bytes, and `Color.FromSrgbF32` the encoded numbers from 0 to 1. With one name for both, an `int` would become a `float` without a word |
 | `ColorRgba8` | sRGB with 8 bits, in one `uint`. Parses and writes `#rrggbbaa`, and `#rrggbb` if it is opaque. It only stores colors, so it has no `Lerp`: it becomes a `Color` by itself. Named colors of CSS in `Colors` |
 
