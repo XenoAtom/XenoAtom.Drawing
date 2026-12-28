@@ -396,6 +396,21 @@ With the steps so far, one repeated image or one clip by a path gave the shader 
 - **A seamless layer** still has one pipeline, because a pixel there looks at all shapes at once. It takes the one for all paints only if this layer has a rare shape.
 - **A pipeline of its own for clips by a path** would come on top of this. It is not needed: what the clip does not cut has the fast shader already.
 
+#### How many draw calls a frame has
+
+Counted on 2026-12-28 for a still frame of each scene with a depth. With the change below, 15 of 28 scenes have 1 to 3 calls, such as `Map` with 55,064 instances in 2. The web pages have 14 to 45. `Blended cards` has 218 in 73 passes, because its modes read what is below them.
+
+`Shadows` and `Soft icons` had many more than they need. The rule for small shapes between two rare ones did not count for shadows and layers with a filter (`BlendWay.Effect`), so they took turns with the shapes between them. Now it counts for them too, with the same limits: more than 16 effects in a pass, and fewer than 512 × 512 pixels between two. Times in ms on the Apple M4 Pro, for a still frame with a depth. The ones of the processor are the median of 1,000 frames, and the ones of the GPU the median of 3 runs in turns:
+
+| Scene | Calls | Processor | GPU | GPU, no depth |
+| :--- | --: | --: | --: | --: |
+| `Shadows` | 195 → 3 | 0.271 → 0.097 | 0.817 → 0.792 | 1.645 → 1.657 |
+| `Soft icons` | 406 → 8 | 0.877 → 0.506 | 0.569 → 0.489 | 0.566 → 0.490 |
+
+- **All other scenes** have as many calls as before. The GPU takes the same time for `Dashboard`, `Blurred window`, `Web shop` and `Web feed`.
+- **`Shadows` is still slower than Skia,** which takes 0.23 to 0.25 ms for the whole frame. Our time is in the GPU, for the exact edges.
+- **Not measured yet** on the RTX 4070 and the RX 7600 XT.
+
 #### Clips with a shape
 
 A rounded rectangle or an ellipse as a clip is a formula in the shader. Every small shape paid for this code, also in a frame without such a clip. Now only the shapes in these clips have a pipeline with it. They have draw calls of their own, with the runs of the rare shapes. Times of the GPU for a still frame in ms, on the same Mac:

@@ -54,6 +54,8 @@ Where contours can overlap, 16 samples help decide whether the area is usable. I
 
 [Shape.vert](../src/XenoAtom.Drawing.Vulkan/Shaders/Shape.vert) turns each instance into a rectangle. `ShapeColor.glsl` combines the shape, clip and paint at a pixel. With depth, fully covered opaque parts can go first, front to back. Depth rejects what they hide. Transparent parts keep their drawing order.
 
+A pass needs few draw calls, because one call draws many instances. Colors, gradients, clips and edges are in buffers, so a change of them starts no new call. These do: a large transparent area, some blend modes, and shapes that need another shader, such as shadows. [InstanceRuns](../src/XenoAtom.Drawing.Vulkan/InstanceRuns.cs) has the limits: when many of these shapes take turns with small ones, all go into one call.
+
 `Render` records the frame in the caller's command buffer. The renderer can submit its own uploads and atlas work immediately. The caller decides when to submit the frame.
 
 ## Layers, filters and planes
