@@ -59,6 +59,14 @@ internal static class PointKernels
         }
     }
 
+    /// <summary>Moves points where they are. A matrix would ask first what it does, also where the compiler could know it.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Translate(Span<PointF64> points, SizeF64 offset)
+    {
+        ref var numbers = ref Unsafe.As<PointF64, double>(ref MemoryMarshal.GetReference(points));
+        Transform(new Translation(offset.Vector), ref numbers, ref numbers, (nuint)points.Length * 2);
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Transform(in Matrix3x2F64 matrix, ReadOnlySpan<PointF64> points, Span<PointF64> result)
     {

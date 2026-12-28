@@ -11,7 +11,13 @@ using XenoAtom.Drawing.Helpers;
 namespace XenoAtom.Drawing;
 
 /// <summary>A position in two dimensions. Each coordinate is a <see cref="double"/>.</summary>
-/// <remarks>It is the point of everything a caller sees: layout, paths, matrices. In memory, x comes first, then y, without a gap.</remarks>
+/// <remarks>
+/// <para>It is the point of everything a caller sees: layout, paths, matrices. In memory, x comes first, then y, without a gap.</para>
+/// <para>
+/// Give a native function a pointer to it, or both numbers, but not the point by value: .NET passes it in one vector register, and a struct of
+/// two <c>double</c> in C is not there.
+/// </para>
+/// </remarks>
 [DebuggerDisplay("X = {X}, Y = {Y}")]
 public readonly struct PointF64 : IEquatable<PointF64>, ISpanFormattable, ISpanParsable<PointF64>
 {

@@ -28,6 +28,7 @@ public readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormatt
     /// <summary>Creates a rounded rectangle with four equal corners, each a quarter of a circle.</summary>
     /// <param name="rect">The rectangle.</param>
     /// <param name="radius">The radius of all corners. At most half of the shorter side is used.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public RoundedRectF64(RectF64 rect, double radius)
         : this(rect, new SizeF64(radius, radius))
     {
@@ -36,6 +37,7 @@ public readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormatt
     /// <summary>Creates a rounded rectangle with four equal corners, each a quarter of an ellipse.</summary>
     /// <param name="rect">The rectangle.</param>
     /// <param name="radius">The horizontal and the vertical radius of all corners.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public RoundedRectF64(RectF64 rect, SizeF64 radius)
     {
         _rect = rect;
@@ -44,14 +46,8 @@ public readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormatt
             return;
         }
 
-        // The factor, without a division by a tiny radius or a multiplication of an infinite one.
         var half = rect.Size * 0.5;
-        if (Vector128.GreaterThanAny(radius.Vector, half.Vector))
-        {
-            var ratio = GetRatio(radius);
-            radius = SharpIfEmpty(SizeF64.Min(half, new(half.Height / ratio, half.Width * ratio)));
-        }
-        _topLeft = _topRight = _bottomRight = _bottomLeft = radius;
+        _topLeft = _topRight = _bottomRight = _bottomLeft = Vector128.GreaterThanAny(radius.Vector, half.Vector) ? Fit(radius, half) : radius;
     }
 
     /// <summary>Creates a rounded rectangle with a circular corner of its own size at each corner, in the order of CSS.</summary>
@@ -286,10 +282,26 @@ public readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormatt
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool TryFormat(RoundedRectF64 value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format) => ValueText.TryFormat([value.Rect.Left, value.Rect.Top, value.Rect.Right, value.Rect.Bottom, value.TopLeftRadius.Width, value.TopLeftRadius.Height, value.TopRightRadius.Width, value.TopRightRadius.Height, value.BottomRightRadius.Width, value.BottomRightRadius.Height, value.BottomLeftRadius.Width, value.BottomLeftRadius.Height], destination, out charsWritten, format);
 
-    private static SizeF64 Grow(SizeF64 radius, Vector128<double> amount) => radius == default ? default : new(radius.Vector + amount);
+    // Both radii of a corner are 0, or none is.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static SizeF64 Grow(SizeF64 radius, Vector128<double> amount) => new(Vector128.AndNot(radius.Vector + amount, Vector128.Equals(radius.Vector, Vector128<double>.Zero)));
 
     // A corner with only one of the two radii is sharp, and all sharp corners are equal.
-    private static SizeF64 SharpIfEmpty(SizeF64 radius) => radius.IsEmpty ? default : radius;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static SizeF64 SharpIfEmpty(SizeF64 radius)
+    {
+        var isPositive = Vector128.GreaterThan(radius.Vector, Vector128<double>.Zero);
+        return new(radius.Vector & isPositive & VectorHelper.Swap(isPositive));
+    }
+
+    // Makes a radius smaller until it fits into half of a rectangle. As a call, it would keep the vectors of a loop on the stack, although it is rare.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static SizeF64 Fit(SizeF64 radius, SizeF64 half)
+    {
+        // The ratio needs no division by a tiny radius and no multiplication of an infinite one.
+        var ratio = GetRatio(radius);
+        return SharpIfEmpty(SizeF64.Min(half, new(half.Height / ratio, half.Width * ratio)));
+    }
 
     // The height of a radius for a width of 1, also for radii that are infinite.
     private static double GetRatio(SizeF64 radius)

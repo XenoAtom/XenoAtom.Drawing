@@ -208,8 +208,8 @@ internal static class PathWinding
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryDecide(Vector128<double> all, Vector128<double> any, PointF64 start, PointF64 end, PointF64 point, int depth, ref int winding)
     {
-        // Most curves are completely above the point or below it. The next question is whether all are right of it.
-        if (!VectorHelper.IsTrue(Vector128.AndNot(any, all), 1) || !VectorHelper.IsTrue(any, 0))
+        // First whether the curve is right of the point: along a line of text, the processor can guess it. Then whether it is above or below.
+        if (!VectorHelper.IsTrue(any, 0) || !VectorHelper.IsTrue(Vector128.AndNot(any, all), 1))
         {
             return true;
         }

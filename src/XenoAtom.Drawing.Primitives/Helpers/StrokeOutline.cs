@@ -360,7 +360,7 @@ internal partial struct StrokeOutline
             space.After.Transform(points, points);
             if (space.Offset != default)
             {
-                Matrix3x2F64.CreateTranslation(space.Offset).Transform(points, points);
+                PointKernels.Translate(points, space.Offset);
             }
         }
         sink.BeginContour(points[0]);

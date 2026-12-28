@@ -11,7 +11,13 @@ using XenoAtom.Drawing.Helpers;
 namespace XenoAtom.Drawing;
 
 /// <summary>A width and a height, and also the vector between two points. Each number is a <see cref="double"/>.</summary>
-/// <remarks>As a vector, it can point to the left or to the top: its numbers are then negative. In memory, width comes first, then height, without a gap.</remarks>
+/// <remarks>
+/// <para>As a vector, it can point to the left or to the top: its numbers are then negative. In memory, width comes first, then height, without a gap.</para>
+/// <para>
+/// Give a native function a pointer to it, or both numbers, but not the size by value: .NET passes it in one vector register, and a struct of
+/// two <c>double</c> in C is not there.
+/// </para>
+/// </remarks>
 [DebuggerDisplay("Width = {Width}, Height = {Height}")]
 public readonly struct SizeF64 : IEquatable<SizeF64>, ISpanFormattable, ISpanParsable<SizeF64>
 {
