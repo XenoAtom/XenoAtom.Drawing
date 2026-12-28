@@ -220,6 +220,20 @@ Commit `c1ede483`, with all plans, on 27 December 2026. The clock of both GPUs w
 
 The other seven are on the RTX 4070, and stay open: `RandomImages_LookTheSame` (2), `NineParts_HaveTheirColors` (2), `OpenLayersInAnyClip_AreTheSameInEachRenderer`, `Image_IsTheSameWithoutAGpu` and `AtExactHalves_OneLevelIsAsGoodAsTwo`. In dark pixels beside bright ones, its texture unit seems to lose the light of the dark ones. Four separate reads would avoid it, but would make each filtered image slower. The commands `sampler` and `blend` of the benchmarks measure both causes without the renderer, and the next run on Windows decides.
 
+**What the exact order costs.** The first repair made a frame of `Shadows` 58 % slower on an M4 Pro, and none of the five scenes that we count showed it. A change of a shader is now measured with all paints and all scenes. Only the calculations that decide something still keep their order, and a product and a sum that belong together are one `fma`. The time of the GPU for a frame that stays the same, against the renderer before the repair:
+
+| What | Change |
+| :--- | :--- |
+| One color | None in linear light, −1 % in encoded sRGB |
+| Gradients | −4 to −25 %. Each large rectangle has a pipeline for its kind of gradient |
+| Sweep gradients | +10 %. Two points on one ray must be on the same side of a stop, so the quotient stays exact |
+| Images | −17 to 0 % |
+| `Shadows` | None |
+| `Cut pictures`, `Seamless map` | −4 to −5 % |
+| Three of the four `Mixed` scenes, `Web shop`, `Web feed`, `Soft icons` | +3 to +7 %, and up to +9 % when all of it changes: for the exact edge of a circle, the exact scale of a smaller level and a mix that keeps equal colors equal |
+
+These did not help, and are not in the code: a branch around the correction of almost opaque colors, a reciprocal in place of a quotient (it moves a stop, and loses a sample on the edge of a circle), and bits from the processor that say when the scale of a level is a power of two (0.5 % at most in the `Mixed` scenes without depth).
+
 - [ ] The 29 tests are repaired, and pass on all three GPUs.
 - [ ] Images on the RX 7600 XT: the reason is measured, and repaired if it is ours.
 - [ ] The tests and the numbers of the small Radeon.
