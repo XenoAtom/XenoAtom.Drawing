@@ -129,7 +129,7 @@ Color.FromSrgb(colors8, colors); // ColorRgba8 to Color
 Color.ToSrgb(colors, colors8);   // and back
 ```
 
-`MemoryMarshal.Cast<byte, ColorRgba8>` turns the bytes of an image into colors. In the same way, `MemoryMarshal.Cast<double, PointF64>` reads an array of numbers as points.
+`MemoryMarshal.Cast<byte, ColorRgba8>` turns the bytes of an image into colors. In the same way, `MemoryMarshal.Cast<double, PointF64>` reads an array of numbers as points. In a struct of your own, a `PointF64` starts at a multiple of 16 bytes, so there can be a gap before it.
 
 > [!WARNING]
 > Do not pass points, sizes, rectangles, matrices or colors to a native function by value. .NET puts them in vector registers, where C code does not look for a struct of numbers. The function then gets wrong numbers, without an error. Pass a pointer, or each number.

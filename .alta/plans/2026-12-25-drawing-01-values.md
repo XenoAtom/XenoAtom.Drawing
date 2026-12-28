@@ -88,6 +88,58 @@ What the machine code says:
 
 Chosen for the types that were not measured: `Point32` and `Size32` have two `int`, `RectF32` and `Rect32` one `Vector128` as the color, `InsetsF64` two `Vector128<double>` as the rectangle, and `Matrix3x2F32` three `Vector2`: the GPU gets it with 24 bytes, and the JIT keeps a struct in registers only up to four fields. Rectangles are passed by value, matrices with `in`.
 
+## A second look at the values
+
+Made on 2026-12-28, after everything above the primitives was written. The first study measured each type alone. This one counts the instructions of real code (a hit test, a layout, a scroll, the area of a polygon) and measures whole paths and strokes. `UsageCallers` has the code, and the cases "Values" of `XenoAtom.Drawing.Benchmarks.Native` run it in loops over 1000 values.
+
+**What was wrong.** On x64, five things made the code of a caller long, although each method alone looked short:
+
+- `PointF64` and `SizeF64` had two `double`. A rectangle and a matrix, which are made of vectors, took them apart and put them together at each step.
+- A comparison of a point or a rectangle had one branch for each number.
+- `Math.Min` and `Math.Max` took 13 instructions, in all kernels.
+- `Matrix3x2F32` had six `float`, and the JIT keeps only four fields in registers.
+- `==` of the large option types (`ClipShape`, `ColorMatrix`, `ColorCurve`) copied both values to the stack.
+
+**What changed.** Points and sizes are one vector. The transform of bounds, the hit tests, the curves and the strokes compute with both numbers at once. Several comparisons are joined, and make one branch. The results are the same.
+
+Instructions, and in brackets how many of them use the stack, before and after:
+
+| Code | x64 Windows | x64 Linux | ARM64 |
+| :--- | ---: | ---: | ---: |
+| The callers of the tests that changed, 77 to 88 of 166 | 2288 (115) → 1600 (64) | 2302 (27) → 1635 (28) | 2131 (193) → 1710 (193) |
+| Methods of `XenoAtom.Drawing.Primitives` that changed | 46788 (8045) → 40289 (5663) | 46491 (7276) → 41012 (6021) | |
+| Methods of `XenoAtom.Drawing` that changed | 122739 (21689) → 118646 (20392) | 127672 (23927) → 123834 (22870) | |
+
+x64 is here x86-64-v2, what NativeAOT of .NET 11 gives by default. With AVX2 and AVX-512, the callers need 30 and 24 % fewer.
+
+Change of the time on an Apple M4 Pro, with the JIT and a profile, with the JIT without one, and with NativeAOT:
+
+| Case | Profile | No profile | NativeAOT |
+| :--- | ---: | ---: | ---: |
+| Hit test of rectangles, the point is inside | −79 % | −72 % | −73 % |
+| Hit test of rectangles, the point is outside | −28 % | −28 % | −27 % |
+| Scroll: move rectangles and cut them | −18 % | −33 % | −33 % |
+| Bounds of rotated rectangles | −22 % | −23 % | −23 % |
+| Distance of a point to a line | −29 % | −29 % | −30 % |
+| Rounded rectangles with one radius | −32 % | −72 % | −72 % |
+| Borders of rounded rectangles | −30 % | −36 % | −59 % |
+| Hit test of a path with curves | −40 % | −32 % | −20 % |
+| Curves to lines | −13 % | −9 % | −12 % |
+| Stroke of a text | −6 % | −4 % | −5 % |
+| Mean of all cases, also colors, codecs and tiles | −6 % | −7 % | −7 % |
+
+**What it costs.** A call that is not inlined hands over a point in one register instead of two. On ARM64 and Linux, a vector then goes to the stack if it is needed after the next call (the column "Call" above). The stroke and the rounding of a single rectangle show it: 5 to 12 % more without a profile, which is 10 to 20 ns. A point cannot go to a native function by value, and in a struct after another field it starts at a multiple of 16 bytes. The remarks of the types say both.
+
+**What stays.**
+
+- `RectF64` and `InsetsF64` are passed by value. On ARM64, `in` makes a call 5 to 6 times slower: 4.4 instead of 0.9 ns. On Windows, both ways pass an address. By value, the caller makes a copy of 32 bytes, and only if it needs the value afterwards. With `in`, there is no copy, but the value stays in memory in the whole method. Larger types are passed with `in`.
+- No `Vector256` for the types, no fused multiply-add (it rounds once instead of twice, so machines would disagree), and no `AggressiveOptimization`: such a method is compiled once, without a profile and before the values of `static readonly` fields are known.
+- The tables below are from the first study.
+
+**The prototype** (XenoUI) had one vector for its points too. The rest was not better: `long` for `PointF32` is the slowest layout of the study, a matrix product made of dot products needs more instructions, and rounding had a version for SSE4.1 only.
+
+The times for x64 are still missing: the machine code is known, but the Mac cannot run it.
+
 ## Numbers of the types
 
 `dotnet run -c Release --project src/XenoAtom.Drawing.Benchmarks -- --filter '*'` takes less than two minutes. Nanoseconds for one value in a loop over arrays of 1000, on an Apple M4 Pro (ARM64) and on an AMD Ryzen 9 9950X (x64, Windows, AVX-512). On the M4, two runs gave the same within 5 %, except where other work of the machine disturbed one of them. On the Ryzen, the same code of a loop this short has one of two speeds, 0.39 or 0.71 ns for example, depending on where it is in memory:
