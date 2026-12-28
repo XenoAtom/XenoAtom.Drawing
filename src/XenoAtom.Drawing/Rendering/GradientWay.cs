@@ -137,15 +137,24 @@ internal readonly struct GradientWay
     /// <param name="share">0 for the first stop, or 1 for the second one.</param>
     public Vector4 GetColorOfStop(int share) => GetColor((double)share, out _);
 
-    /// <summary>Gets the colors at shares of the way between the places, for the target, and multiplied by their alpha.</summary>
-    /// <returns>Whether fitting changed any of the colors.</returns>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    public bool GetColors(Vector128<float> shares, out Vector128<float> red, out Vector128<float> green, out Vector128<float> blue, out Vector128<float> alpha)
+    /// <summary>A color already evaluated on this way, including its alpha.</summary>
+    internal readonly record struct Sample(float Share, Vector4 Color)
     {
-        var first = GetColor(shares[0], out var fit0);
+        public bool Matches(float share) => BitConverter.SingleToInt32Bits(Share) == BitConverter.SingleToInt32Bits(share);
+    }
+
+    /// <summary>Gets the colors at shares of the way, reusing the two ends of a subdivision if their shares match.</summary>
+    /// <returns>Whether fitting changed any of the newly evaluated colors.</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public bool GetColors(Vector128<float> shares, out Vector128<float> red, out Vector128<float> green, out Vector128<float> blue, out Vector128<float> alpha,
+        ReadOnlySpan<Sample> ends = default)
+    {
+        var fit0 = false;
+        var fit3 = false;
+        var first = !ends.IsEmpty && ends[0].Matches(shares[0]) ? ends[0].Color : GetColor(shares[0], out fit0);
         var second = GetColor(shares[1], out var fit1);
         var third = GetColor(shares[2], out var fit2);
-        var fourth = GetColor(shares[3], out var fit3);
+        var fourth = !ends.IsEmpty && ends[1].Matches(shares[3]) ? ends[1].Color : GetColor(shares[3], out fit3);
         red = Vector128.Create(first.X, second.X, third.X, fourth.X);
         green = Vector128.Create(first.Y, second.Y, third.Y, fourth.Y);
         blue = Vector128.Create(first.Z, second.Z, third.Z, fourth.Z);

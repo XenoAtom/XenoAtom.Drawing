@@ -458,26 +458,43 @@ internal sealed class GradientPieces
         private static float GetPlaceOf(float start, float end, float share) => share == 1 ? end : start + (end - start) * share;
 
         // A part from one share of the way to another one. It becomes two if a polynomial is not exact enough.
-        private void AddPart(float start, float end, float first, float last)
+        private void AddPart(float start, float end, float first, float last, scoped ReadOnlySpan<GradientWay.Sample> ends = default)
         {
             var (length, middle) = (last - first, (first + last) * 0.5f);
             float partStart = GetPlaceOf(start, end, first), partEnd = GetPlaceOf(start, end, last), partMiddle = GetPlaceOf(start, end, middle);
 
             // The polynomials through the colors at 0, 1/4, 3/4 and 1
-            var colors = GetColors(Vector128.Create(0, 0.25f, 0.75f, 1) * length + Vector128.Create(first), out var alpha);
+            var shares = Vector128.Create(0, 0.25f, 0.75f, 1) * length + Vector128.Create(first);
+            var colors = GetColors(shares, out var alpha, ends);
             Vector4 red = GetPolynomial(colors.Red), green = GetPolynomial(colors.Green), blue = GetPolynomial(colors.Blue);
             // The search for chroma can change by several steps of 8 bits on the long way from yellow to cyan in Oklch.
             // Subdividing to follow its last digit uses up the pieces that the rest of the curve needs.
             var minLength = _hasFittedColor || last <= SteepEnd || first >= 1 - SteepEnd ? MinLengthAtSteepEnd : MinLength;
             if (_canSplit && length > minLength && partStart < partMiddle && partMiddle < partEnd
-                && !(IsExactAt(_hasFittedColor ? FirstPlaces.WithElement(3, 0.5f) : FirstPlaces, first, length, red, green, blue, alpha)
-                    && IsExactAt(LastPlaces, first, length, red, green, blue, alpha)))
+                && !(IsExactAt(_hasFittedColor ? FirstPlaces.WithElement(3, 0.5f) : FirstPlaces, first, length, red, green, blue, alpha, out var inner)
+                    && IsExactAt(LastPlaces, first, length, red, green, blue, alpha, out _)))
             {
                 if (_splits > 0)
                 {
                     _splits--;
-                    AddPart(start, end, first, middle);
-                    AddPart(start, end, middle, last);
+                    if (_hasFittedColor)
+                    {
+                        // Fitting can take a chroma search at each sample. Keep the actual shares: the first check may
+                        // still have used 0.4 instead of 0.5, and after a bend two ways of computing an end can round differently.
+                        ReadOnlySpan<GradientWay.Sample> samples =
+                        [
+                            new(shares[0], new(colors.Red[0], colors.Green[0], colors.Blue[0], alpha[0])),
+                            inner,
+                            new(shares[3], new(colors.Red[3], colors.Green[3], colors.Blue[3], alpha[3])),
+                        ];
+                        AddPart(start, end, first, middle, samples[..2]);
+                        AddPart(start, end, middle, last, samples[1..]);
+                    }
+                    else
+                    {
+                        AddPart(start, end, first, middle);
+                        AddPart(start, end, middle, last);
+                    }
                     return;
                 }
                 _needsMoreSplits = true;
@@ -500,9 +517,12 @@ internal sealed class GradientPieces
         }
 
         // The alphas are the ones at the places of the polynomials.
-        private bool IsExactAt(Vector128<float> places, float first, float length, Vector4 red, Vector4 green, Vector4 blue, Vector128<float> alphas)
+        private bool IsExactAt(Vector128<float> places, float first, float length, Vector4 red, Vector4 green, Vector4 blue, Vector128<float> alphas,
+            out GradientWay.Sample fourth)
         {
-            var colors = GetColors(places * length + Vector128.Create(first), out var alpha);
+            var shares = places * length + Vector128.Create(first);
+            var colors = GetColors(shares, out var alpha);
+            fourth = new(shares[3], new(colors.Red[3], colors.Green[3], colors.Blue[3], alpha[3]));
             var error = _hasFittedColor ? Math.Max(_maxError, FittedError) : _maxError;
             return IsExact(colors.Red, red, places, error) && IsExact(colors.Green, green, places, error) && IsExact(colors.Blue, blue, places, error)
                 && (!Way.HasCurvedAlpha || IsExact(alpha, new(alphas[0], alphas[3] - alphas[0], 0, 0), places, _maxError)); // A color is cut off at its alpha.
@@ -526,12 +546,12 @@ internal sealed class GradientPieces
             => ((places * polynomial.W + Vector128.Create(polynomial.Z)) * places + Vector128.Create(polynomial.Y)) * places + Vector128.Create(polynomial.X);
 
         // The exact colors at shares of the way between two stops, for the target, and multiplied by their alpha.
-        private Colors GetColors(Vector128<float> shares, out Vector128<float> alpha)
-            => _isSimple ? GetSimpleColors(_from, _to, shares, out alpha) : GetExactColors(shares, out alpha);
+        private Colors GetColors(Vector128<float> shares, out Vector128<float> alpha, scoped ReadOnlySpan<GradientWay.Sample> ends = default)
+            => _isSimple ? GetSimpleColors(_from, _to, shares, out alpha) : GetExactColors(shares, out alpha, ends);
 
-        private Colors GetExactColors(Vector128<float> shares, out Vector128<float> alpha)
+        private Colors GetExactColors(Vector128<float> shares, out Vector128<float> alpha, scoped ReadOnlySpan<GradientWay.Sample> ends)
         {
-            _hasFittedColor |= Way.GetColors(shares, out var red, out var green, out var blue, out alpha);
+            _hasFittedColor |= Way.GetColors(shares, out var red, out var green, out var blue, out alpha, ends);
             return new(red, green, blue);
         }
 

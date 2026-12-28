@@ -79,6 +79,87 @@ public sealed class GradientPiecesTests
     }
 
     [TestMethod]
+    public void Fitting_ReusesOnlyTheExactShares()
+    {
+        var from = new ColorComponents(ColorSpace.Oklch, 0.5, 0.5, 140, 0);
+        var to = new ColorComponents(ColorSpace.Oklch, 0.5, 0.5, 260, 1);
+        var gradient = new LinearGradient(default, new(1, 0), [new(0, from), new(1, to)])
+        {
+            Interpolation = ColorSpace.Oklch,
+            Gamut = ColorSpace.EncodedSrgb,
+        };
+        var way = new GradientWay(gradient, BlendSpace.Linear, from, to, 0, 1, null, GradientPieces.MaxPlace);
+        var shares = Vector128.Create(0f, 0.125f, 0.375f, 0.5f);
+        var first = new GradientWay.Sample(0, default);
+        var last = new GradientWay.Sample(0.5f, Exact(0.5f));
+        Check(first, last);
+        Check(first, new(0.4f, Vector4.One)); // Fitting first became necessary during the check.
+        Check(new(-0f, Vector4.One), new(MathF.BitIncrement(0.5f), Vector4.One));
+
+        void Check(GradientWay.Sample left, GradientWay.Sample right)
+        {
+            Assert.IsTrue(way.GetColors(shares, out var red, out var green, out var blue, out var alpha, [left, right]));
+            for (var i = 0; i < 4; i++)
+            {
+                var actual = Vector128.Create(red[i], green[i], blue[i], alpha[i]);
+                Assert.AreEqual(Exact(shares[i]).AsVector128().AsInt32(), actual.AsInt32());
+            }
+        }
+
+        // All visible samples need fitting. Only the hue and alpha change, and both are exact at these shares.
+        static Vector4 Exact(float t) => t == 0 ? default
+            : Color.FromOklch(0.5, 0.5, 140 + 120 * t, t).FitTo(ColorSpace.EncodedSrgb).ToPremultiplied();
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    [DataRow(BlendSpace.EncodedDisplayP3)]
+    public void Fitting_SubdivisionsKeepEveryBitOfTheIndependentSamples(BlendSpace blendSpace)
+    {
+        Check(ColorComponents.From(Color.Parse("#1a1"), ColorSpace.Oklch), ColorComponents.From(Color.Parse("#23f"), ColorSpace.Oklch), null);
+        Check(new(ColorSpace.Oklch, 0.65, 0.4, 140, 0.7), new(ColorSpace.Oklch, 0.8, 0.3, 250, 0), 0.1);
+
+        void Check(ColorComponents from, ColorComponents to, double? hint)
+        {
+            var gradient = new LinearGradient(default, new(1, 0), [new(0, from) { MiddleOffset = hint }, new(1, to)])
+            {
+                Interpolation = ColorSpace.Oklch,
+                Gamut = ColorSpace.EncodedSrgb,
+            };
+            var way = new GradientWay(gradient, blendSpace, from, to, 0, 1, hint, GradientPieces.MaxPlace);
+            var pieces = new GradientPieces(gradient, blendSpace).Pieces;
+            Assert.IsGreaterThan(2, pieces.Length);
+            for (var i = 0; i < pieces.Length; i++)
+            {
+                var piece = pieces[i];
+                var end = i + 1 == pieces.Length ? 1 : pieces[i + 1].Start;
+                var length = end - piece.Start;
+                // No bends on an Oklch way from 0 to 1: the piece boundaries are the exact dyadic shares.
+                var shares = Vector128.Create(0, 0.25f, 0.75f, 1) * length + Vector128.Create(piece.Start);
+                way.GetColors(shares, out var r, out var g, out var b, out var a);
+                CheckChannel(r, 0);
+                CheckChannel(g, 1);
+                CheckChannel(b, 2);
+                Assert.AreEqual(BitConverter.SingleToInt32Bits(a[0]), BitConverter.SingleToInt32Bits(piece.Color0.W));
+                Assert.AreEqual(BitConverter.SingleToInt32Bits(a[3] - a[0]), BitConverter.SingleToInt32Bits(piece.Color1.W));
+
+                void CheckChannel(Vector128<float> values, int channel)
+                {
+                    var expected = length <= 1 / 16384f
+                        ? Vector128.Create(values[0], values[3] - values[0], 0, 0)
+                        : Vector128.Create(values[0],
+                            Vector128.Dot(values, Vector128.Create(-19 / 3f, 8, -8 / 3f, 1)),
+                            Vector128.Dot(values, Vector128.Create(32 / 3f, -56 / 3f, 40 / 3f, -16 / 3f)),
+                            Vector128.Dot(values, Vector128.Create(-16 / 3f, 32 / 3f, -32 / 3f, 16 / 3f)));
+                    var actual = Vector128.Create(piece.Color0[channel], piece.Color1[channel], piece.Color2[channel], piece.Color3[channel]);
+                    Assert.AreEqual(expected.AsInt32(), actual.AsInt32());
+                }
+            }
+        }
+    }
+
+    [TestMethod]
     public void Fitting_ASingleColorSkipsInterpolation()
     {
         // HSL loses the saturation of this color at lightness zero.
