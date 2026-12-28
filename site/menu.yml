@@ -2,4 +2,4 @@ home:
   - {path: readme.md, title: "Home", self: true}
   - {path: docs/readme.md, title: "Docs", folder: true}
   - {path: gallery.md, title: "Gallery"}
-  - {path: api/readme.md, title: "API", folder: true}
+  - {path: api/readme.md, title: "API", folder: true, optional: true}

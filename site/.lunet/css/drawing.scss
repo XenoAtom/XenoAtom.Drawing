@@ -503,6 +503,7 @@ h1, h2, h3, h4, h5, h6 {
     }
 
     li.menu-item.active > span > a.menu-link {
+        display: flex; // The template makes it an inline block, where a long name goes below its icon
         color: var(--accent);
         background: var(--tint);
         font-weight: 600;
@@ -518,9 +519,14 @@ h1, h2, h3, h4, h5, h6 {
     }
 }
 
-// The names of the API are long. Smaller, the longest namespace fits on one line
+// The names of the API are long. Smaller, a package fits on one line below its namespace
 .row:has(.api-dotnet) #docs-sidebar-menu a.menu-link {
-    font-size: 0.86rem;
+    padding-inline: 0.6rem;
+    font-size: 0.82rem;
+
+    i.bi {
+        margin-right: 0.5rem;
+    }
 }
 
 #docs-sidebar-toc {

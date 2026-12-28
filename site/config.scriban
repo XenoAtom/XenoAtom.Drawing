@@ -25,9 +25,6 @@ template_theme_default_mode = "light"
 template_theme_storage_key = "xenoatom-drawing-theme"
 template_theme_override_styles = ["/css/drawing.scss", "/css/home.scss", "/css/gallery.scss"]
 
-# In the addresses of the style sheet and the scripts, see _builtins/bundle.sbn-html
-build_version = date.now | date.to_string "%Y%m%d%H%M%S"
-
 with bundle
     js "/js/drawing.js"
 end
@@ -45,7 +42,7 @@ if !skip_api
         properties = {
             TargetFramework: "net11.0"
         }
-        # Each library is a project here: types that come from a reference have no descriptions. Our layouts show the summaries.
+        # One project for each package. The start page and the shared namespace show the summaries.
         projects = [
             { name: "XenoAtom.Drawing.Primitives", summary: "Points, rectangles, matrices, colors, paths and strokes. It comes with the other packages.", path: "../src/XenoAtom.Drawing.Primitives/XenoAtom.Drawing.Primitives.csproj" },
             { name: "XenoAtom.Drawing", summary: "Pictures, paints, images, filters and the renderer without a GPU.", path: "../src/XenoAtom.Drawing/XenoAtom.Drawing.csproj" },

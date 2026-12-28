@@ -69,10 +69,10 @@ The root [readme](../readme.md) also goes into the packages. Keep its first exam
 
 [Docs.Tests](../src/XenoAtom.Drawing.Docs.Tests) compiles the C# examples, checks links, titles and headings, and compares the Gallery pictures. Each C# block with its own `using` directives is a program. Other blocks can use the names in [Surroundings.cs](../src/XenoAtom.Drawing.Docs.Tests/Surroundings.cs). Use `<!-- does not compile: reason -->` directly above a block only when it needs to show invalid code.
 
-Install lunet once. From the root, start a preview without building the API reference.
+Install or update lunet first. From the root, start a preview without building the API reference.
 
 ```sh
-dotnet tool install -g lunet
+dotnet tool update -g lunet
 cd site
 lunet --define skip_api=true serve
 ```
