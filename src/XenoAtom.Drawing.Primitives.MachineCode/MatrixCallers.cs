@@ -15,6 +15,7 @@ public static class MatrixCallers
     public static void Multiply(ref Matrix3x2F64 left, ref Matrix3x2F64 right) => left = left * right;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    [InstructionLimit(65)]
     public static void Lerp(ref Matrix3x2F64 from, ref Matrix3x2F64 to, double amount) => from = Matrix3x2F64.Lerp(from, to, amount);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -39,6 +40,7 @@ public static class MatrixCallers
     public static void TransformPointF32(ref Matrix3x2F32 matrix, ref PointF32 point) => point = matrix.Transform(point);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    [InstructionLimit(75)]
     public static void MoveAndTransform(ref Matrix3x2F64 matrix, ref SizeF64 offset, ref PointF64 point)
         => point = (Matrix3x2F64.CreateTranslation(offset) * matrix * Matrix3x2F64.CreateScale(2)).Transform(point);
 
@@ -53,10 +55,12 @@ public static class MatrixCallers
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    [InstructionLimit(95)]
     [StackLimit("Infinite edges are computed in a method of their own, which gets copies of the matrix and the rectangle.", Calls = 1, Arm64 = 16, UnixX64 = 16, WindowsX64 = 20)]
     public static void TransformBounds(ref Matrix3x2F64 matrix, ref RectF64 rect) => rect = matrix.TransformBounds(rect);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    [InstructionLimit(190)]
     [StackLimit("Without AVX, x64 has 16 vector registers for 8 output and 8 right half-rows; ARM64 and x64 with AVX use none.", X64WithoutAvx = 4)]
     public static void Multiply4x4(ref Matrix4x4F64 left, ref Matrix4x4F64 right, ref Matrix4x4F64 result) => result = left * right;
 

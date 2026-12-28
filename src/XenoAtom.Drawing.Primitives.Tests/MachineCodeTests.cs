@@ -8,9 +8,10 @@ using XenoAtom.Drawing.Testing;
 namespace XenoAtom.Drawing.Tests;
 
 /// <summary>
-/// Reads the machine code of the callers in XenoAtom.Drawing.Primitives.MachineCode: values stay in registers, and nothing that should be
-/// inlined is called. The loops of the kernels in the library do neither. A new caller or kernel is tested without a change here.
-/// The code for paths calls nothing that is marked to be inlined, and only small methods that are rare.
+/// Reads the machine code of the callers in XenoAtom.Drawing.Primitives.MachineCode: values stay in registers, nothing that should be inlined
+/// is called, and no member needs many more instructions than it has to. The loops of the kernels in the library also use registers only, and
+/// call nothing. A new caller or kernel is tested without a change here. The code for paths calls nothing that is marked to be inlined, and only
+/// small methods that are rare.
 /// </summary>
 [TestClass]
 public sealed partial class MachineCodeTests
@@ -260,6 +261,13 @@ public sealed partial class MachineCodeTests
             if (machineCode.StackInstructions.Count > maxStack || machineCode.Calls.Count > maxCalls)
             {
                 errors.AppendLine($"{name}: {machineCode.StackInstructions.Count} instructions use the stack (at most {maxStack}), {machineCode.Calls.Count} call a method (at most {maxCalls}).");
+                errors.AppendLine(machineCode.Text);
+            }
+
+            var maxInstructions = caller.GetCustomAttribute<InstructionLimitAttribute>()?.Count ?? InstructionLimitAttribute.Default;
+            if (machineCode.InstructionCount > maxInstructions)
+            {
+                errors.AppendLine($"{name}: {machineCode.InstructionCount} instructions (at most {maxInstructions}).");
                 errors.AppendLine(machineCode.Text);
             }
         }

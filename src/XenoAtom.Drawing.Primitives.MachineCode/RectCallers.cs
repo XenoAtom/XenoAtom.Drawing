@@ -60,6 +60,7 @@ public static class RectCallers
     public static void RectF64Scale(ref RectF64 rect, double scale) => rect *= scale;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    [InstructionLimit(85)]
     public static void RectF64Clip(RectF64[] rects, ref RectF64 clip)
     {
         // A local value in a loop is where a layout shows its faults.
@@ -127,6 +128,7 @@ public static class RectCallers
     public static void RectF32Scale(ref RectF32 rect, float scale) => rect *= scale;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    [InstructionLimit(95)]
     public static void RectF32Clip(RectF32[] rects, ref RectF32 clip)
     {
         // A local value in a loop is where a layout shows its faults.
@@ -179,6 +181,7 @@ public static class RectCallers
     public static bool Rect32Equals(ref Rect32 left, ref Rect32 right) => left.Equals(right);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    [InstructionLimit(75)]
     public static void Rect32Clip(Rect32[] rects, ref Rect32 clip)
     {
         // A local value in a loop is where a layout shows its faults.
@@ -211,4 +214,7 @@ public static class RectCallers
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void Rect32ToRectF64(ref Rect32 rect, ref RectF64 result) => result = rect;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool RoundedRectIsRect(ref RoundedRectF64 shape) => shape.IsRect;
 }

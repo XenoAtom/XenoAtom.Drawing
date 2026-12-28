@@ -22,6 +22,7 @@ public static class ColorCallers
     public static void ColorFromRgba8(ref ColorRgba8 color, ref Color result) => result = color;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    [InstructionLimit(60)]
     public static void ColorToRgba8(ref Color color, ref ColorRgba8 result) => result = (ColorRgba8)color;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -34,9 +35,11 @@ public static class ColorCallers
     public static void ColorWithAlpha(ref Color color, double alpha) => color = color.WithAlpha(alpha);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    [InstructionLimit(70)]
     public static void ColorLerp(ref Color from, ref Color to, double amount) => from = Color.Lerp(from, to, amount);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    [InstructionLimit(70)]
     public static void ColorLerpInLinearLight(ref Color from, ref Color to, double amount) => from = Color.Lerp(from, to, amount, ColorSpace.Linear);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
