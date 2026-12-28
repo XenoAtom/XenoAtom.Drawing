@@ -9,6 +9,7 @@ on:
     - 'img/**'
     - 'readme.md'
     - 'site/**'
+    - 'src/**/apidocs/**'
 
 jobs:
   test:

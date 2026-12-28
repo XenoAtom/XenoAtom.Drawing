@@ -47,8 +47,23 @@ public partial class LinkTests
         Assert.Contains("{{ site.basepath }}/docs/effects/", GetLinks("site/readme.md").Select(static link => link.Target));
     }
 
+    [TestMethod]
+    public void LinksToTheApi_ArePublicTypes()
+    {
+        const string Page = "src/XenoAtom.Drawing.Primitives/apidocs/XenoAtom.Drawing.md";
+        Assert.Contains("xref:XenoAtom.Drawing.PictureRecorder", GetLinks(Page).Select(static link => link.Target));
+        Assert.IsTrue(Exists(Page, "xref:XenoAtom.Drawing.Color"));
+        Assert.IsTrue(Exists(Page, "xref:XenoAtom.Drawing.Vulkan.VulkanRenderer"));
+        Assert.IsFalse(Exists(Page, "xref:XenoAtom.Drawing.Colour"));
+    }
+
     private static bool Exists(string page, string target)
     {
+        if (target.StartsWith(ApiScheme, StringComparison.Ordinal))
+        {
+            return SiteTests.PublicTypes.Any(type => type.FullName == target[ApiScheme.Length..]);
+        }
+
         // The readme is also on nuget.org, where a link needs the whole address
         var isInRepository = OwnAddress.Match(target) is { Success: true };
         if (isInRepository)
@@ -89,7 +104,7 @@ public partial class LinkTests
         var starts = LinkStart.Matches(Repository.Read(page)).ToDictionary(static match => match.Groups["name"].Value, static match => $"{{{{ {match.Groups["site"].Value} }}}}{match.Groups["path"].Value}");
         return from line in GetTextLines(page)
                let text = Variable.Replace(InlineCode.Replace(line.Text, ""), match => starts.GetValueOrDefault(match.Groups["name"].Value, match.Value))
-               from match in Link.Matches(text).Concat(HtmlLink.Matches(text)).Concat(LinkDefinition.Matches(text))
+               from match in Link.Matches(text).Concat(HtmlLink.Matches(text)).Concat(LinkDefinition.Matches(text)).Concat(ApiLink.Matches(text))
                let target = match.Groups["target"].Value.Replace("{{ site.github_repo_url }}", "https://github.com/XenoAtom/XenoAtom.Drawing", StringComparison.Ordinal)
                where target.LastIndexOf("{{", StringComparison.Ordinal) <= 0 // A loop of the template makes the others
                select (line.Number, target);
@@ -132,6 +147,12 @@ public partial class LinkTests
         var code = CodeExample.GetBlocks(page).SelectMany(static block => Enumerable.Range(block.Example.Line, block.Example.Text.Count('\n') + 1)).ToHashSet();
         return Repository.Read(page).Split('\n').Index().Select(static line => (line.Index + 1, line.Item)).Where(line => !code.Contains(line.Item1));
     }
+
+    // Lunet makes a link to the page of the type, with its name
+    private const string ApiScheme = "xref:";
+
+    [GeneratedRegex($"<(?<target>{ApiScheme}[^>]+)>")]
+    private static partial Regex ApiLink { get; }
 
     [GeneratedRegex(@"\[(?<text>(?:[^\[\]]|\[[^\]]*\])*)\]\((?<target>(?:[^()\s]|\([^()\s]*\))+)(?:\s+""[^""]*"")?\)")]
     private static partial Regex Link { get; }

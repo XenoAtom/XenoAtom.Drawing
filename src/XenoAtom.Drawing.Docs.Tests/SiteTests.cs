@@ -1,4 +1,8 @@
 using System.Text.RegularExpressions;
+using XenoAtom.Drawing.Processes;
+using XenoAtom.Drawing.Text;
+using XenoAtom.Drawing.Text.Words;
+using XenoAtom.Drawing.Vulkan;
 
 namespace XenoAtom.Drawing.Docs.Tests;
 
@@ -7,6 +11,10 @@ namespace XenoAtom.Drawing.Docs.Tests;
 public partial class SiteTests
 {
     public static IEnumerable<string> Pages => Repository.GetSitePages();
+
+    /// <summary>Gets the types of all packages, which are the ones of the API reference.</summary>
+    internal static IEnumerable<Type> PublicTypes { get; } =
+        [.. new[] { typeof(Color), typeof(Picture), typeof(VulkanRenderer), typeof(TextLayout), typeof(DictionaryWordSegmenter), typeof(PictureWriter) }.SelectMany(static type => type.Assembly.GetExportedTypes())];
 
     /// <summary>The title is the name of the page in the browser and in the search. Without it, lunet copies the file as it is.</summary>
     [TestMethod]
@@ -38,11 +46,23 @@ public partial class SiteTests
         static IEnumerable<string> GetEntries(string menu, string folder) => MenuPath.Matches(Repository.Read(menu)).Select(match => folder + match.Groups["path"].Value);
     }
 
+    /// <summary>Lunet finds the namespace of a description with the uid, and says nothing when there is none.</summary>
+    [TestMethod]
+    public void Namespaces_HaveADescription()
+    {
+        var namespaces = Repository.GetNamespacePages().Select(static page => NamespacePage.Match(Repository.Read(page)).Groups["uid"].Value);
+        var expected = PublicTypes.Select(static type => type.Namespace).Distinct().Order(StringComparer.Ordinal);
+        Assert.AreEqual(string.Join('\n', expected), string.Join('\n', namespaces.Order(StringComparer.Ordinal)));
+    }
+
     private static IEnumerable<string> GetHeadings(string page)
         => LinkTests.GetTextLines(page).Select(static line => Heading.Match(line.Text)).Where(static match => match.Success).Select(static match => match.Groups["text"].Value);
 
     [GeneratedRegex(@"\A---\n(?:[^\n]*\n)*?title: ""?(?<title>[^""\n]+)""?\n(?:[^\n]*\n)*?---\n")]
     private static partial Regex Title { get; }
+
+    [GeneratedRegex(@"\A---\nuid: (?<uid>\S+)\n---\n\n# Summary\n\S.*\n\n# Remarks\n\S")]
+    private static partial Regex NamespacePage { get; }
 
     [GeneratedRegex(@"^#{1,6}\s+(?<text>.*?)\s*$")]
     private static partial Regex Heading { get; }

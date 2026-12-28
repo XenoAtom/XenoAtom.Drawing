@@ -514,6 +514,11 @@ h1, h2, h3, h4, h5, h6 {
     }
 }
 
+// The names of the API are long. Smaller, the longest namespace fits on one line
+.row:has(.api-dotnet) #docs-sidebar-menu a.menu-link {
+    font-size: 0.86rem;
+}
+
 #docs-sidebar-toc {
     font-size: 0.9rem;
 
