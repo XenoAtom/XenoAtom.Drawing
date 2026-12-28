@@ -221,6 +221,26 @@ Time of the GPU for one frame in milliseconds, the fastest tenth of 800:
 
 The missing numbers were disturbed by other work. The depth is worth more than the atlas: without it, `Dashboard` takes 0.523 and `List` 0.654.
 
+### Tiles of 8 × 8 pixels: slower where it counts
+
+Another rasterizer, [ochre](https://github.com/micahrj/ochre), has tiles of 8 × 8 pixels. Measured on 2026-12-28 on an Apple M4 Pro, with all shaders and stores changed to this size. The time of a frame on the GPU in ms, as the median of three runs in turns that differ by less than 5 %, from 16 × 16 to 8 × 8:
+
+| Scene | Tiles | Nothing changed | | All changed | |
+|---|--:|--:|--:|--:|--:|
+| Icons | 17,216 → 44,484 | 0.207 → 0.271 | +31 % | 0.641 → 0.502 | −22 % |
+| Map | 52,225 → 128,858 | 0.525 → 0.705 | +34 % | 0.916 → 0.944 | +3 % |
+| Dashboard | 6,086 → 13,541 | 0.228 → 0.240 | +5 % | 0.426 → 0.370 | −13 % |
+| Moving shapes | 6,571 → 17,969 | 0.343 → 0.342 | 0 % | 0.444 → 0.418 | −6 % |
+| Web article | 3,248 → 8,398 | 0.151 → 0.149 | −1 % | 0.206 → 0.203 | −1 % |
+| Mean of 11 scenes | | | +4.7 % | | −3.2 % |
+
+- **When nothing changes**, the coverage comes from the atlas and no edge is read. Two to three times as many tiles are only more quads. `Cut pictures` is the one scene that gains (−17 %).
+- **When all changes**, the shader reads about a third of the edges for each pixel. Small shapes gain, but the CPU makes more tiles: in the benchmark `coverage`, 63 % more time for stars of 48 pixels, and 8 % for stars of 24.
+- **The renderer without a GPU** makes its tables for text by drawing 256 values into one cell, which fits 16 × 16.
+- **Not measured:** the time of the CPU for whole scenes, and other GPUs. Some tests still failed with 8 × 8, among them a clip that a second frame has to finish.
+
+So the tiles stay at 16 × 16.
+
 ### Blending
 
 | Target | Linear light (the default) | Numbers of sRGB |
