@@ -55,7 +55,7 @@ internal static class PaintStudy
         }
     }
 
-    // The pictures of doc/paints.md, doc/layers.md and doc/effects.md, drawn by our renderer.
+    // The pictures of site/docs/paints.md, layers.md, drawing.md, paths.md and images.md, drawn by our renderer.
     private static void WriteImages(string folder)
     {
         using var manager = GraphicsManager.Create();
@@ -75,14 +75,6 @@ internal static class PaintStudy
             });
         }
 
-        GradientStop[] stops = [new(0, Colors.Teal), new(0.5, Colors.Gold), new(1, Colors.Crimson)];
-        Write("gradients.png", 600, 150, recorder =>
-        {
-            recorder.FillRect(new(0, 0, 150, 150), new LinearGradient(new(0, 0), new(150, 150), stops));
-            recorder.FillRect(new(150, 0, 300, 150), new RadialGradient(new(225, 75), 75, stops));
-            recorder.FillRect(new(300, 0, 450, 150), new RadialGradient(new(350, 50), 5, new(375, 75), 75, stops));
-            recorder.FillRect(new(450, 0, 600, 150), new SweepGradient(new(525, 75), [new(0, Colors.Teal), new(1.0 / 3, Colors.Gold), new(2.0 / 3, Colors.Crimson), new(1, Colors.Teal)]));
-        });
         Write("spreads.png", 450, 150, recorder =>
         {
             foreach (var spread in Enum.GetValues<GradientSpread>())

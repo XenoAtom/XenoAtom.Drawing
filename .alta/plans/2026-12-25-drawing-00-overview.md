@@ -140,7 +140,7 @@ The measurements behind this: on an Apple M4 Pro, coverage in the shader leaves 
 
 ## What waits
 
-A plan does not stay open for something that we cannot do now, such as a version of a native library that is not out, or for a feature that is put off. It goes into [the known issues](../../doc/known-issues.md) with what to do until then, and the plan is done. The ideas that no plan has are [there too](../../doc/known-issues.md#what-can-be-added).
+A plan does not stay open for something that we cannot do now, such as a version of a native library that is not out, or for a feature that is put off. It goes into [the known issues](../../site/docs/known-issues.md) with what to do until then, and the plan is done. The ideas that no plan has are [there too](../../site/docs/known-issues.md).
 
 ## Rules for the plans of the web
 

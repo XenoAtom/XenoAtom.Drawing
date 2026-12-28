@@ -22,7 +22,7 @@ internal sealed class DocPictures
     private DocPictures(string root)
     {
         _root = root;
-        _text = File.ReadAllText(Path.Combine(root, "doc", "gallery.md"));
+        _text = File.ReadAllText(Path.Combine(root, "site", "gallery.md"));
     }
 
     /// <summary>Finds the docs in the repository that a folder is in.</summary>
@@ -31,15 +31,15 @@ internal sealed class DocPictures
     {
         for (var root = folder; root is not null; root = Path.GetDirectoryName(root))
         {
-            if (File.Exists(Path.Combine(root, "doc", "gallery.md")))
+            if (File.Exists(Path.Combine(root, "site", "gallery.md")))
             {
                 return new DocPictures(root);
             }
         }
-        throw new DirectoryNotFoundException($"There is no doc/gallery.md in {folder} or above it.");
+        throw new DirectoryNotFoundException($"There is no site/gallery.md in {folder} or above it.");
     }
 
-    public string GetPath(string page) => Path.Combine(_root, "doc", "img", "gallery", $"{page}.png");
+    public string GetPath(string page) => Path.Combine(_root, "site", "img", "gallery", $"{page}.png");
 
     /// <summary>Compares all pages with their pictures.</summary>
     /// <param name="drawer">What draws the pages.</param>
@@ -70,7 +70,7 @@ internal sealed class DocPictures
         }
         if (!_text.Contains($"(img/gallery/{page}.png)", StringComparison.Ordinal))
         {
-            return $"{page}: doc/gallery.md does not show img/gallery/{page}.png.";
+            return $"{page}: site/gallery.md does not show img/gallery/{page}.png.";
         }
         (difference, var place, var count) = Compare(Bitmap.Load(path, new BitmapDecodeOptions { Format = drawn.Format }), drawn);
         return difference <= MaxDifference ? null : string.Create(CultureInfo.InvariantCulture,
@@ -87,7 +87,7 @@ internal sealed class DocPictures
     }
 
     private IEnumerable<string> FindOldPictures()
-        => from path in Directory.EnumerateFiles(Path.Combine(_root, "doc", "img", "gallery"), "*.png")
+        => from path in Directory.EnumerateFiles(Path.Combine(_root, "site", "img", "gallery"), "*.png")
            let name = Path.GetFileNameWithoutExtension(path)
            where !PageList.All.Any(page => page.Name == name)
            select $"{name}: there is a picture, but no page.";

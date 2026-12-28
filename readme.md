@@ -2,51 +2,54 @@
 
 <img align="right" width="256px" height="256px" src="https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/img/XenoAtom.Drawing.png">
 
-XenoAtom.Drawing is a 2D vector drawing library for .NET. It draws shapes, text and images on the GPU with Vulkan, or without a GPU on the processor.
+XenoAtom.Drawing is a 2D vector drawing library for .NET. It draws shapes, text and images on the GPU with Vulkan, or on the processor.
+
+**[Website](https://xenoatom.github.io/drawing/)** · [User guide](https://xenoatom.github.io/drawing/docs/) · [Gallery](https://xenoatom.github.io/drawing/gallery/) · [Benchmarks](https://xenoatom.github.io/drawing/docs/benchmarks/)
 
 > [!NOTE]
 > This project is in development. There is no package yet.
 
-[![A lake in the mountains at night, with the moon, northern lights, a tent, and the words XenoAtom.Drawing](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/poster.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md)
+[![A lake in the mountains at night, with the moon, northern lights, a tent, and the words XenoAtom.Drawing](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/site/img/gallery/poster.png)](https://xenoatom.github.io/drawing/gallery/)
 
 ## ✨ Features
 
-- **[Shapes](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/drawing.md)** with smooth edges: rectangles, ellipses, lines and any [path](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/paths.md), filled or as a stroke with joins, caps and dashes
-- **[Gradients and patterns](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/paints.md)**: linear, radial and sweep gradients without bands, and images that repeat
-- **[Text](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/text.md)** in any script: paragraphs with styles, emoji in color, variable fonts, carets and selections
-- **[Images](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/images.md)**: PNG, JPEG, WebP, GIF, BMP and icons, with color profiles and animations, other formats with a codec of your own, the frames of a video, and textures of a 3D scene
-- **[Surfaces](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/surfaces.md)** keep pixels between recordings, with a live view and snapshots
-- **[Layers](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/layers.md) and [effects](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/effects.md)**: opacity, blend modes, masks, shadows, blur and frosted glass
-- **Accurate colors**: transparent colors are mixed in linear light, or as a browser does it if you choose so
-- **Made for interfaces**: what stays the same stays on the GPU, a frame can draw only what has changed, and later frames allocate nothing
+- **[Shapes](https://xenoatom.github.io/drawing/docs/drawing/)** with smooth edges: rectangles, ellipses, and any [path](https://xenoatom.github.io/drawing/docs/paths/), filled or as a stroke
+- **[Gradients and patterns](https://xenoatom.github.io/drawing/docs/paints/)** without bands
+- **[Text](https://xenoatom.github.io/drawing/docs/text/)** in any script, with styles, color emoji, variable fonts, carets and selections
+- **[Images](https://xenoatom.github.io/drawing/docs/images/)**: PNG, JPEG, WebP, GIF, BMP and icons, animations, video frames and textures of a 3D scene
+- **[Layers](https://xenoatom.github.io/drawing/docs/layers/) and [effects](https://xenoatom.github.io/drawing/docs/effects/)**: blend modes, masks, shadows, blur and frosted glass
+- **Exact colors**: they mix as light does, or as in a browser if you choose so
+- **Made for interfaces**: what stays the same stays on the GPU, and a frame can [allocate nothing](https://xenoatom.github.io/drawing/docs/performance/) once the caches are warm
 - **NativeAOT** and trimming without a warning
 
 ## 🖼️ Gallery
 
-| [![The map of an invented city with a river, parks, streets and a route](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/city-map.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#a-map) | [![A dark dashboard with areas, a gauge, a heat map, bars and a wind rose](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/dashboard.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#a-dashboard) | [![An ampersand with rings around it, and greetings in fifteen scripts](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/typography.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#a-poster-of-letters) |
+| [![The map of an invented city with a river, parks, streets and a route](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/site/img/gallery/city-map.png)](https://xenoatom.github.io/drawing/gallery/) | [![A dark dashboard with areas, a gauge, a heat map, bars and a wind rose](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/site/img/gallery/dashboard.png)](https://xenoatom.github.io/drawing/gallery/) | [![An ampersand with rings around it, and greetings in fifteen scripts](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/site/img/gallery/typography.png)](https://xenoatom.github.io/drawing/gallery/) |
 | :---: | :---: | :---: |
-| [![A website with a forest, a field to search, and cards with photos](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/web-page.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#a-website) | [![A music player with a cover of paper lanterns, and glass](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/music-player.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#a-music-player) | [![A dark code editor with colored code and a selection](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/code-editor.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#a-code-editor) |
-| [![A banknote made of fine lines, with a lens over its tiny letters](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/fine-lines.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#fine-lines) | [![Three phones with switches, rings and a calendar](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/interface.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#an-interface) | [![Planets that go around a sun](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/animation.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#an-animation) |
+| [![A website with a forest, a field to search, and cards with photos](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/site/img/gallery/web-page.png)](https://xenoatom.github.io/drawing/gallery/) | [![A music player with a cover of paper lanterns, and glass](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/site/img/gallery/music-player.png)](https://xenoatom.github.io/drawing/gallery/) | [![A dark code editor with colored code and a selection](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/site/img/gallery/code-editor.png)](https://xenoatom.github.io/drawing/gallery/) |
+| [![A banknote made of fine lines, with a lens over its tiny letters](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/site/img/gallery/fine-lines.png)](https://xenoatom.github.io/drawing/gallery/) | [![Three phones with switches, rings and a calendar](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/site/img/gallery/interface.png)](https://xenoatom.github.io/drawing/gallery/) | [![Planets that go around a sun](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/site/img/gallery/animation.png)](https://xenoatom.github.io/drawing/gallery/) |
 
-These pictures, and one for each feature, are in the [gallery](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md). Each one is a page of [`samples/Gallery`](https://github.com/XenoAtom/XenoAtom.Drawing/tree/main/samples/Gallery). Run it from the root of the repository on Windows, macOS or Linux (X11 or Wayland). The window needs Vulkan 1.3. On macOS, [install a driver first](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md#what-it-needs).
+Each picture is a page of [`samples/Gallery`](https://github.com/XenoAtom/XenoAtom.Drawing/tree/main/samples/Gallery). Turn the pages in a window, or write them as PNG files:
 
 ```sh
 dotnet run --project samples/Gallery -c Release -- window
-dotnet run --project samples/Gallery -c Release -- png --output pages
+dotnet run --project samples/Gallery -c Release -- png --output pages --cpu
 ```
 
-In the window, use Left and Right or Page Up and Page Down to turn the pages, C to change the color mode and Escape to close it. The title shows which page is loading, then its color format. The second command writes PNG files without opening a window. Add `--cpu` to draw them without Vulkan.
+The window needs Vulkan 1.3. On macOS, [install a driver first](https://xenoatom.github.io/drawing/docs/vulkan/#vulkan-on-macos).
 
 ## 📦 Packages
 
-| Package | What it does | Needs |
-| :--- | :--- | :--- |
-| `XenoAtom.Drawing` | Records shapes and images, and draws them without a GPU | .NET 11 |
-| `XenoAtom.Drawing.Text` | Finds fonts, and makes lines of a text | `XenoAtom.Drawing` or `XenoAtom.Drawing.Vulkan` to draw them. HarfBuzz comes with it |
-| `XenoAtom.Drawing.Text.Words` | Finds the words of Thai, Lao, Khmer and Burmese, which have no spaces between them | `XenoAtom.Drawing.Text` comes with it |
-| `XenoAtom.Drawing.Processes` | [Sends pictures between processes](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/processes.md) of the same build | `XenoAtom.Drawing` comes with it |
-| `XenoAtom.Drawing.Vulkan` | Draws on the GPU, into a window or a texture | A driver for Vulkan 1.3 or later. macOS has none: [install one there](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md#what-it-needs) |
-| `XenoAtom.Drawing.Primitives` | Points, colors and paths. It comes with the others | |
+| Package | What it does |
+| :--- | :--- |
+| `XenoAtom.Drawing` | Records shapes and images, and draws them on the processor |
+| `XenoAtom.Drawing.Vulkan` | Draws on the GPU, into a window or a texture |
+| `XenoAtom.Drawing.Text` | Finds fonts, and lays out text with HarfBuzz |
+| `XenoAtom.Drawing.Text.Words` | Finds the words of Thai, Lao, Khmer and Burmese |
+| `XenoAtom.Drawing.Processes` | [Sends pictures](https://xenoatom.github.io/drawing/docs/reading/) between processes of the same build |
+| `XenoAtom.Drawing.Primitives` | Points, colors and paths. It comes with the others |
+
+They need .NET 11.
 
 ## 🚀 Quick start
 
@@ -87,11 +90,11 @@ var options = new RenderOptions { Background = Color.Parse("#eef2f8"), Transform
 renderer.RenderToBitmap(recorder, new(1280, 720), options).Save("hello.png");
 ```
 
-**Without a GPU**, leave out the last two `using` directives, the manager, the device and the renderer, and end with `recorder.ToBitmap(new(1280, 720), options).Save("hello.png")`. **For a window**, see [Drawing with the GPU](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md#into-a-window).
+[Getting started](https://xenoatom.github.io/drawing/docs/getting-started/) shows how to draw without a GPU, or into a window. If you know another library, read [From Skia or System.Drawing](https://xenoatom.github.io/drawing/docs/migration/).
 
-## 📖 Documentation
+## 🛠️ Contributing
 
-Start with [Drawing](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/drawing.md) to go from the first shape to a picture. [Reading a picture](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/reading.md) shows how to get the shapes back. The [documentation](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/readme.md) says what to read next, and what to look up later. For those who come from another library, there are pages for [Skia](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/skia.md) and [System.Drawing](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/system-drawing.md).
+The [development guide](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/readme.md) explains how the library works inside, and how to build and test it.
 
 ## 🪪 License
 

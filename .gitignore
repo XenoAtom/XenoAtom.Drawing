@@ -383,3 +383,6 @@ artifacts-dotnet-releaser/
 # Numbers of the benchmarks, beside the file with the tables
 *.parts.json
 *.parts.json.new
+
+# What lunet builds
+.lunet/build

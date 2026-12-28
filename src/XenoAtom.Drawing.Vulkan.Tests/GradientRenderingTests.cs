@@ -151,7 +151,7 @@ public sealed class GradientRenderingTests
     [DataRow(PainterKind.Cpu)]
     public void ASweepFromTheTop_IsTheOneOfCss(PainterKind kind)
     {
-        // The example of doc/paints.md, and in the long way. It turns clockwise, as conic-gradient(red, lime 25%, blue).
+        // The example of site/docs/paints.md, and in the long way. It turns clockwise, as conic-gradient(red, lime 25%, blue).
         using var painter = new TestPainter(kind, Width, Height);
         PointF64 center = new(60, 60);
         GradientStop[] stops = [new(0, Colors.Red), new(0.25, Colors.Lime), new(1, Colors.Blue)];

@@ -40,7 +40,7 @@ public RecordingScope Layer(in LayerOptions options, in Matrix3x2F64 transform);
 
 ## Decisions
 
-- **Kept pixels never come from the commands of the caller.** A recording can be submitted late, twice or never, as [our docs promise](../../doc/vulkan.md). So the renderer draws them with commands of its own, which go to the GPU at once, like its tiles and images.
+- **Kept pixels never come from the commands of the caller.** A recording can be submitted late, twice or never, as [our docs promise](../../site/docs/vulkan.md). So the renderer draws them with commands of its own, which go to the GPU at once, like its tiles and images.
 - **What shows a `TextureImage` cannot be kept**, however deep it is inside. Its pixels are the ones of the moment when the GPU runs, and the caller may have drawn them earlier in the same commands. So it is drawn in each frame, in the commands of the caller. A target that is also a source is found through all pictures. An `ImageSlot` can have a texture in one frame and a bitmap in the next, so the answer comes from the slots of the frame (`FrameSlots`), and not from the picture.
 - **`PictureImage` and the `ImageSlot` of [plan 16](2026-12-26-drawing-16-web-images.md) follow one contract:**
   - Each has a generation, which also changes when something inside it changes, such as a `WritableBitmap`. It is read once for a frame, so a frame never shows two contents.

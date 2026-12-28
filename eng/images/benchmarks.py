@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Draws the chart of site/docs/benchmarks.md, and prints its table, from the reports of `dotnet run -c Release -- all`.
+
+    eng/images/benchmarks.py "Apple M4 Pro=m4.md" "GeForce RTX 4070=rtx.md" "Radeon RX 7600 XT=rx.md"
+
+A number is the time of the fastest of the three renderers of Skia, divided by ours. The time is the one of the processor and of the GPU together.
+"""
+
+import math
+import re
+import sys
+from pathlib import Path
+
+GROUPS = {
+    'Interfaces': ['Dashboard', 'List', 'Editor', 'Page', 'Icons', 'Map', 'Moving shapes'],
+    'Layers and effects': ['Cut pictures', 'Fading rows', 'Small groups', 'Nested layers', 'Blended cards', 'Shadows', 'Soft icons', 'Blurred window', 'Slanted blur', 'Glass cards'],
+    'Web pages': ['Web article', 'Web shop', 'Web tables', 'Web feed', 'Web animations', 'Web game'],
+}
+PANELS = ['The same picture again', 'Everything changes or moves']
+COLORS = ['#4649d6', '#e0672f', '#0f9b8e']  # Also apart for people who see fewer colors
+INK, MUTED, LINE = '#1a2145', '#5f6888', '#e1e4f0'
+OURS = 'XenoAtom'
+
+
+def read_table(text, heading):
+    names, rows = None, {}
+    for line in text.split(f'### {heading}\n', 1)[1].split('\n### ', 1)[0].splitlines():
+        cells = [cell.strip() for cell in line.strip('|').split('|')]
+        if not line.startswith('|') or cells[0].startswith('-'):
+            continue
+        if cells[0] == 'Scene':
+            names = cells[2:]
+            continue
+        values = {name: re.match(r'\**([\d.]+)', cell) for name, cell in zip(names, cells[2:])}
+        rows[cells[0], cells[1]] = {name: float(value[1]) for name, value in values.items() if value}
+    return rows
+
+
+def read_ratios(path):
+    """Returns, for each scene, one number for each panel."""
+    text = Path(path).read_text(encoding='utf-8')
+    gpu, processor = read_table(text, 'The scenes: the GPU'), read_table(text, 'The scenes: the processor')
+
+    def ratio(key):
+        times = {name: gpu[key][name] + processor[key][name] for name in gpu[key] if name in processor[key]}
+        return min(time for name, time in times.items() if name.startswith('Skia')) / times[OURS]
+
+    return {scene: (ratio((scene, 'nothing')), ratio((scene, 'what moves' if (scene, 'what moves') in gpu else 'all'))) for scenes in GROUPS.values() for scene in scenes}
+
+
+def draw(devices):
+    width, left, gap, row, top = 900, 132, 44, 26, 104
+    panel = (width - left - gap - 16) / 2
+    low, high = math.log10(0.25), math.log10(110)
+    parts, y, labels, places = [], top, [], {}
+    for group, scenes in GROUPS.items():
+        labels.append(f'<text x="0" y="{y + 16}" font-weight="600" fill="{INK}">{group}</text>')
+        y += 26
+        for scene in scenes:
+            places[scene] = y + row / 2
+            labels.append(f'<text x="{left - 12}" y="{y + row / 2 + 4.5}" text-anchor="end" fill="{MUTED}">{scene}</text>')
+            y += row
+        y += 14
+    bottom = y - 8
+
+    def x_of(index, value):
+        return left + index * (panel + gap) + panel * (math.log10(value) - low) / (high - low)
+
+    for index, title in enumerate(PANELS):
+        start, one = x_of(index, 0.25), x_of(index, 1)
+        parts.append(f'<text x="{start:.1f}" y="60" font-size="15" font-weight="600" fill="{INK}">{title}</text>')
+        parts.append(f'<rect x="{start:.1f}" y="{top - 4}" width="{one - start:.1f}" height="{bottom - top + 4}" fill="#f4f5fb"/>')
+        for value, name in [(0.25, '¼'), (0.5, '½'), (1, '1'), (2, '2'), (5, '5'), (10, '10'), (20, '20'), (50, '50'), (100, '100')]:
+            x = x_of(index, value)
+            parts.append(f'<path d="M{x:.1f} {top - 4}V{bottom}" stroke="{MUTED if value == 1 else LINE}" stroke-width="{1.25 if value == 1 else 1}"/>')
+            parts.append(f'<text x="{x:.1f}" y="{top - 12}" text-anchor="middle" font-size="12" fill="{MUTED}">{name}×</text>')
+        for scene, y in places.items():
+            for lane, ((name, ratios), color) in enumerate(zip(devices.items(), COLORS)):  # Three lanes, so no dot hides another one
+                value = ratios[scene][index]
+                parts.append(f'<circle cx="{x_of(index, value):.1f}" cy="{y + 6 * (lane - 1)}" r="5" fill="{color}" stroke="#fff" stroke-width="1.5"><title>{scene}, {name}: {value:.2f}×</title></circle>')
+        parts.append(f'<text x="{start + 4:.1f}" y="{bottom + 18}" font-size="12" fill="{MUTED}">Skia is faster</text>')
+        parts.append(f'<text x="{one + 6:.1f}" y="{bottom + 18}" font-size="12" fill="{MUTED}">XenoAtom.Drawing is faster</text>')
+    legend = []
+    x = left
+    for name, color in zip(devices, COLORS):
+        legend.append(f'<circle cx="{x + 6}" cy="20" r="5.5" fill="{color}"/><text x="{x + 18}" y="24.5" fill="{INK}">{name}</text>')
+        x += 40 + 7.6 * len(name)
+    height = bottom + 30
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -16 {width + 40} {height + 28:.0f}" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13">\n'
+            f'<rect x="-20" y="-16" width="{width + 40}" height="{height + 28:.0f}" rx="18" fill="#fff"/>\n' + '\n'.join(legend + parts + labels) + '\n</svg>\n')
+
+
+def print_table(devices):
+    names = list(devices)
+    print('| Scene | ' + ' | '.join(f'{name}, {kind}' for kind in ('same', 'changed') for name in names) + ' |')
+    print('| :--- |' + ' ---: |' * 2 * len(names))
+    for scene in next(iter(devices.values())):
+        print(f'| {scene} | ' + ' | '.join(f'{devices[name][scene][index]:.2f}×' for index in range(2) for name in names) + ' |')
+    for index, title in enumerate(PANELS):
+        for name, ratios in devices.items():
+            values = sorted(ratio[index] for ratio in ratios.values())
+            print(f'{title}, {name}: faster in {sum(value > 1 for value in values)} of {len(values)}, median {values[len(values) // 2]:.2f}×')
+
+
+reports = {name: read_ratios(path) for name, path in (argument.split('=', 1) for argument in sys.argv[1:])}
+if len(reports) != len(COLORS):
+    sys.exit(__doc__)
+output = Path(__file__).resolve().parents[2] / 'site' / 'img' / 'benchmarks.svg'
+output.write_text(draw(reports), encoding='utf-8')
+print_table(reports)

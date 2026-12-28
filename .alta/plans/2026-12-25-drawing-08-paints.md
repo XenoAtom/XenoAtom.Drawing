@@ -121,7 +121,7 @@ The scenes of plan 4 before and after, because they must not get slower, and a f
 A zoom needs the large textures again after hundreds of frames at smaller sizes. A growing window can leave a different size behind in every frame. The pools of layers and planes use two rules.
 
 1. When a new texture is ready, free the ones unused for eight frames that it can replace. It must be at least as wide and as high, have at most four times as many pixels, and have the same format and depth. An exact size needs another exact size. A plane needs at least as many levels. This way, making a small texture never throws out the large ones.
-2. Free other textures after 600 frames without use, even if the rest of the pool is busy. If a texture cannot be made, the pool drops spares unused in this frame and the previous one to make room for the next attempt. The last complete frame and the last large area still count, and a plane stays while a recording can read it. [Budgets and Trim](../../doc/memory.md) can release memory sooner.
+2. Free other textures after 600 frames without use, even if the rest of the pool is busy. If a texture cannot be made, the pool drops spares unused in this frame and the previous one to make room for the next attempt. The last complete frame and the last large area still count, and a plane stays while a recording can read it. [Budgets and Trim](../../site/docs/performance.md) can release memory sooner.
 
 Counting the share of the pool used by recent frames kept some large pages indefinitely and still created five layer targets on the third zoom from 10 % to 100 % and back.
 
@@ -318,7 +318,7 @@ What scenes with colors only pay for it, on an Apple M4 Pro, `main` without pain
 
 ### The time per pixel
 
-`gpu Layers` in the benchmark project gives the time of the GPU for one layer over 3072 × 2048 pixels, alone and on top of others ([how to run it](../../doc/benchmarks/readme.md)). On an Apple M4 Pro with commit `ffc3c2a`, in ns per pixel, for the first layer / each further one, as the mean of two runs. The two runs differ by at most 3 % for a further layer:
+`gpu Layers` in the benchmark project gives the time of the GPU for one layer over 3072 × 2048 pixels, alone and on top of others ([how to run it](../../doc/benchmarks.md)). On an Apple M4 Pro with commit `ffc3c2a`, in ns per pixel, for the first layer / each further one, as the mean of two runs. The two runs differ by at most 3 % for a further layer:
 
 | | Ours | Skia Ganesh | Skia Graphite, 4 samples |
 | :--- | --: | --: | --: |

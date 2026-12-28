@@ -6,7 +6,7 @@ using XenoAtom.Drawing.Benchmarks.Layouts;
 using XenoAtom.Drawing.Benchmarks.Rendering;
 
 // dotnet run -c Release -- all [file.md]    everything that decides something: all benchmarks, and all scenes on each GPU, written to a file. See
-//                                           doc/benchmarks/readme.md. Names of parts can follow
+//                                           doc/benchmarks.md. Names of parts can follow
 // dotnet run -c Release -- gpu [file.md]    only its parts for the best GPU, or for the one of --adapter
 // dotnet run -c Release -- layouts          the study of the layouts
 // dotnet run -c Release -- coverage         the study of the ways to get coverage on the GPU

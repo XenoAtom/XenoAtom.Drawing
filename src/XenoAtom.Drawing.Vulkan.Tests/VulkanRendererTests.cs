@@ -22,7 +22,7 @@ public sealed class VulkanRendererTests
         Assert.AreNotEqual(Vector4.Zero, expected[8 * 32 + 16]);
     }
 
-    /// <summary>The table of the formats in <c>doc/vulkan.md</c>.</summary>
+    /// <summary>The table of the formats in <c>site/docs/vulkan.md</c>.</summary>
     [TestMethod]
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque)]
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear)]

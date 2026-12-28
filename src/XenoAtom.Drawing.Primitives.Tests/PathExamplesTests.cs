@@ -1,6 +1,6 @@
 namespace XenoAtom.Drawing.Tests;
 
-/// <summary>The examples of <c>doc/paths.md</c>. Change both together.</summary>
+/// <summary>The examples of <c>site/docs/paths.md</c>. Change both together.</summary>
 [TestClass]
 public sealed class PathExamplesTests
 {

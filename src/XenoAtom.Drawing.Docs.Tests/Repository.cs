@@ -5,14 +5,17 @@ internal static class Repository
 {
     public static string Root { get; } = FindRoot();
 
-    /// <summary>Gets the pages: the readme and everything in doc/.</summary>
-    public static IEnumerable<string> GetPages() => ["readme.md", .. GetFiles("doc", "*.md")];
+    /// <summary>Gets the pages: the readme, the docs for who works on the library, and the website.</summary>
+    public static IEnumerable<string> GetPages() => ["readme.md", .. GetFiles("doc", "*.md"), .. GetFiles("site", "*.md")];
+
+    /// <summary>Gets the pages of the website that have a place in its menu.</summary>
+    public static IEnumerable<string> GetSitePages() => GetFiles("site", "*.md").Where(static path => !path.EndsWith("/AGENTS.md", StringComparison.Ordinal));
 
     /// <summary>Gets the files of a folder and of the ones in it, without what a build writes.</summary>
     public static IEnumerable<string> GetFiles(string folder, string pattern)
         => Directory.EnumerateFiles(Path.Combine(Root, folder), pattern, SearchOption.AllDirectories)
             .Select(static path => Path.GetRelativePath(Root, path).Replace('\\', '/'))
-            .Where(static path => !path.Contains("/obj/", StringComparison.Ordinal) && !path.Contains("/bin/", StringComparison.Ordinal))
+            .Where(static path => !path.Contains("/obj/", StringComparison.Ordinal) && !path.Contains("/bin/", StringComparison.Ordinal) && !path.Contains("/.lunet/", StringComparison.Ordinal))
             .Order(StringComparer.Ordinal);
 
     public static string Read(string path) => File.ReadAllText(Path.Combine(Root, path)).ReplaceLineEndings("\n");

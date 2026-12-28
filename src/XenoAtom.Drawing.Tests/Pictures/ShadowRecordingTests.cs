@@ -141,7 +141,7 @@ public sealed class ShadowRecordingTests
     [TestMethod]
     public void Example_OfTheDocs()
     {
-        // The code of doc/effects.md. Change both together.
+        // The code of site/docs/effects.md. Change both together.
         var recorder = new PictureRecorder();
         var card = new RoundedRectF64(new RectF64(20, 20, 220, 120), 8);
         recorder.DrawShadow(card, new Shadow { Color = Colors.Black.WithAlpha(0.25), Offset = new SizeF64(0, 4), Blur = 16 });

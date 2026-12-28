@@ -1,0 +1,725 @@
+/*
+ * The look of the website. Its colors are the ones of samples/Gallery/Palette.cs: a page of the Gallery has the same ground as a page of the
+ * website, so its picture has no visible edge.
+ */
+
+@font-face {
+    font-family: "Outfit";
+    src: url("../fonts/Outfit.woff2") format("woff2");
+    font-weight: 100 900;
+    font-display: swap;
+}
+
+@mixin code-colors {
+    --lunet-code-bg: #12162f;
+    --lunet-code-selection-bg: #34408a;
+    --lunet-prism-text: #d7dcf5;
+    --lunet-prism-comment: #8b96c0;
+    --lunet-prism-punctuation: #aab3da;
+    --lunet-prism-operator: #aab3da;
+    --lunet-prism-keyword: #c08cff;
+    --lunet-prism-keyword-alt: #c08cff;
+    --lunet-prism-class-name: #5fd7c9;
+    --lunet-prism-function: #7fb2ff;
+    --lunet-prism-string: #ffb27a;
+    --lunet-prism-number: #ffd479;
+    --lunet-prism-tag: #7fb2ff;
+    --lunet-prism-tag-punctuation: #8b96c0;
+    --lunet-prism-attr-name: #5fd7c9;
+    --lunet-prism-attr-value: #ffb27a;
+    --lunet-prism-regex: #ffb27a;
+    --lunet-prism-important: #c08cff;
+    --lunet-prism-toolbar-foreground: #aab3da;
+}
+
+@mixin bootstrap-colors {
+    --bs-body-bg-rgb: var(--lunet-color-background-rgb);
+    --bs-body-bg: var(--lunet-color-background);
+    --bs-body-color-rgb: var(--lunet-color-foreground-rgb);
+    --bs-body-color: var(--lunet-color-foreground);
+    --bs-border-color: var(--lunet-color-border);
+    --bs-tertiary-bg: var(--lunet-color-surface-1);
+    --bs-secondary-bg: var(--lunet-color-surface-2);
+    --bs-emphasis-color: var(--ink);
+    --bs-link-color: var(--accent);
+    --bs-link-color-rgb: var(--accent-rgb);
+    --bs-link-hover-color: var(--accent-strong);
+    --bs-link-hover-color-rgb: var(--accent-strong-rgb);
+}
+
+:root,
+:root[data-bs-theme="light"] {
+    --paper: #f4f5fb;
+    --card: #ffffff;
+    --ink: #1a2145;
+    --text: #333b62;
+    --muted: #5f6888;
+    --line: #e1e4f0;
+    --accent: #4649d6;
+    --accent-rgb: 70, 73, 214;
+    --accent-strong: #3336b4;
+    --accent-strong-rgb: 51, 54, 180;
+    --tint: #e9eafd;
+    --shadow: 0 1px 2px rgba(26, 33, 69, 0.05), 0 12px 32px -12px rgba(26, 33, 69, 0.16);
+    --shadow-large: 0 2px 4px rgba(26, 33, 69, 0.05), 0 32px 80px -24px rgba(26, 33, 69, 0.34);
+
+    --lunet-color-background: #f4f5fb;
+    --lunet-color-background-rgb: 244, 245, 251;
+    --lunet-color-foreground: #333b62;
+    --lunet-color-foreground-rgb: 51, 59, 98;
+    --lunet-color-cursor: #4649d6;
+    --lunet-color-surface-1: #ffffff;
+    --lunet-color-surface-2: #e9eafd;
+    --lunet-color-border: #e1e4f0;
+    --lunet-color-border-strong: #c9cee3;
+    --lunet-color-blue: #4649d6;
+    --lunet-color-bright-blue: #5b5fef;
+    --lunet-color-cyan: #5b5fef;
+    --lunet-code-inline-bg: #e9ebf6;
+    --lunet-prism-inline-color: #3336b4;
+    --lunet-blockquote-bg: #ffffff;
+    --lunet-blockquote-border: #5b5fef;
+    @include code-colors;
+    @include bootstrap-colors;
+}
+
+:root[data-bs-theme="dark"] {
+    --paper: #0d1230;
+    --card: #161c42;
+    --ink: #f1f2fc;
+    --text: #cdd3ee;
+    --muted: #98a2cb;
+    --line: #262e5c;
+    --accent: #a3a6ff;
+    --accent-rgb: 163, 166, 255;
+    --accent-strong: #c2c4ff;
+    --accent-strong-rgb: 194, 196, 255;
+    --tint: #232a61;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px -12px rgba(0, 0, 0, 0.6);
+    --shadow-large: 0 32px 80px -24px rgba(0, 0, 0, 0.8);
+
+    --lunet-color-background: #0d1230;
+    --lunet-color-background-rgb: 13, 18, 48;
+    --lunet-color-foreground: #cdd3ee;
+    --lunet-color-foreground-rgb: 205, 211, 238;
+    --lunet-color-cursor: #a3a6ff;
+    --lunet-color-surface-1: #161c42;
+    --lunet-color-surface-2: #232a61;
+    --lunet-color-border: #262e5c;
+    --lunet-color-border-strong: #3b4582;
+    --lunet-color-blue: #a3a6ff;
+    --lunet-color-bright-blue: #c2c4ff;
+    --lunet-color-cyan: #a3a6ff;
+    --lunet-code-inline-bg: #1f2652;
+    --lunet-prism-inline-color: #c2c4ff;
+    --lunet-blockquote-bg: #161c42;
+    --lunet-blockquote-border: #7b7ff5;
+    @include code-colors;
+    --lunet-code-bg: #080c22;
+    @include bootstrap-colors;
+}
+
+:root {
+    --display: "Outfit", system-ui, sans-serif;
+    --header-height: 68px;
+    --gutter: clamp(1.1rem, 4vw, 3rem);
+}
+
+/* ---------------------------------------------------------------------------
+   Everywhere
+   --------------------------------------------------------------------------- */
+
+body {
+    width: auto;
+    line-height: 1.65;
+}
+
+a {
+    text-decoration: none;
+}
+
+.lunet-docs .js-toc-content p a,
+.lunet-docs .js-toc-content li a,
+.lunet-docs .js-toc-content td a,
+.site-footer a {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+    text-underline-offset: 0.2em;
+
+    &:hover {
+        text-decoration-color: currentColor;
+    }
+}
+
+*:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--accent) 60%, transparent) !important;
+    outline-offset: 3px;
+    border-radius: 6px;
+}
+
+h1, h2, h3, h4, h5, h6 {
+    font-family: var(--display);
+    font-weight: 600;
+    color: var(--ink);
+    letter-spacing: -0.015em;
+    scroll-margin-top: calc(var(--header-height) + 1.5rem);
+}
+
+.skip-link {
+    position: absolute;
+    left: 1rem;
+    top: -4rem;
+    z-index: 2000;
+    padding: 0.5rem 1rem;
+    border-radius: 10px;
+    background: var(--card);
+
+    &:focus {
+        top: 1rem;
+    }
+}
+
+.wordmark {
+    font-family: var(--display);
+    font-weight: 400;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+
+    b {
+        font-weight: 700;
+    }
+}
+
+/* ---------------------------------------------------------------------------
+   The bar at the top
+   --------------------------------------------------------------------------- */
+
+.site-header {
+    position: sticky;
+    top: 0;
+    z-index: 1030;
+    background: color-mix(in srgb, var(--paper) 90%, transparent);
+    -webkit-backdrop-filter: saturate(1.6) blur(18px);
+    backdrop-filter: saturate(1.6) blur(18px);
+    border-bottom: 1px solid transparent;
+    transition: border-color 0.2s;
+}
+
+.is-scrolled .site-header {
+    border-bottom-color: var(--line);
+}
+
+#lunet .site-header .navbar {
+    min-height: var(--header-height);
+    max-width: 1560px;
+    margin: 0 auto;
+    padding: 0 var(--gutter);
+    background: none;
+    gap: 1.5rem;
+}
+
+#lunet .navbar-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    margin: 0;
+    font-size: 1.3rem;
+}
+
+#lunet .navbar-toggler {
+    border: 0;
+    padding: 0.25rem 0.5rem;
+    color: var(--ink);
+    font-size: 1.6rem;
+    box-shadow: none;
+}
+
+#lunet .site-header .navbar-nav {
+    gap: 0.25rem;
+
+    li {
+        margin: 0;
+        border: 0;
+    }
+
+    a {
+        padding: 0.4rem 0.85rem;
+        border-radius: 10px;
+        font-weight: 500;
+        color: var(--muted);
+
+        &:hover {
+            color: var(--ink);
+            background: color-mix(in srgb, var(--ink) 6%, transparent);
+        }
+    }
+
+    li.active a {
+        color: var(--ink);
+    }
+}
+
+#lunet .lunet-search {
+    position: relative;
+    margin-left: auto;
+    width: min(17rem, 100%);
+
+    > .bi {
+        position: absolute;
+        left: 0.9rem;
+        top: 50%;
+        transform: translateY(-50%);
+        color: var(--muted);
+        font-size: 0.9rem;
+        pointer-events: none;
+    }
+
+    .form-control {
+        padding: 0.45rem 0.9rem 0.45rem 2.4rem;
+        border-radius: 12px;
+        border-color: var(--line);
+        background: var(--card);
+        color: var(--ink);
+
+        &::placeholder {
+            color: var(--muted);
+        }
+
+        &:focus {
+            border-color: var(--accent);
+            box-shadow: none;
+        }
+    }
+
+    .dropdown-menu {
+        right: 0;
+        width: min(34rem, 90vw);
+        margin-top: 0.5rem;
+        max-height: 60vh;
+    }
+}
+
+#lunet .dropdown-menu {
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--card);
+    box-shadow: var(--shadow-large);
+    overflow: hidden;
+    overflow-y: auto;
+
+    .dropdown-item {
+        white-space: normal;
+        padding: 0.55rem 1rem;
+    }
+}
+
+.site-tools {
+    display: flex;
+    align-items: center;
+    gap: 0.15rem;
+}
+
+.icon-button {
+    display: grid;
+    place-items: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--muted);
+    font-size: 1.15rem;
+
+    &:hover {
+        color: var(--ink);
+        background: color-mix(in srgb, var(--ink) 6%, transparent);
+    }
+
+    .bi-heart {
+        color: #ec4f9a;
+    }
+}
+
+@media (max-width: 991.98px) {
+    #lunet .site-menu,
+    #site-menu {
+        padding: 0.5rem 0 1.25rem;
+    }
+
+    #lunet .lunet-search {
+        margin: 0.75rem 0;
+        width: 100%;
+    }
+}
+
+/* ---------------------------------------------------------------------------
+   The footer
+   --------------------------------------------------------------------------- */
+
+.site-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: 1rem 3rem;
+    max-width: 1560px;
+    margin: 6rem auto 0;
+    padding: 2.5rem var(--gutter) 3rem;
+    border-top: 1px solid var(--line);
+    text-align: left;
+    color: var(--muted);
+
+    p {
+        margin: 0;
+    }
+
+    .wordmark {
+        font-size: 1.15rem;
+        margin-bottom: 0.25rem;
+    }
+}
+
+.site-footer-legal {
+    font-size: 0.85rem;
+    max-width: 44rem;
+}
+
+/* ---------------------------------------------------------------------------
+   The guide and the API reference
+   --------------------------------------------------------------------------- */
+
+.lunet-docs,
+.lunet-api,
+.lunet-gallery,
+.lunet-404 {
+    max-width: 1560px;
+    margin: 0 auto;
+    padding: 2rem calc(var(--gutter) - 0.75rem) 0;
+}
+
+.lunet-docs .container-xxl,
+.lunet-api .container-xxl {
+    max-width: none;
+}
+
+.js-toc-content {
+    max-width: 56rem;
+    margin: 0 auto;
+    padding-bottom: 2rem;
+
+    > h1 {
+        font-size: clamp(2.2rem, 5vw, 3.1rem);
+        font-weight: 700;
+        line-height: 1.1;
+        letter-spacing: -0.03em;
+        margin: 0.25rem 0 1.25rem;
+    }
+
+    > h1 + p {
+        font-size: 1.2rem;
+        color: var(--muted);
+        margin-bottom: 1.75rem;
+    }
+
+    > h2 {
+        font-size: 1.75rem;
+        margin: 3.25rem 0 1rem;
+    }
+
+    > h3 {
+        font-size: 1.3rem;
+        margin: 2.25rem 0 0.75rem;
+    }
+
+    img {
+        max-width: 100%;
+        height: auto;
+        border-radius: 18px;
+    }
+
+    li {
+        margin-bottom: 0.35rem;
+    }
+}
+
+#lunet .breadcrumb {
+    font-size: 0.9rem;
+    padding: 0;
+    margin-bottom: 0.5rem;
+}
+
+.menu-sidebar {
+    top: calc(var(--header-height) + 1.5rem);
+    max-height: calc(100vh - var(--header-height) - 1.5rem);
+}
+
+#docs-sidebar-menu {
+    li.menu-item {
+        border: 0;
+    }
+
+    span.menu-item-row {
+        display: flex;
+        align-items: center;
+        padding: 0;
+    }
+
+    // A long name of the API breaks beside its icon, and its arrow stays at the right
+    a.menu-link {
+        display: flex;
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        padding: 0.36rem 0.75rem;
+        border-radius: 10px;
+        color: var(--muted);
+        font-size: 0.95rem;
+
+        &:hover {
+            color: var(--ink);
+            background: color-mix(in srgb, var(--ink) 5%, transparent);
+        }
+
+        i.bi {
+            margin-right: 0.6rem;
+        }
+    }
+
+    a.menu-link-show {
+        position: static;
+        flex: none;
+        margin: 0;
+        color: var(--muted);
+    }
+
+    li.menu-item.active > span > a.menu-link {
+        color: var(--accent);
+        background: var(--tint);
+        font-weight: 600;
+    }
+
+    .menu-separator {
+        display: block;
+        margin: 1.35rem 0 0.35rem 0.75rem;
+        font-family: var(--display);
+        font-size: 0.95rem;
+        font-weight: 600;
+        color: var(--ink);
+    }
+}
+
+#docs-sidebar-toc {
+    font-size: 0.9rem;
+
+    .toc-title {
+        border: 0;
+        font-size: 0.95rem;
+    }
+
+    .js-toc a.toc-link {
+        padding: 0.25rem 0 0.25rem 0.9rem;
+        border-left: 2px solid var(--line);
+        color: var(--muted);
+
+        &.is-active-link {
+            border-left-color: var(--accent);
+            color: var(--accent);
+            font-weight: 500;
+        }
+    }
+
+    li.toc-list-item {
+        margin: 0;
+    }
+}
+
+/* Code: always dark, as in the picture of the code editor */
+div.code-toolbar,
+#lunet pre {
+    border-radius: 16px;
+}
+
+#lunet pre[class*="language-"] {
+    margin: 1.25rem 0;
+    padding: 1.15rem 1.35rem;
+    border: 0;
+    background: var(--lunet-code-bg);
+    color: var(--lunet-prism-text);
+    font-size: 0.875rem;
+    line-height: 1.6;
+
+    code {
+        color: inherit;
+        font-size: inherit;
+        background: none;
+        text-shadow: none;
+    }
+
+    &::-webkit-scrollbar-track {
+        background: transparent;
+    }
+}
+
+#lunet :not(pre) > code {
+    padding: 0.12em 0.4em;
+    border-radius: 7px;
+    background: var(--lunet-code-inline-bg);
+    color: var(--lunet-prism-inline-color);
+    font-size: 0.88em;
+}
+
+/* The examples of the API reference have no language, and no script colors them */
+#lunet .api-dotnet pre:not([class]) {
+    margin: 1.25rem 0;
+    padding: 1.15rem 1.35rem;
+    background: var(--lunet-code-bg);
+    color: var(--lunet-prism-text);
+    font-size: 0.875rem;
+    line-height: 1.6;
+
+    code {
+        padding: 0;
+        color: inherit;
+        background: none;
+        font-size: inherit;
+    }
+}
+
+/* The members of a type: names on the left, and what they do in a column of its own */
+@media (min-width: 992px) {
+    .api-dotnet-members .api-dotnet-member-item {
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+        gap: 1.5rem;
+    }
+
+    .api-dotnet-members .api-dotnet-member-title,
+    .api-dotnet-members .api-dotnet-member-summary {
+        max-width: none;
+        white-space: normal;
+        text-align: left;
+        overflow-wrap: anywhere;
+    }
+}
+
+/* The button to copy is there for the mouse and the keyboard. The template puts it over the code, with !important */
+#lunet div.code-toolbar > .toolbar {
+    top: 0.6rem !important;
+    right: 0.6rem !important;
+    transform: none;
+    opacity: 0 !important;
+    transition: opacity 0.15s;
+
+    .toolbar-item:has(> span) {
+        display: none;
+    }
+
+    button {
+        padding: 0.35rem 0.55rem;
+        border-radius: 9px;
+        background: #232a61;
+        box-shadow: none;
+        color: #d7dcf5;
+    }
+}
+
+#lunet div.code-toolbar:hover > .toolbar,
+#lunet div.code-toolbar > .toolbar:focus-within {
+    opacity: 1 !important;
+}
+
+/* The buttons for the two menus on a small screen */
+.js-toc-content .btn-outline-secondary {
+    padding: 0.4rem 0.95rem;
+    border: 0;
+    border-radius: 12px;
+    background: var(--card);
+    color: var(--ink);
+    font-family: var(--display);
+    font-weight: 500;
+    box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* Tables are cards */
+.js-toc-content .table {
+    --bs-table-bg: transparent;
+    border-collapse: separate;
+    border-spacing: 0;
+    margin: 1.5rem 0;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--card);
+    font-size: 0.95rem;
+    overflow: hidden;
+
+    th, td {
+        padding: 0.7rem 1rem;
+        border-color: var(--line);
+        color: var(--text);
+    }
+
+    th {
+        font-family: var(--display);
+        font-weight: 600;
+        color: var(--ink);
+        background: color-mix(in srgb, var(--ink) 3%, transparent);
+    }
+
+    tr:last-child td {
+        border-bottom: 0;
+    }
+
+    /* A wide table scrolls on its own, and the page stays as wide as the phone */
+    @media (max-width: 991px) {
+        display: block;
+        width: fit-content;
+        max-width: 100%;
+        overflow-x: auto;
+
+        th, td {
+            padding: 0.6rem 0.8rem;
+        }
+    }
+}
+
+.alert {
+    border: 0;
+    border-radius: 16px !important;
+    padding: 1rem 1.25rem;
+    background: var(--card);
+    color: var(--text);
+    box-shadow: inset 4px 0 0 var(--accent);
+
+    p:last-child {
+        margin: 0;
+    }
+}
+
+.lunet-alert-warning,
+.lunet-alert-caution {
+    box-shadow: inset 4px 0 0 #ff6b5e;
+}
+
+.lunet-alert-tip {
+    box-shadow: inset 4px 0 0 #12b5b0;
+}
+
+@media (max-width: 768px) {
+    .menu-sidebar {
+        max-height: none;
+    }
+
+    #docs-sidebar-menu {
+        background: var(--paper);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+    }
+}

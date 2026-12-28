@@ -603,7 +603,7 @@ public sealed class GlyphTests
         Assert.AreEqual(nan.GetHashCode(), nanCopy.GetHashCode());
     }
 
-    // The example of doc/glyphs.md. Change both together.
+    // The example of site/docs/text-lines.md. Change both together.
     [TestMethod]
     public void Example_DoesWhatItSays()
     {

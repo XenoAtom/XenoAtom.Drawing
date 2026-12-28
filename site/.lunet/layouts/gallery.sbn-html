@@ -1,0 +1,7 @@
+---
+layout: base
+---
+{{~ # The pictures of the lists get what Markdown cannot say: their size, and that they load when they come into view ~}}
+<article class="gallery">
+{{ content | string.replace '<img src="' '<img width="1600" height="1000" loading="lazy" decoding="async" src="' }}
+</article>

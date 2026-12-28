@@ -11,9 +11,11 @@ Paths/commands below are relative to this directory.
 - Tests: one `*.Tests` project beside each library (MSTest)
 - `src/XenoAtom.Drawing.Docs.Tests/`: compiles all code in the docs and checks their links. A block that cannot compile has `<!-- does not compile: reason -->` on the line above it.
 - `samples/HelloDrawing/`: the quick start of the readme, which shows the same code.
-- `samples/Gallery/`: a page for each feature, as PNG files or in a window. A new feature gets a place on a page, and `doc/gallery.md` shows its picture: `dotnet run --project samples/Gallery -c Release -- docs` draws the ones that have changed. Look at them before you commit.
+- `samples/Gallery/`: a page for each feature, as PNG files or in a window. A new feature gets a place on a page, and `site/gallery.md` shows its picture. `dotnet run --project samples/Gallery -c Release -- docs` draws the ones that have changed, and `eng/images/web.sh` their small copies for the website. Look at them before you commit.
 - Plans: `.alta/plans/`. The overview, `2026-12-25-drawing-00-overview.md`, has the design decisions and the rules for all of them. Read it before you change a design.
-- Docs to keep in sync with behavior: `readme.md` and the docs under `doc/` (e.g., `doc/**/*.md`)
+- `site/`: the website, with the user guide in `site/docs/`. Read `site/AGENTS.md` before you write there.
+- `doc/`: for those who work on the library: its architecture, guidelines, how to develop and how to measure.
+- Docs to keep in sync with behavior: `readme.md`, `site/` and `doc/`
 
 ## Build & Test
 
@@ -71,7 +73,7 @@ Everything above is built on these libraries, so speed is part of their behavior
 
 - Commits: commit after each self-contained logical step; imperative subject, < 72 chars; one logical change per commit; reference issues when relevant; don't delete unrelated local files.
 - Commit subjects must start with a dotnet-releaser autolabel prefix: `Breaking Change`, `Add`, `Fix`/`Bugfix`, `Enhance`/`Refactor`, `Improve Perf`, `Add`/`Improve`/`Fix`/`Update` followed by `ci`/`doc`/`test`/`example`/`translation`/`accessibility`, or `Update Depend...`/`Bump <dependency>` for dependencies. Put any GitHub issue reference at the end in parentheses, e.g. `Fix parser error (#18)`.
-- A push to `main` builds and tests, except when it changes only `readme.md`, `doc/`, `img/`, `artifacts/` or `.alta/`. One that changes `readme.md` or `doc/` runs the test of the docs, in a small workflow of its own.
+- A push to `main` builds and tests, except when it changes only `readme.md`, `doc/`, `site/`, `img/`, `artifacts/` or `.alta/`. One that changes `readme.md`, `doc/` or `site/` runs the test of the docs, in a small workflow of its own. The website is deployed by hand, from the repository `XenoAtom/drawing`.
 - Checklist: each self-contained step is committed; build+tests pass; docs updated if behavior changed; public APIs have XML docs; changes covered by unit tests.
 
 ## Local References

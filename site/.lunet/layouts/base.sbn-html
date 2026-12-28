@@ -1,0 +1,70 @@
+---
+layout: _default
+---
+{{~
+  # This layout replaces the one of the template: a slim bar, and a content that can be as wide as the window
+  prefix = site.css_prefix ?? "lunet"
+  path0 = (page.url_without_basepath | string.downcase | string.split '/')[0]
+  if path0 == null || path0 == ""
+    path0 = "home"
+  end
+
+  # What search engines and link previews show: the first sentences of the page
+  lead = content | regex.match `(?s)</h1>\s*<p>(.*?)</p>`
+  if lead.size > 1
+    page.description = lead[1] | html.strip | string.strip | string.replace '"' '&quot;'
+    page.og_description = page.description
+    page.twitter_description = page.description
+  end
+  page.url_without_base_path = page.url_without_basepath # The cards of lunet read this name for the address
+~}}
+<div id="{{prefix}}">
+  <a class="skip-link" href="#content">Skip to the content</a>
+  <header class="site-header">
+    <nav class="navbar navbar-expand-lg" aria-label="Website">
+      <a class="navbar-brand" href="{{site.basepath}}/">
+        <img src="{{site.basepath}}{{site.project_logo_path}}" alt="" width="34" height="34">
+        <span class="wordmark">XenoAtom<b>.Drawing</b></span>
+      </a>
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#site-menu" aria-controls="site-menu" aria-expanded="false" aria-label="Menu">
+        <i class="bi bi-list" aria-hidden="true"></i>
+      </button>
+      <div id="site-menu" class="collapse navbar-collapse">
+        {{ site.menu.home.render { depth: 1, kind: "nav" } }}
+        {{~ if site.search.enable ~}}
+        <div class="{{prefix}}-search dropdown">
+          <i class="bi bi-search" aria-hidden="true"></i>
+          <input id="search-input" type="search" class="form-control" placeholder="Search" aria-label="Search" aria-controls="search-results" data-bs-toggle="dropdown" data-bs-auto-close="outside" data-search-empty-message="{{site.search_empty_message}}" data-search-no-results-message="{{site.search_no_results_message}}">
+          <ul id="search-results" class="dropdown-menu p-0" role="listbox" aria-labelledby="search-input"></ul>
+        </div>
+        {{~ end ~}}
+        <div class="site-tools">
+          <div class="dropdown">
+            <button id="theme-mode-toggle" class="icon-button" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="{{site.theme_toggle_label}}">
+              <i class="bi bi-sun-fill" data-lunet-theme-toggle-icon aria-hidden="true"></i>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="theme-mode-toggle">
+              <li><button class="dropdown-item" type="button" data-lunet-theme-choice="light"><i class="bi bi-sun-fill me-2"></i>{{site.theme_mode_light_label}}</button></li>
+              <li><button class="dropdown-item" type="button" data-lunet-theme-choice="dark"><i class="bi bi-moon-stars-fill me-2"></i>{{site.theme_mode_dark_label}}</button></li>
+              <li><button class="dropdown-item" type="button" data-lunet-theme-choice="system"><i class="bi bi-circle-half me-2"></i>{{site.theme_mode_system_label}}</button></li>
+            </ul>
+          </div>
+          <a class="icon-button" href="https://github.com/sponsors/xoofx" aria-label="Sponsor"><i class="bi bi-heart" aria-hidden="true"></i></a>
+          <a class="icon-button" href="{{site.github_repo_url}}" aria-label="GitHub"><i class="bi bi-github" aria-hidden="true"></i></a>
+        </div>
+      </div>
+    </nav>
+  </header>
+  <main id="content" class="{{prefix}} {{prefix}}-{{path0}}">
+    <section data-prismjs-copy="" data-prismjs-copy-success="" data-prismjs-copy-timeout="1200" data-copy-tooltip="{{site.copy_tooltip}}" data-copy-tooltip-success="{{site.copy_success_tooltip}}" data-copy-tooltip-error="{{site.copy_error_tooltip}}">
+{{ content }}
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div>
+      <p class="wordmark">XenoAtom<b>.Drawing</b></p>
+      <p>A part of <a href="https://xenoatom.github.io">XenoAtom</a>, under the <a href="https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/license.txt">BSD-2-Clause license</a>.</p>
+    </div>
+    <p class="site-footer-legal">{{site.footer_ownership_html}} {{site.footer_content_license_html}} {{site.footer_site_generator_html}}</p>
+  </footer>
+</div>

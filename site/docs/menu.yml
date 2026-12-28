@@ -1,0 +1,40 @@
+doc:
+  - {path: readme.md, title: "Overview"}
+  - {path: getting-started.md, title: "Getting started"}
+
+  - {separator: true, title: "Drawing"}
+  - {path: drawing.md, title: "Shapes and pictures"}
+  - {path: primitives.md, title: "Geometry and colors"}
+  - {path: paths.md, title: "Paths and strokes"}
+  - {path: paints.md, title: "Paints and gradients"}
+  - {path: layers.md, title: "Layers and blending"}
+  - {path: effects.md, title: "Shadows and filters"}
+  - {path: planes.md, title: "Planes in 3D"}
+
+  - {separator: true, title: "Text"}
+  - {path: text.md, title: "Text"}
+  - {path: fonts.md, title: "Fonts"}
+  - {path: text-lines.md, title: "Your own text engine"}
+
+  - {separator: true, title: "Images"}
+  - {path: images.md, title: "Drawing images"}
+  - {path: image-files.md, title: "Image files"}
+  - {path: live-images.md, title: "Images that change"}
+  - {path: surfaces.md, title: "Surfaces"}
+
+  - {separator: true, title: "Rendering"}
+  - {path: rendering.md, title: "From a picture to pixels"}
+  - {path: vulkan.md, title: "With the GPU"}
+  - {path: cpu.md, title: "Without a GPU"}
+  - {path: redraw.md, title: "Drawing only what changed"}
+  - {path: performance.md, title: "Speed and memory"}
+
+  - {separator: true, title: "Building on it"}
+  - {path: web-engine.md, title: "Drawing a web page"}
+  - {path: web-reference.md, title: "CSS, SVG and canvas"}
+  - {path: reading.md, title: "Reading and sending pictures"}
+
+  - {separator: true, title: "More"}
+  - {path: migration.md, title: "From Skia or System.Drawing"}
+  - {path: benchmarks.md, title: "Benchmarks"}
+  - {path: known-issues.md, title: "Known issues"}

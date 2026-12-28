@@ -1,0 +1,102 @@
+# Architecture
+
+Follow a call to `PictureRecorder.Fill` to see how both renderers turn a path into pixels. The two share a recording, geometry, paint data and the rules for coverage. They organize the work differently once they know what a frame needs.
+
+## Projects
+
+Each package has a project of the same name under [src](../src). The table gives its dependencies within the solution.
+
+| Package | Depends on | What to look for |
+| :--- | :--- | :--- |
+| [XenoAtom.Drawing.Primitives](../src/XenoAtom.Drawing.Primitives) | | Geometry, colors, paths, strokes and the contracts for glyphs and text |
+| [XenoAtom.Drawing](../src/XenoAtom.Drawing) | Primitives | Recording, images, shared rendering code and the CPU renderer |
+| [XenoAtom.Drawing.Vulkan](../src/XenoAtom.Drawing.Vulkan) | Drawing | GPU resources, commands and shaders, through XenoAtom.Graphics |
+| [XenoAtom.Drawing.Text](../src/XenoAtom.Drawing.Text) | Primitives | Fonts, Unicode, shaping with HarfBuzz and line layout |
+| [XenoAtom.Drawing.Text.Words](../src/XenoAtom.Drawing.Text.Words) | Text | Dictionary word breaks for Thai, Lao, Khmer and Burmese |
+| [XenoAtom.Drawing.Processes](../src/XenoAtom.Drawing.Processes) | Drawing | Pictures between processes of the same build |
+
+Primitives and Drawing share the `XenoAtom.Drawing` namespace. A program can lay out text without either renderer. It can also draw glyphs without loading the text package.
+
+## Recording
+
+Start in [Pictures](../src/XenoAtom.Drawing/Pictures). Each call supplies its shape, paint and transform. `PictureRecorder` appends a `PictureCommand` with indices into lists of numbers, matrices, strokes, clips and objects. A clip points to its parent. A layer groups a range of commands. Later draws cover earlier ones.
+
+A `GeometryPath` can go in the object list. For a `PathBuilder`, the recorder copies the verbs and points. This lets the caller start another path immediately. The same choice exists for a `GlyphRun` and a borrowed `GlyphSpan`.
+
+`PictureContent` gives a renderer spans over those lists. It can read them straight from the recorder. `Finish` gives a `Picture` its own immutable recording and clears the recorder for reuse. An image in the recording can still change.
+
+`PictureReader` exposes the recording to other libraries. In Processes, `PictureWriter` and `PictureLoader` use public APIs to send commands and resources in order. A resource already sent can be named again on the same connection.
+
+## Before drawing
+
+Most of the shared code is in [Rendering](../src/XenoAtom.Drawing/Rendering).
+
+- `RedrawHistory` uses `PictureComparer` to find changes between recordings. It keeps recent areas so a swapchain image can catch up on several frames at once.
+- `FrameSlots` takes each `ImageSlot` once per frame. A renderer can use the slots the history read when it compared the frame.
+- For a picture with a work limit, `WorkLimiter` finds the commands that fit. It considers the whole view even when only a small rectangle will be drawn.
+- `PictureImagePlan` finds pictures used as images that need fresh pixels. It orders them so a picture can read an image made by an earlier step.
+
+## From paths to coverage
+
+For common shapes such as rectangles and ellipses, the renderer can use a formula at each pixel. A path needs its outline. The path code starts in Primitives and continues in [Tiles](../src/XenoAtom.Drawing/Tiles).
+
+1. `PathTiler` sends fills to `PathFlattener`. It replaces curves with lines to a tolerance set in device pixels. `PathStroker` makes closed outlines for strokes in the space of the path, so the transform also scales their width.
+2. `TileBuilder` follows each outline through tiles of 16 by 16 pixels. Coordinates within the grid have 2,048 steps per pixel. Crossings at tile borders carry the winding number into the next tile.
+3. Empty tiles need no draw. A solid span needs no edge data. At a boundary, a tile carries edges or, for a dense tile, bytes of coverage.
+4. `TileCoverage` and `TileCoverage.glsl` sum the signed areas on one side of the edges. This gives the mean winding number in the pixel. When only two consecutive winding numbers occur, the fill rule turns that mean into the fraction covered.
+
+Where contours can overlap, 16 samples help decide whether the area is usable. If it is ambiguous, the fraction of samples inside gives the coverage. Samples also let the renderer intersect two edges in one pixel. Clipping a half-covered pixel by the same edge must leave half the pixel.
+
+## A frame on the GPU
+
+[VulkanRenderer](../src/XenoAtom.Drawing.Vulkan/VulkanRenderer.cs) asks `FrameBuilder` to walk the commands. It builds lists of draws, instances, clips, shapes and paints. `TileCache` looks up paths by shape and placement. A translation by whole pixels can change the origin alone. `TileBatch` shares new paths between workers.
+
+`EdgeStore` holds the edges on the GPU. For tiles used again, `Atlas.comp` can write coverage to a texture managed by `AtlasStore`. A later draw can read that coverage instead of walking the edges. The atlas also holds small glyphs.
+
+[Shape.vert](../src/XenoAtom.Drawing.Vulkan/Shaders/Shape.vert) turns each instance into a rectangle. `ShapeColor.glsl` combines the shape, clip and paint at a pixel. With depth, fully covered opaque parts can go first, front to back. Depth rejects what they hide. Transparent parts keep their drawing order.
+
+`Render` records the frame in the caller's command buffer. The renderer can submit its own uploads and atlas work immediately. The caller decides when to submit the frame.
+
+## Layers, filters and planes
+
+A layer starts transparent. Its parent draws the result as an image, applying the layer opacity once. On the GPU, `LayerPlan` packs layers into texture pages. Each piece of a pass must wait for the results it reads. Independent pieces for the same page can share a pass.
+
+A backdrop or blend mode that reads the destination ends a pass. The next step can then read those pixels. A pass never samples the page it is writing. In a seamless layer, `CellLists` tells the shader which shapes can touch each cell. It tracks the light left through each sample so neighboring shapes can share an edge.
+
+`FilterPlan` builds passes for a filter graph. It works back from the requested pixels to find the inputs, including neighbors beyond the visible area. Operations on single pixels can share a program. `BlurPlan` describes the steps of a blur. The CPU kernels and the shaders use these plans.
+
+A plane draws a picture onto a page and projects it. [PlaneSpace](../src/XenoAtom.Drawing/Planes/PlaneSpace.cs) clips, splits and sorts crossing planes so both renderers can draw the pieces back to front.
+
+## Colors
+
+`Color` stores linear light with sRGB primaries and a separate alpha. A component outside the unit interval can represent a color outside sRGB. For blending, the renderer works with colors multiplied by alpha. `BlendSpace` chooses linear light or the encoded numbers of sRGB or Display P3.
+
+`PaintTable` prepares the data for each paint. A gradient has its own interpolation space. `GradientPieces` describes the colors along it with short polynomials that both renderers evaluate.
+
+On the GPU, `TargetPlan` chooses between blending directly into the target and using a working texture. For example, an sRGB attachment blends in linear light. A plain 8-bit attachment needs a conversion for that. `OutputPass` handles conversions for the display, including wide gamut and HDR.
+
+## Text
+
+In Text, [Unicode](../src/XenoAtom.Drawing.Text/Unicode) finds boundaries, scripts and bidirectional levels. `FontCollection` and [Matching](../src/XenoAtom.Drawing.Text/Matching) find fonts and fallbacks. `TextShaper` gets glyphs and positions from HarfBuzz. `LineComposer` fits the runs into lines and can reshape text at a line break.
+
+`TextLayout.Draw` writes to `ITextTarget`, which `PictureRecorder` implements. A `GlyphSource` supplies the shapes. `SmallGlyphs` chooses positions within a pixel for small upright letters. The renderers cache those images, draw larger outlines as paths and use pictures for color glyphs.
+
+## Images
+
+[Codecs](../src/XenoAtom.Drawing/Codecs) decode files into pixels. `ImageLevels` chooses which smaller copies a draw needs. The CPU uses `ImagePyramid`. On the GPU, `ImageCache` chooses texture pages and `ImageStore` fills them. Small static images can share a page. A changed `WritableBitmap` can update only the dirty rectangle in a free texture.
+
+**Why round to 1/256 of an image pixel?** A texture unit can round the position before mixing four pixels. Adding the offset of an image in a shared texture could then change which way it rounds. [Image.glsl](../src/XenoAtom.Drawing.Vulkan/Shaders/Image.glsl) rounds the position within the image first. Adding an integer offset and dividing by the power-of-two size of a shared texture then stay exact. The shader's individual reads and [ImageSampler](../src/XenoAtom.Drawing/Rendering/ImageSampler.cs) on the CPU use the same steps. Moving an image to another slot keeps its sampling weights.
+
+## Without a GPU
+
+`BitmapRenderer` gives `CellRenderer` a bitmap or a span. `CellFrame` organizes items by rows of cells, each cell the size of a tile. `CellRows` distributes rows among workers.
+
+Each worker has a `CellPainter`. It walks a row from front to back, building a list for each cell. An opaque draw that fills a cell closes its list. The painter then draws the visible items back to front in floats. A plain layer can stay in the cell. Filters that read neighbors use shared buffers from `LightSurfaces`.
+
+If a frame needs too much space, `CellRenderer` can divide the view and draw it in parts. Only the final store converts each pixel to the target format.
+
+## Cache lifetime
+
+A renderer owns its caches. `FrameClock` ages entries while frames are drawn. `ListUse` lets large lists shrink after sustained lighter use. Small redraws preserve the needs of the last complete frame. An immutable bitmap owns its CPU image levels, so they can outlive a renderer.
+
+`ReaderList` tracks recordings that can still read GPU memory. A buffer or texture may have to survive a trim or a new frame. A `DrawingSurface` also keeps pixels between recordings. Its view follows the latest version and a snapshot holds one version. See [Speed and memory](../site/docs/performance.md) for budgets and trimming.

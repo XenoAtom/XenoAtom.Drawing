@@ -112,7 +112,7 @@ internal sealed partial class AllReport
         }
 
         AddOthers();
-        text.AddLine($"Written by `dotnet run -c Release -- {(_isOneGpu ? "gpu" : "all")}` on {DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}. [This page](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/benchmarks/readme.md) says how to read it. Where a number has a range in brackets, it is the median of several blocks, and the range of all of them.");
+        text.AddLine($"Written by `dotnet run -c Release -- {(_isOneGpu ? "gpu" : "all")}` on {DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}. [This page](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/benchmarks.md) says how to read it. Where a number has a range in brackets, it is the median of several blocks, and the range of all of them.");
 
         text.AddSection(2, "The computer");
         foreach (var line in _computer)

@@ -25,7 +25,7 @@ The shader draws polynomials. The processor fits them to the color curve and che
 - [x] `Color.FitTo` maps an out-of-gamut color to the chosen space using the [Color 4 gamut mapping rules](https://drafts.csswg.org/css-color-4/#gamut-mapping). Renderers still clip channels.
 - [x] A linear or radial gradient that repeats a whole period within a pixel uses its mean in the blending space. A sweep can still show a pattern near its center.
 
-See [Gradients](../../doc/paints.md) and [Colors](../../doc/primitives.md).
+See [Gradients](../../site/docs/paints.md) and [Colors](../../site/docs/primitives.md).
 
 ## Shapes and images
 

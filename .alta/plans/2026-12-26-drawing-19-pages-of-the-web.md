@@ -31,7 +31,7 @@ Our 17 scenes look like user interfaces, maps and pictures. A page of the web is
 
 3072 × 2048 pixels on an Apple M4 Pro with commit `c1ede483`, in ms for a frame, while nothing else ran. Ours mixes linear light. For a page that scrolls, 95 % of the frames stay below the time in brackets.
 
-**With a GPU**, the time of the processor and of the GPU, from the [report of all scenes](../../doc/benchmarks/apple-m4-pro.md). The fastest Skia is the mode with the smallest sum, mostly Ganesh.
+**With a GPU**, the time of the processor and of the GPU, from the [report of all scenes](https://github.com/XenoAtom/XenoAtom.Drawing/blob/340aabe4/doc/benchmarks/apple-m4-pro.md). The fastest Skia is the mode with the smallest sum, mostly Ganesh.
 
 | Page | Renderer | First | Still | Scrolls by whole pixels | By parts of a pixel | Moves |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
@@ -193,7 +193,7 @@ At most 67 ms of each are on the GPU, the rest is the processor. The prices stay
 | Dashboard, 71,300 | 1.36 | 0.33 | 5.46 |
 
 - [x] The limit in both renderers, reported in `RenderResult`, with a price for each kind of work.
-- [x] [Cancel a bitmap frame](../../doc/cpu.md#memory-and-limits) with a token after the options. Preparation checks at each part and every 4,096 commands or glyphs. Workers check every chunk and finish before the exception reaches the caller. A surface keeps its indivisible draw. Code supplied by the caller can run to completion.
+- [x] [Cancel a bitmap frame](../../site/docs/cpu.md) with a token after the options. Preparation checks at each part and every 4,096 commands or glyphs. Workers check every chunk and finish before the exception reaches the caller. A surface keeps its indivisible draw. Code supplied by the caller can run to completion.
   - On an Apple M4 Pro, .NET 11, 1920 × 1080, the median and maximum times from cancellation to the exception were 0.248 and 13.935 ms on one thread (428 stops), 0.306 and 12.589 ms on 14 threads (413 stops). The probe used the cases of `ExpensivePictures`, including a million edges and a million dashes. These times depend on the machine and its load.
   - One thread, three rounds of still bitmap frames against `e148b65a` in linear light and encoded sRGB. Across Dashboard, Moving shapes, Map, Icons, Page, Glass cards and Shadows the largest instruction increases without a token were 0.028% with tiering off and 0.018% with PGO. With tiering off, adding a live token cost at most 0.230%, including a separate run of Board. With PGO, Dashboard took 1.28% more in linear light and 1.48% more in encoded sRGB with the token.
   - A sort checks once up to 131,072 numbers, then every 4,096 comparisons for larger sorts. With tiering off, adding a token cost −0.08%, +0.22% and +12.60% at 5,000, 100,000 and 1,000,000 random numbers. A check at every comparison cost +81.95%, +35.46% and +32.06%.
@@ -226,7 +226,7 @@ public ref struct PictureReader // from Picture.Read()
 - **What is drawn comes back, not what was called.** A path that is a rectangle comes back as a rectangle.
 - **New kinds can appear.** A reader says whether an unknown thing can be skipped, such as a mark, or not, such as a layer or a clip, which would change all that is in it.
 
-- [x] The [reader](../../doc/reading.md). Each item maps to one recorder call. The [sample](../../samples/ReadPicture/PictureReplay.cs) uses only public API. A replay with the same draws, layers, clips and plane bounds gives identical pixels on each renderer. When the recorder can leave something out, an edge can be cut once instead of twice. The limits of `FeaturePairTests` apply then. If the bounds of a plane change, its page grid can move, so the test compares the recorded commands, matrices and options. The next replay must be exact.
+- [x] The [reader](../../site/docs/reading.md). Each item maps to one recorder call. The [sample](../../samples/ReadPicture/PictureReplay.cs) uses only public API. A replay with the same draws, layers, clips and plane bounds gives identical pixels on each renderer. When the recorder can leave something out, an edge can be cut once instead of twice. The limits of `FeaturePairTests` apply then. If the bounds of a plane change, its page grid can move, so the test compares the recorded commands, matrices and options. The next replay must be exact.
   - The tests read every Gallery page, every benchmark scene including Board, 100 random pictures, all feature pairs and 969 triples. Each pair checks the CPU on every seed and Vulkan on one. Every eighth triple also checks pixels. On the M4 Pro, `FeaturePairTests` went from 35.62 to 35.32 s with SIMD and from 108.41 to 127.09 s without it (+17.2%). `PictureReplayTests` took 13.53 and 26.04 s respectively.
   - When the layers have the same bounds, reach and command structure, comparing the original and the replay gives the same damage as comparing each with itself. This always holds between the first and second replay.
   - A filter whose reach exceeds the comparison window compares live images and recorded commands, including nested layers and planes, within the visit budget. With an unchanged unbounded tile, damage went from the entire frame to none. A changed input, a change below its backdrop or a comparison that hits a limit redraws the layer.
@@ -237,10 +237,10 @@ public ref struct PictureReader // from Picture.Read()
   - Instructions of `FrameBenchmarks.Build` against `9afd479a` on an Apple M4 Pro, for Dashboard, Moving shapes, Map, Board and Icons. Without PGO the changes were +0.0108%, +0.0068%, +0.0007%, -0.0053% and -0.0094%. With PGO they were -0.2102%, -0.0199%, +0.0128%, -0.0372% and -0.3097%. Moving shapes with PGO first gave +0.2363%. Five alternating pairs gave medians of 34,308,556 and 34,301,743 instructions.
   - `PictureReaderTests.DeepScopes`, Apple M4 Pro, Release, .NET 11. Means of 50 reads for 10,000 nested clips, nested layers and draws alternating between clips under 10,000 others were 0.440, 3.576 and 1.634 ms. Reading 10,000 sibling layers at depth 20 took 0.662 ms. A side clip with a draw at each of 10,000 levels took 0.468 ms. With empty side clips, keeping 16 runs reduced 92.138 ms to 5.643 ms (three reads). Each read allocated 0 B.
 - [x] **Where a glyph comes from.** In the text package, `Font.TryGetFont` finds a font whose face, size and options give the same glyph source. `FontFace` gives the file bytes and face index. The size of the run stays on the run. A foreign source supplies outlines. Eight tests cover all ten test fonts, repeated axis tags, palette overrides, tracking, collections and unpacked WOFF and WOFF2.
-- [x] [`RecordingScope Mark(int id)`](../../doc/reading.md#marks) for links, tags and tools. `Mark` and `EndMark` give the same identifier. Both can be skipped. Empty marks disappear, even inside discarded layers.
+- [x] [`RecordingScope Mark(int id)`](../../site/docs/reading.md#marks) for links, tags and tools. `Mark` and `EndMark` give the same identifier. Both can be skipped. Empty marks disappear, even inside discarded layers.
   - A separate table keeps the boundaries. A layer that folds records how its commands and clips move. `Finish` applies the moves in opening order, once per layer and boundary. Neither renderer nor redraw history sees the marks.
   - The allocation test records and reads 2,048 marks per frame for 100 frames with 0 B allocated after warmup. The replay sample keeps marks in their scopes, including inside planes and sharp edges.
-- [x] **[`XenoAtom.Drawing.Processes`](../../doc/processes.md)** sends pictures between processes of the same build. A resource that the other side has is only an id, and the same id gives the same object in the next frame.
+- [x] **[`XenoAtom.Drawing.Processes`](../../site/docs/reading.md)** sends pictures between processes of the same build. A resource that the other side has is only an id, and the same id gives the same object in the next frame.
   - [TwoProcesses](../../samples/TwoProcesses/Program.cs) moves a train, lights the windows and repeats a message to show refusal and recovery. The JIT and NativeAOT runs produced identical PNG files.
   - All three gradient kinds keep `Gamut`. An Oklch gradient between two sRGB colors changes pixels without it. The replay test compares both renderers, and `PropertyTests` checks the list of public properties to carry.
   - `GlyphRotation.FromDirection` keeps the sine and cosine of a unit direction. The test compares the bits for a million random angles, a million directions and angles near the axes.
@@ -263,13 +263,13 @@ public ref struct PictureReader // from Picture.Read()
 
   - Milliseconds to load per decimal MB, median of 11 trials after two warmups. Repeated picture draws took 5.19, marks 3.84, nested layers 3.18, small definitions 1.54, nested clips 1.20, folding layers 0.54 and one long gradient 0.51. Each used 10,000 items except the gradient with 40,000 stops.
 
-The package uses only public API, as the sample does. That proves that the reader is complete. Pictures as PDF are [postponed](../../doc/known-issues.md#what-can-be-added).
+The package uses only public API, as the sample does. That proves that the reader is complete. Pictures as PDF are [postponed](../../site/docs/known-issues.md).
 
 ## 4. The guide
 
-- [x] [Drawing a web page](../../doc/web-engine.md) covers the division of work, pictures and redraws, threads, untrusted input and the calls for CSS, SVG and HTML canvas.
+- [x] [Drawing a web page](../../site/docs/web-engine.md) covers the division of work, pictures and redraws, threads, untrusted input and the calls for CSS, SVG and HTML canvas.
   - One Apple M4 Pro thread at 1600 × 1000 in encoded sRGB, medians of 15 warm draws in ms. A shared table grid 2.61, 10,000 cell borders 7.86 solid and 17.78 dashed. Fifty waves 9.56. Fifty lines of gradient text 4.30 with glyph paint and 15.60 with outline clips. Fifty border strips 3.53 with patterns and 5.71 with separate tiles. Fifty flat or isolated rows 0.30, with a multiply in each 4.13.
   - In ten rounds of 50 frames with outline clips, only the second allocated, 184 B. The last 400 frames allocated 0 B.
-- [x] [The Skia table](../../doc/skia.md) covers surfaces and snapshots, perspective, the picture reader, shaping and sharp edges.
+- [x] [The Skia table](../../site/docs/migration.md) covers surfaces and snapshots, perspective, the picture reader, shaping and sharp edges.
 
 **Zero allocations:** each scene of step 1 in its still, scrolling and moving frames, [measured](#memory-and-allocated-bytes-of-the-pages) and checked by a test.

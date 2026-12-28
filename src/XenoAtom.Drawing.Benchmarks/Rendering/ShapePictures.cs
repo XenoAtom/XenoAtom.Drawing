@@ -3,7 +3,7 @@ using XenoAtom.Drawing.Text;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
 
-/// <summary>The pictures of doc/drawing.md, doc/paths.md and doc/images.md.</summary>
+/// <summary>The pictures of site/docs/drawing.md, paths.md and images.md.</summary>
 internal static class ShapePictures
 {
     /// <summary>Draws them all.</summary>
@@ -17,7 +17,7 @@ internal static class ShapePictures
         write("tiles.png", 480, 140, DrawTiles, 1);
     }
 
-    // The first program of doc/drawing.md
+    // The first program of site/docs/drawing.md
     private static void DrawCard(PictureRecorder recorder)
     {
         recorder.FillRect(new(0, 0, 240, 140), Colors.White);

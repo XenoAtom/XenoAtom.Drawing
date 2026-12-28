@@ -905,7 +905,7 @@ public sealed class LayerRecordingTests
     [TestMethod]
     public void Example_OfTheDocs()
     {
-        // The code of doc/layers.md. Change both together.
+        // The code of site/docs/layers.md. Change both together.
         var recorder = new PictureRecorder();
         using (recorder.Layer(0.5))
         {

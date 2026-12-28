@@ -76,7 +76,7 @@ internal static class GlyphStudy
         }
     }
 
-    // The pictures of doc/text.md and doc/rendering.md, drawn by our renderer.
+    // The pictures of small text in site/docs/rendering.md, drawn by our renderer.
     private static void WriteImages(string folder)
     {
         using var manager = GraphicsManager.Create();
@@ -85,22 +85,6 @@ internal static class GlyphStudy
         var fonts = FontCollection.FromFolder(TestFonts.Folder);
         using var builder = new TextLayoutBuilder(fonts);
         var face = SceneText.Regular.Face;
-
-        // On a screen with a scale of 2.
-        var ink = Color.FromSrgb(32, 34, 40);
-        var style = new TextStyle(new Font(face, 17), ink);
-        var paragraph = builder.Clear()
-            .Append("Text with several fonts\n", style with { Font = new Font(face, 28), Color = Color.FromSrgb(150, 40, 30) })
-            .Append("A layout breaks ", style)
-            .Append("lines", style with { Decorations = TextDecorations.Underline })
-            .Append(", mixes ", style)
-            .Append("sizes", style with { Font = new Font(face, 24) })
-            .Append(", ", style)
-            .Append("colors", style with { Color = Color.FromSrgb(0, 100, 200) })
-            .Append(" and directions, and looks for the fonts that have the characters: مرحبا بالعالم, 日本語の文字, नमस्ते, 😀👍🏻🇫🇷. ", style)
-            .Append("Here, the spaces between the words are wider, so that both sides of the text are straight.", style)
-            .Build(new() { MaxWidth = 560, Alignment = TextAlignment.Justify });
-        Write("text.png", 1200, (int)Math.Ceiling(paragraph.Height + 40) * 2, 1, new() { Transform = Matrix3x2F64.CreateScale(2) }, recorder => paragraph.Draw(recorder, new PointF64(20, 20)));
 
         // The same letters with and without what the renderer does for small text, each pixel as a square.
         var small = builder.Clear().Append("Fix the exact size", new TextStyle(new Font(face, 12), Colors.Black)).Build();

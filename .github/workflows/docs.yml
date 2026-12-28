@@ -8,6 +8,7 @@ on:
     - 'doc/**'
     - 'img/**'
     - 'readme.md'
+    - 'site/**'
 
 jobs:
   test:

@@ -1,6 +1,6 @@
 namespace XenoAtom.Drawing.Text.Tests.Layout;
 
-/// <summary>Makes the lines of one paragraph with public types only, as the engine of <c>doc/text-lines.md</c> does.</summary>
+/// <summary>Makes the lines of one paragraph with public types only, as the engine of <c>site/docs/text-lines.md</c> does.</summary>
 internal sealed class LineEngine
 {
     private readonly FontCollection _collection;

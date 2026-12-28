@@ -1,0 +1,96 @@
+# Development
+
+Start at the root of the repository with Git and the .NET 11 SDK specified in [global.json](../src/global.json). Fetch the tags if you have a shallow checkout. The packages get their version from them.
+
+```sh
+cd src
+dotnet build -c Release
+dotnet test -c Release
+```
+
+The [solution](../src/XenoAtom.Drawing.slnx) includes the libraries, tests, samples and benchmarks. [Directory.Build.props](../src/Directory.Build.props) makes warnings errors. [Library.props](../src/Library.props) turns on the checks for trimming and NativeAOT.
+
+## Run one test project
+
+From `src` you can run a project or filter by part of a test name.
+
+```sh
+dotnet test XenoAtom.Drawing.Tests -c Release --filter "FullyQualifiedName~RedrawHistoryTests"
+dotnet test XenoAtom.Drawing.Docs.Tests -c Release
+```
+
+For a fix, make a test fail first. Start with the project beside the code you changed. Run the whole solution before submitting. See the [guidelines](guidelines.md) for the tests that compare renderers, check machine code and count allocations.
+
+## Test with Vulkan
+
+You need a Vulkan 1.3 driver. For validation, install the Khronos validation layer. On macOS, [load the environment of the Vulkan SDK](../site/docs/vulkan.md#vulkan-on-macos) in the same shell.
+
+```sh
+cd src
+XENOATOM_DRAWING_REQUIRE_GPU=1 dotnet test XenoAtom.Drawing.Vulkan.Tests -c Release
+```
+
+Without a device, tests that need one normally skip. Without the layer, they can run without validation. Set `XENOATOM_DRAWING_REQUIRE_GPU` to make either a failure. Unset the variable to go back to the default.
+
+To test a particular adapter, set `XENOATOM_DRAWING_GPU` to its number or part of its name. The [quick benchmark run](benchmarks.md) lists the adapters. For example, in PowerShell from `src` you can run:
+
+```powershell
+$env:XENOATOM_DRAWING_GPU = "0"
+$env:XENOATOM_DRAWING_REQUIRE_GPU = "1"
+dotnet test XenoAtom.Drawing.Vulkan.Tests -c Release --logger "console;verbosity=detailed"
+```
+
+On Linux you can use Mesa's software driver, Lavapipe, as CI does. It exercises Vulkan even on a machine without a GPU. For timings and differences between drivers, use the hardware in question.
+
+## Gallery
+
+Each feature has a place in [samples/Gallery](../samples/Gallery). Run these commands from the root.
+
+```sh
+dotnet run --project samples/Gallery -c Release -- list
+dotnet run --project samples/Gallery -c Release -- window
+dotnet run --project samples/Gallery -c Release -- png shapes --cpu --output /tmp/drawing
+```
+
+Edit a page in [Pages](../samples/Gallery/Pages) or register a new one in [PageList.cs](../samples/Gallery/PageList.cs). Give it a picture and a caption in [site/gallery.md](../site/gallery.md).
+
+```sh
+dotnet run --project samples/Gallery -c Release -- docs
+dotnet run --project samples/Gallery -c Release -- check
+```
+
+`docs` draws without a GPU and updates changed PNGs in [site/img/gallery](../site/img/gallery). Add a page name to force that picture. Inspect every changed image. An unexpected change can reveal a rendering bug.
+
+`check` compares the sample with the pictures. Add `--gpu` to run the comparison with Vulkan and validation. `frames` checks allocations with a headless surface. Use `frames --texture` if the driver lacks `VK_EXT_headless_surface`.
+
+## Documentation and website
+
+The root [readme](../readme.md) also goes into the packages. Keep its first example in sync with [HelloDrawing](../samples/HelloDrawing). Put instructions for users in [site/docs](../site/docs). Follow [site/AGENTS.md](../site/AGENTS.md) for the menus, pictures and writing style.
+
+[Docs.Tests](../src/XenoAtom.Drawing.Docs.Tests) compiles the C# examples, checks links, titles and headings, and compares the Gallery pictures. Each C# block with its own `using` directives is a program. Other blocks can use the names in [Surroundings.cs](../src/XenoAtom.Drawing.Docs.Tests/Surroundings.cs). Use `<!-- does not compile: reason -->` directly above a block only when it needs to show invalid code.
+
+Install lunet once. From the root, start a preview without building the API reference.
+
+```sh
+dotnet tool install -g lunet
+cd site
+lunet --define skip_api=true serve
+```
+
+Open [the local site](http://localhost:4000/drawing/). For the full site, run `lunet build` in `site`. It writes `.lunet/build/www`. [config.scriban](../site/config.scriban) selects the projects for the API reference.
+
+After pushing to `main`, start the **site** workflow by hand in [XenoAtom/drawing](https://github.com/XenoAtom/drawing/actions). That repository deploys the [public site](https://xenoatom.github.io/drawing/).
+
+## Continuous integration
+
+[ci.yml](../.github/workflows/ci.yml) runs on pull requests and on pushes that change code. It tests Windows x64, Linux x64 and Linux ARM64. It repeats tests without hardware intrinsics and, on x64, without AVX2. Machine code checks run with vectors enabled.
+
+Linux also runs Vulkan tests with Lavapipe and validation. One job publishes the Gallery with NativeAOT, compares the GPU pictures and checks allocations.
+
+A push confined to the readme, `doc`, `img` or `site` skips the full build. [docs.yml](../.github/workflows/docs.yml) runs the documentation tests on pushes that touch any of those paths.
+
+## Versions and releases
+
+MinVer reads the version from Git tags. All packages in a release have the same version. Some share internal types, so [Library.props](../src/Library.props) pins dependencies between them to that exact version. To check packages locally, run `dotnet pack -c Release` in `src`.
+
+For a release, tag the tested commit with the version, such as `1.0.0`, and push the tag. The build job waits for all test jobs. It runs dotnet-releaser with [dotnet-releaser.toml](../src/dotnet-releaser.toml) to pack the solution and publish the packages to NuGet through trusted publishing. It skips a second test run and changelog publication. Deploy the site separately.

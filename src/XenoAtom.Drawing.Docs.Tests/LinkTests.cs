@@ -22,14 +22,29 @@ public partial class LinkTests
     [TestMethod]
     public void Headings_HaveTheNamesOfGitHub()
     {
-        Assert.IsTrue(Exists("readme.md", "doc/paints.md#no-bands"));
-        Assert.IsTrue(Exists("doc/images.md", "vulkan.md#textures-of-the-application"));
-        Assert.IsTrue(Exists("doc/images.md", "#pictures-with-a-writablebitmap"));
-        Assert.IsTrue(Exists("doc/images.md", "https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/text.md"));
-        Assert.IsFalse(Exists("doc/images.md", "#pictures"));
-        Assert.IsFalse(Exists("doc/images.md", "Paints.md"));
-        Assert.IsFalse(Exists("doc/images.md", "text.md#no:heading"));
-        Assert.IsFalse(Exists("doc/images.md", "https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/img/none.png"));
+        Assert.IsTrue(Exists("readme.md", "site/docs/paints.md#gradients"));
+        Assert.IsTrue(Exists("site/docs/images.md", "paints.md#gradients"));
+        Assert.IsTrue(Exists("site/docs/paints.md", "#gradients"));
+        Assert.IsTrue(Exists("site/docs/images.md", "https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/site/docs/text.md"));
+        Assert.IsFalse(Exists("site/docs/paints.md", "#gradient"));
+        Assert.IsFalse(Exists("site/docs/images.md", "Paints.md"));
+        Assert.IsFalse(Exists("site/docs/images.md", "paints.md#no:heading"));
+        Assert.IsFalse(Exists("site/docs/images.md", "https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/img/none.png"));
+    }
+
+    [TestMethod]
+    public void AddressesOfTheWebsite_AreItsPages()
+    {
+        Assert.IsTrue(Exists("readme.md", "https://xenoatom.github.io/drawing/"));
+        Assert.IsTrue(Exists("readme.md", "https://xenoatom.github.io/drawing/docs/"));
+        Assert.IsTrue(Exists("readme.md", "https://xenoatom.github.io/drawing/docs/paints/#gradients"));
+        Assert.IsTrue(Exists("site/readme.md", "{{site.basepath}}/gallery/"));
+        Assert.IsTrue(Exists("site/readme.md", "{{site.basepath}}/img/gallery/poster.png"));
+        Assert.IsTrue(Exists("site/readme.md", "{{site.basepath}}/api/")); // Only lunet makes these pages
+        Assert.IsFalse(Exists("readme.md", "https://xenoatom.github.io/drawing/paints/"));
+        Assert.IsFalse(Exists("readme.md", "https://xenoatom.github.io/drawing/docs/paints/#gradient"));
+        Assert.IsFalse(Exists("site/readme.md", "{{site.basepath}}/img/none.png"));
+        Assert.Contains("{{ site.basepath }}/docs/effects/", GetLinks("site/readme.md").Select(static link => link.Target));
     }
 
     private static bool Exists(string page, string target)
@@ -39,6 +54,14 @@ public partial class LinkTests
         if (isInRepository)
         {
             (page, target) = ("readme.md", OwnAddress.Replace(target, ""));
+        }
+        else if (Website.Match(target) is { Success: true } website)
+        {
+            if (website.Groups["path"].Value is var address && address.StartsWith("api/", StringComparison.Ordinal))
+            {
+                return true;
+            }
+            (page, target) = ("site/readme.md", GetFile(address));
         }
         else if (Scheme.IsMatch(target))
         {
@@ -51,11 +74,26 @@ public partial class LinkTests
         return Repository.Exists(path) && (parts.Length == 1 || !path.EndsWith(".md", StringComparison.Ordinal) || GetHeadings(path).Contains(parts[1]));
     }
 
+    // docs/paints/#gradients is site/docs/paints.md#gradients, and docs/ is site/docs/readme.md
+    private static string GetFile(string address)
+    {
+        var parts = address.Split('#', 2);
+        var isPage = parts[0].Length == 0 || parts[0].EndsWith('/');
+        var path = !isPage ? parts[0] : Repository.Exists($"site/{parts[0]}readme.md") ? $"{parts[0]}readme.md" : $"{parts[0].TrimEnd('/')}.md";
+        return parts.Length == 1 ? path : $"{path}#{parts[1]}";
+    }
+
     private static IEnumerable<(int Line, string Target)> GetLinks(string page)
-        => from line in GetTextLines(page)
-           let text = InlineCode.Replace(line.Text, "")
-           from match in Link.Matches(text).Concat(HtmlLink.Matches(text)).Concat(LinkDefinition.Matches(text))
-           select (line.Number, match.Groups["target"].Value);
+    {
+        // The front page is a template that gives names to the starts of its links, as in: docs = site.basepath + "/docs/"
+        var starts = LinkStart.Matches(Repository.Read(page)).ToDictionary(static match => match.Groups["name"].Value, static match => $"{{{{ {match.Groups["site"].Value} }}}}{match.Groups["path"].Value}");
+        return from line in GetTextLines(page)
+               let text = Variable.Replace(InlineCode.Replace(line.Text, ""), match => starts.GetValueOrDefault(match.Groups["name"].Value, match.Value))
+               from match in Link.Matches(text).Concat(HtmlLink.Matches(text)).Concat(LinkDefinition.Matches(text))
+               let target = match.Groups["target"].Value.Replace("{{ site.github_repo_url }}", "https://github.com/XenoAtom/XenoAtom.Drawing", StringComparison.Ordinal)
+               where target.LastIndexOf("{{", StringComparison.Ordinal) <= 0 // A loop of the template makes the others
+               select (line.Number, target);
+    }
 
     /// <summary>Gets the name of each heading in an address, as GitHub makes them: lower case, hyphens for spaces, and no other punctuation.</summary>
     private static HashSet<string> GetHeadings(string page)
@@ -89,7 +127,7 @@ public partial class LinkTests
     }
 
     /// <summary>Gets the lines of a page that are not in a block of code.</summary>
-    private static IEnumerable<(int Number, string Text)> GetTextLines(string page)
+    internal static IEnumerable<(int Number, string Text)> GetTextLines(string page)
     {
         var code = CodeExample.GetBlocks(page).SelectMany(static block => Enumerable.Range(block.Example.Line, block.Example.Text.Count('\n') + 1)).ToHashSet();
         return Repository.Read(page).Split('\n').Index().Select(static line => (line.Index + 1, line.Item)).Where(line => !code.Contains(line.Item1));
@@ -97,6 +135,12 @@ public partial class LinkTests
 
     [GeneratedRegex(@"\[(?<text>(?:[^\[\]]|\[[^\]]*\])*)\]\((?<target>(?:[^()\s]|\([^()\s]*\))+)(?:\s+""[^""]*"")?\)")]
     private static partial Regex Link { get; }
+
+    [GeneratedRegex(@"^\s*(?<name>\w+) = (?<site>site\.\w+) \+ ""(?<path>[^""]*)""\s*$", RegexOptions.Multiline)]
+    private static partial Regex LinkStart { get; }
+
+    [GeneratedRegex(@"\{\{ (?<name>\w+) \}\}")]
+    private static partial Regex Variable { get; }
 
     [GeneratedRegex(@"\b(?:src|href)=""(?<target>[^""]+)""")]
     private static partial Regex HtmlLink { get; }
@@ -112,6 +156,9 @@ public partial class LinkTests
 
     [GeneratedRegex(@"^#{1,6}\s+(?<text>.*?)\s*$")]
     private static partial Regex Heading { get; }
+
+    [GeneratedRegex(@"^(?:https://xenoatom\.github\.io/drawing|\{\{\s*site\.basepath\s*\}\})/(?<path>.*)$")]
+    private static partial Regex Website { get; }
 
     [GeneratedRegex("^https://(?:github.com/XenoAtom/XenoAtom.Drawing/(?:blob|tree|raw)|raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing)/main/")]
     private static partial Regex OwnAddress { get; }

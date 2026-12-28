@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- Compiles the code of readme.md, of the pages in doc/ and of the XML docs, follows the links between the pages, and compares the pictures of
+    <!-- Compiles the code of readme.md, of the pages in doc/ and site/, and of the XML docs, follows the links between the pages, and compares the pictures of
          the Gallery with its pages. -->
     <RootNamespace>XenoAtom.Drawing.Docs.Tests</RootNamespace>
     <OutputType>Exe</OutputType>

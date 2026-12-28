@@ -315,7 +315,7 @@ public sealed class PaintTests
     [TestMethod]
     public void Examples_OfTheDocs()
     {
-        // The code of doc/paints.md. Change both together.
+        // The code of site/docs/paints.md. Change both together.
         var recorder = new PictureRecorder();
         var (card, circle) = (s_rect, s_rect);
         recorder.FillRect(card, Colors.SteelBlue);

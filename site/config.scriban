@@ -1,0 +1,55 @@
+# The website of XenoAtom.Drawing: https://xenoatom.github.io/drawing
+# See AGENTS.md in this folder for how to build it.
+
+# The template of XenoAtom, which extends lunet-io/templates
+extend "XenoAtom/lunet_template"
+
+site_project_name = "XenoAtom.Drawing"
+site_project_description = "A modern 2D vector drawing library for .NET: shapes, text, images and effects, on the GPU with Vulkan or without one."
+site_project_logo_path = "/img/XenoAtom.Drawing.svg"
+site_project_social_banner_path = "/img/gallery/poster.png"
+site_project_banner_background_path = "/img/gallery/poster.png"
+site_project_package_id = "XenoAtom.Drawing"
+site_project_github_user = "XenoAtom"
+site_project_github_repo = "XenoAtom.Drawing"
+site_project_basepath = "/drawing"
+site_project_owner_name = "Alexandre Mutel"
+site_project_owner_alias = "xoofx"
+site_project_owner_url = "https://xoofx.github.io"
+site_project_content_license_name = "CC BY 4.0"
+site_project_content_license_url = "https://creativecommons.org/licenses/by/4.0/"
+
+# The look is the one of the Gallery: light paper, white cards, dark ink. All sites of XenoAtom share one address, so a mode that a reader
+# has chosen on another one would come here too without a key of our own.
+template_theme_default_mode = "light"
+template_theme_storage_key = "xenoatom-drawing-theme"
+template_theme_override_styles = ["/css/drawing.scss", "/css/home.scss", "/css/gallery.scss"]
+
+with bundle
+    js "/js/drawing.js"
+end
+
+site_project_init
+html.head.includes.add "description.sbn-html"
+
+# The API reference builds the projects, which takes most of the time. To work on the pages: lunet --define skip_api=true serve
+if !skip_api
+    with api.dotnet
+        title = "XenoAtom.Drawing .NET API Reference"
+        path = "/api"
+        menu_name = "api"
+        menu_title = "API Reference"
+        properties = {
+            TargetFramework: "net11.0"
+        }
+        # Each library is a project here: types that come from a reference have no descriptions
+        projects = [
+            { name: "XenoAtom.Drawing.Primitives", path: "../src/XenoAtom.Drawing.Primitives/XenoAtom.Drawing.Primitives.csproj" },
+            { name: "XenoAtom.Drawing", path: "../src/XenoAtom.Drawing/XenoAtom.Drawing.csproj" },
+            { name: "XenoAtom.Drawing.Vulkan", path: "../src/XenoAtom.Drawing.Vulkan/XenoAtom.Drawing.Vulkan.csproj" },
+            { name: "XenoAtom.Drawing.Text", path: "../src/XenoAtom.Drawing.Text/XenoAtom.Drawing.Text.csproj" },
+            { name: "XenoAtom.Drawing.Text.Words", path: "../src/XenoAtom.Drawing.Text.Words/XenoAtom.Drawing.Text.Words.csproj" },
+            { name: "XenoAtom.Drawing.Processes", path: "../src/XenoAtom.Drawing.Processes/XenoAtom.Drawing.Processes.csproj" }
+        ]
+    end
+end

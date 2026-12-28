@@ -1,0 +1,113 @@
+---
+title: Getting started
+---
+# Getting started
+
+This page takes you from an empty project to a picture in a file, and then to a window.
+
+> [!NOTE]
+> Version 1.0 is not on nuget.org yet. Until then, clone the [repository](https://github.com/XenoAtom/XenoAtom.Drawing) and add references to its projects.
+
+## Choose your packages
+
+You need .NET 11.
+
+| Package | What it does |
+| :--- | :--- |
+| `XenoAtom.Drawing` | Records pictures, and draws them without a GPU |
+| `XenoAtom.Drawing.Vulkan` | Draws on the GPU, into a window or a texture |
+| `XenoAtom.Drawing.Text` | Finds fonts, and lays out text in any script |
+| `XenoAtom.Drawing.Text.Words` | Finds the words of Thai, Lao, Khmer and Burmese |
+| `XenoAtom.Drawing.Processes` | Sends pictures to another process |
+
+All of them work with NativeAOT and trimming.
+
+## Draw a first picture
+
+This program needs only `XenoAtom.Drawing`. It has no window and uses no GPU:
+
+```csharp
+using XenoAtom.Drawing;
+
+var recorder = new PictureRecorder();
+recorder.FillRoundedRect(
+    new RoundedRectF64(new RectF64(left: 20, top: 20, right: 220, bottom: 120), radius: 12),
+    Colors.SteelBlue);
+recorder.StrokeLine(
+    new(40, 70),
+    new(200, 70),
+    new Stroke(4) { Cap = LineCap.Round },
+    Colors.White);
+recorder.FillEllipse(new RectF64(150, 50, 190, 90), Colors.Gold);
+
+recorder
+    .ToBitmap(new(240, 140), new RenderOptions { Background = Colors.White })
+    .Save("card.png");
+```
+
+![A blue card with round corners, a white line, and a golden circle on it](../img/card.png)
+
+- What you draw later covers what you drew before.
+- Coordinates start at the top left: `x` goes right and `y` goes down.
+- Without a `Background`, the file is transparent where nothing is drawn.
+
+## Add text
+
+Text needs `XenoAtom.Drawing.Text`. A `TextLayout` knows its size, so you can place things around it:
+
+```csharp
+using XenoAtom.Drawing;
+using XenoAtom.Drawing.Text;
+
+var recorder = new PictureRecorder();
+var font = FontCollection.System.GetFont("sans-serif", 32);
+var hello = TextLayout.Create("Hello, Drawing!", new TextStyle(font, Colors.White));
+
+var bounds = RectF64.FromSize(20, 20, hello.Width + 48, hello.Height + 32);
+recorder.FillRoundedRect(
+    new RoundedRectF64(bounds, 16),
+    new LinearGradient(bounds.TopLeft, bounds.BottomRight, Colors.SlateBlue, Colors.Teal));
+hello.Draw(recorder, new PointF64(44, 36));
+
+recorder.ToBitmap(new(400, 120)).Save("hello.png");
+```
+
+## Draw it with the GPU
+
+Add `XenoAtom.Drawing.Vulkan`. The recording stays the same, and only the last step changes:
+
+```csharp
+using XenoAtom.Drawing;
+using XenoAtom.Drawing.Vulkan;
+using XenoAtom.Graphics;
+
+var recorder = new PictureRecorder();
+recorder.FillEllipse(new RectF64(20, 20, 220, 120), Colors.Coral);
+
+using var manager = GraphicsManager.Create();
+using var device = manager.GetBestAdapter().CreateDevice();
+using var renderer = new VulkanRenderer(device);
+renderer
+    .RenderToBitmap(recorder, new(240, 140), new RenderOptions { Background = Colors.White })
+    .Save("gpu.png");
+```
+
+On Windows and Linux, a current driver has Vulkan 1.3. macOS needs [a driver from the Vulkan SDK](vulkan.md#vulkan-on-macos).
+
+## Show it in a window
+
+The library does not open windows. Open a window with any library, such as SDL3, and pass its native handle to a Vulkan swapchain (the image buffers that present frames). [With the GPU](vulkan.md#draw-into-a-window) shows the whole loop.
+
+The [sample Gallery](https://github.com/XenoAtom/XenoAtom.Drawing/tree/main/samples/Gallery) is a complete program with a window. Clone the repository and run it:
+
+```sh
+dotnet run --project samples/Gallery -c Release -- window
+```
+
+The arrow keys turn the pages, and C changes the color mode.
+
+## Where to go next
+
+- [Shapes and pictures](drawing.md) for everything that a recorder draws.
+- [Drawing only what changed](redraw.md) for user interfaces.
+- [Drawing a web page](web-engine.md) if you build a browser or an HTML view.

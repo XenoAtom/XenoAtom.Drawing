@@ -3,7 +3,7 @@ using Gallery.Pages;
 namespace Gallery;
 
 /// <summary>
-/// The pages, each one a file in the folder Pages. A new one gets a line here and a place in doc/gallery.md, and <c>Gallery docs</c> draws its picture.
+/// The pages, each one a file in the folder Pages. A new one gets a line here and a place in site/gallery.md, and <c>Gallery docs</c> draws its picture.
 /// </summary>
 internal static class PageList
 {

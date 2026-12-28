@@ -20,7 +20,7 @@ namespace XenoAtom.Drawing.Vulkan;
 /// needed. Only floats have linear light then.
 /// </para>
 /// <para>
-/// <b>Levels.</b> <see href="https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md#textures-of-the-application">Supply each level</see>.
+/// <b>Levels.</b> <see href="https://xenoatom.github.io/drawing/docs/vulkan/#textures-of-your-program">Supply each level</see>.
 /// <see cref="CommandBuffer.GenerateMipmaps(Texture)"/> is right for linear products and opaque textures, not for encoded products.
 /// </para>
 /// <para>

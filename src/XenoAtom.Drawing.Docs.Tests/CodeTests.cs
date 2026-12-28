@@ -47,7 +47,7 @@ public partial class CodeTests
     public void Examples_AreFound()
     {
         // Without this, a change of the search could leave all other tests without anything to do
-        Assert.IsGreaterThan(5, CodeExample.FromPage("doc/paints.md").Count());
+        Assert.IsGreaterThan(5, CodeExample.FromPage("site/docs/paints.md").Count());
         var example = CodeExample.FromXmlDocs("src/XenoAtom.Drawing.Primitives/Stroke.cs").First();
         Assert.Contains("var thin = new Stroke(1);", example.Text);
     }

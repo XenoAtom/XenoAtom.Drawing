@@ -6,9 +6,9 @@
   <!--
     With 15.1.0 or later of HarfBuzzSharp.NativeAssets, remove what only 15.0.0 needs:
     - TextShaper.HasWrongFlags, or those of its three cases without which ShapedTextTests still pass
-    - in doc/fonts.md, the warning about a font made on purpose, and the old number in the example that leaves the binaries out
+    - in site/docs/fonts.md, the warning about a font made on purpose, and the old number in the example that leaves the binaries out
     - in ShapingLoopTests, the test of the version: until then, this test is skipped
-    - the first point of doc/known-issues.md
+    - the first point of site/docs/known-issues.md
   -->
   <ItemGroup>
     <PackageVersion Include="BenchmarkDotNet" Version="0.16.0-preview.2" />

@@ -6,7 +6,7 @@ using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Docs.Tests;
 
-/// <summary>Runs the engine of <c>doc/text-lines.md</c>, because whoever copies it gets its mistakes too. The font changes at the places 5 and 21.</summary>
+/// <summary>Runs the engine of <c>site/docs/text-lines.md</c>, because whoever copies it gets its mistakes too. The font changes at the places 5 and 21.</summary>
 [TestClass]
 public class TextLinesTests
 {
@@ -20,7 +20,7 @@ public class TextLinesTests
     [ClassInitialize]
     public static void ReadPage(TestContext context)
     {
-        s_code = CodeExample.FromPage("doc/text-lines.md").Single(static example => example.Text.Contains("int FindEnd(")).Text;
+        s_code = CodeExample.FromPage("site/docs/text-lines.md").Single(static example => example.Text.Contains("int FindEnd(")).Text;
         Replace("string text = \"Some words are larger, and some are Hebrew: שלום עולם.\";", "string text = Input;");
         Replace("FontCollection.System", "Fonts");
         Replace("(maximum, lineHeight) = (200.0,", "(maximum, lineHeight) = (Maximum,");
