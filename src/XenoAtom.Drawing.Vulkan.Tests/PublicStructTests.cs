@@ -21,7 +21,7 @@ public sealed class PublicStructTests
     [TestMethod]
     public void TheList_HasAllStructs()
     {
-        var types = new[] { typeof(Color), typeof(Picture), typeof(TextLayout), typeof(VulkanRenderer), typeof(Processes.PictureWriter) }
+        var types = new[] { typeof(Color), typeof(Picture), typeof(TextLayout), typeof(VulkanRenderer) }
             .SelectMany(static type => type.Assembly.GetExportedTypes())
             .Where(static type => type is { IsValueType: true, IsEnum: false, IsByRefLike: false });
         CollectionAssert.AreEquivalent(types.ToArray(), Array.ConvertAll(s_values, static value => value.GetType()));

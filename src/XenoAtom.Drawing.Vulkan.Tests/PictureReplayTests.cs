@@ -4,7 +4,6 @@ using System.Runtime.InteropServices;
 using Gallery;
 using ReadPicture;
 using XenoAtom.Drawing.Benchmarks.Scenes;
-using XenoAtom.Drawing.Processes;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
 

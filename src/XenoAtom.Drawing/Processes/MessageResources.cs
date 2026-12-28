@@ -7,26 +7,26 @@ using System.Security.Cryptography;
 using System.Text;
 using XenoAtom.Collections;
 
-namespace XenoAtom.Drawing.Processes;
+namespace XenoAtom.Drawing;
 
-internal enum Record : byte
+internal enum MessageRecord : byte
 {
     Frame, Picture, Path, Dashes, Gradient, Pattern, Bitmap, Writable, Slot, External, PictureImage, GainMap,
     Font, Text, Run, Filter, SetSlot, Pixels,
 }
 
-internal sealed class Resource(uint id, Record kind)
+internal sealed class MessageResource(uint id, MessageRecord kind)
 {
     internal readonly uint Id = id;
-    internal readonly Record Kind = kind;
+    internal readonly MessageRecord Kind = kind;
     internal long Bytes;
     internal long ReplayBytes;
     internal long Seen;
     internal long LastUse;
 
-    internal UnsafeList<Resource> Children = new();
+    internal UnsafeList<MessageResource> Children = new();
 
-    internal Resource? Content;
+    internal MessageResource? Content;
     internal Rect32 Area;
 
     // The loader owns the value. The writer only needs a weak reference, even during the grace period.
@@ -45,7 +45,7 @@ internal sealed class Resource(uint id, Record kind)
 
     private int CountSteps(uint root)
     {
-        if (Kind != Record.Filter || _countedFor == root)
+        if (Kind != MessageRecord.Filter || _countedFor == root)
         {
             return 0;
         }
@@ -58,14 +58,14 @@ internal sealed class Resource(uint id, Record kind)
         return count;
     }
 
-    internal void Link(Resource child)
+    internal void Link(MessageResource child)
     {
         Children.Add(child);
-        if (Kind == Record.Filter)
+        if (Kind == MessageRecord.Filter)
         {
             PictureDepth = Math.Max(PictureDepth, child.PictureDepth);
         }
-        else if (Kind == Record.Picture)
+        else if (Kind == MessageRecord.Picture)
         {
             PictureDepth = Math.Max(PictureDepth, child.PictureDepth + 1);
         }
@@ -73,7 +73,7 @@ internal sealed class Resource(uint id, Record kind)
 }
 
 // Both endpoints account for the decoded data, independently of what the recorder culls on replay.
-internal sealed class Resources
+internal sealed class MessageResources
 {
     internal static readonly Guid Build = new(SHA256.HashData(Encoding.UTF8.GetBytes(PictureBuild.Name)).AsSpan(0, 16));
 
@@ -82,15 +82,15 @@ internal sealed class Resources
     // The dictionary and traversal arrays keep their capacity after a removal.
     private const int TableBytes = 384;
 
-    private UnsafeDictionary<uint, Resource> _items = new();
+    private UnsafeDictionary<uint, MessageResource> _items = new();
 
-    private UnsafeList<Resource> _active = new();
+    private UnsafeList<MessageResource> _active = new();
 
-    private UnsafeList<Resource> _next = new();
+    private UnsafeList<MessageResource> _next = new();
 
-    private UnsafeList<Resource> _idle = new();
+    private UnsafeList<MessageResource> _idle = new();
 
-    private UnsafeList<Resource> _live = new();
+    private UnsafeList<MessageResource> _live = new();
 
     private UnsafeList<ImageSlot> _detached = new();
 
@@ -99,7 +99,7 @@ internal sealed class Resources
     private uint _last;
     private uint _lastTrim;
     private int _capacity;
-    private Resource? _root;
+    private MessageResource? _root;
     private long _used;
 
     internal long Limit = long.MaxValue;
@@ -109,11 +109,11 @@ internal sealed class Resources
 
     internal int Count => _items.Count;
 
-    internal ReadOnlySpan<Resource> Active => _active.AsSpan();
+    internal ReadOnlySpan<MessageResource> Active => _active.AsSpan();
 
-    internal ReadOnlySpan<Resource> Idle => _idle.AsSpan()[_firstIdle..];
+    internal ReadOnlySpan<MessageResource> Idle => _idle.AsSpan()[_firstIdle..];
 
-    internal ReadOnlySpan<Resource> Live => _live.AsSpan();
+    internal ReadOnlySpan<MessageResource> Live => _live.AsSpan();
 
     internal void Discard()
     {
@@ -137,7 +137,7 @@ internal sealed class Resources
         _detached.Clear();
     }
 
-    internal Resource Find(uint id)
+    internal MessageResource Find(uint id)
     {
         if (!_items.TryGetValue(id, out var item))
         {
@@ -146,15 +146,15 @@ internal sealed class Resources
         return item;
     }
 
-    internal Resource Add(Record kind)
+    internal MessageResource Add(MessageRecord kind)
     {
         // Includes the entry, object header, dictionary and traversal lists, with room for their growth.
         const int overhead = 1024;
         Reserve(_items.Count < _capacity ? overhead - TableBytes : overhead);
-        var item = new Resource(checked(++_last), kind)
+        var item = new MessageResource(checked(++_last), kind)
         {
             Bytes = overhead,
-            PictureDepth = kind == Record.Picture ? 1 : 0,
+            PictureDepth = kind == MessageRecord.Picture ? 1 : 0,
         };
         _items.Add(item.Id, item);
         _capacity = Math.Max(_capacity, _items.Count);
@@ -162,7 +162,7 @@ internal sealed class Resources
         return item;
     }
 
-    internal void Charge(Resource item, long bytes)
+    internal void Charge(MessageResource item, long bytes)
     {
         Reserve(bytes);
         item.Bytes += bytes;
@@ -171,7 +171,7 @@ internal sealed class Resources
     // Folding a transformed layer can append a matrix per command and per clip shape. An outer layer
     // can move them again. Check room before closing the scope, allowing for list growth and Finish.
     // Keep the replay high-water mark separate from the common size used to order evictions.
-    internal void AllowReplay(Resource item, long projectedBytes)
+    internal void AllowReplay(MessageResource item, long projectedBytes)
     {
         var extra = 6 * projectedBytes - item.Bytes - item.ReplayBytes;
         if (extra > 0)
@@ -195,7 +195,7 @@ internal sealed class Resources
         }
     }
 
-    internal void Finish(Resource root, PictureWriter? writer)
+    internal void Finish(MessageResource root, PictureWriter? writer)
     {
         if (root == _root && !Changed && writer is not null)
         {
@@ -239,14 +239,14 @@ internal sealed class Resources
         }
     }
 
-    private void Trace(Resource root, PictureWriter? writer)
+    private void Trace(MessageResource root, PictureWriter? writer)
     {
         _live.Clear();
         Visit(root);
         for (var i = 0; i < _next.Count; i++)
         {
             var item = _next[i];
-            if (item.Kind is Record.Slot or Record.Writable or Record.External)
+            if (item.Kind is MessageRecord.Slot or MessageRecord.Writable or MessageRecord.External)
             {
                 _live.Add(item);
                 writer?.Update(item);
@@ -286,7 +286,7 @@ internal sealed class Resources
                 continue;
             }
             // Only a slot can point to a newer id, even back to its own picture. Relink it when it returns.
-            if (item.Kind == Record.Slot)
+            if (item.Kind == MessageRecord.Slot)
             {
                 item.Content = null;
                 item.Area = default;
@@ -306,7 +306,7 @@ internal sealed class Resources
         Require(_items.Count == _active.Count + _idle.Count);
     }
 
-    private void Visit(Resource item)
+    private void Visit(MessageResource item)
     {
         if (item.Seen != Sequence)
         {
@@ -316,9 +316,9 @@ internal sealed class Resources
         }
     }
 
-    private readonly struct ParentsFirst : IComparerByRef<Resource>
+    private readonly struct ParentsFirst : IComparerByRef<MessageResource>
     {
-        public bool LessThan(in Resource left, in Resource right) => left.Id > right.Id;
+        public bool LessThan(in MessageResource left, in MessageResource right) => left.Id > right.Id;
     }
 
     internal static void Require([DoesNotReturnIf(false)] bool valid)

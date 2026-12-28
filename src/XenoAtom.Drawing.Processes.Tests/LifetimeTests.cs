@@ -73,7 +73,7 @@ public sealed class LifetimeTests
             Compare(sent.Idle, received.Idle, frame);
         }
 
-        static void Compare(ReadOnlySpan<Resource> sent, ReadOnlySpan<Resource> received, int frame)
+        static void Compare(ReadOnlySpan<MessageResource> sent, ReadOnlySpan<MessageResource> received, int frame)
         {
             Assert.AreEqual(sent.Length, received.Length);
             for (var i = 0; i < sent.Length; i++)

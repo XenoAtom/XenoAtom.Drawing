@@ -26,5 +26,6 @@ A <xref:XenoAtom.Drawing.PictureRecorder> records a <xref:XenoAtom.Drawing.Pictu
 | Parts of a window | <xref:XenoAtom.Drawing.RedrawHistory>, <xref:XenoAtom.Drawing.PixelArea> | [Drawing only what changed](https://xenoatom.github.io/drawing/docs/redraw/) |
 | Glyphs of your own text engine | <xref:XenoAtom.Drawing.GlyphRun>, <xref:XenoAtom.Drawing.GlyphSpan>, <xref:XenoAtom.Drawing.GlyphSource> | [Your own text engine](https://xenoatom.github.io/drawing/docs/text-lines/) |
 | What is in a picture | <xref:XenoAtom.Drawing.PictureReader>, <xref:XenoAtom.Drawing.VisibleImages> | [Reading and sending pictures](https://xenoatom.github.io/drawing/docs/reading/) |
+| Pictures for another process | <xref:XenoAtom.Drawing.PictureWriter>, <xref:XenoAtom.Drawing.PictureLoader> | [Send a picture to another process](https://xenoatom.github.io/drawing/docs/reading/#send-a-picture-to-another-process) |
 
 The types come from two packages. `XenoAtom.Drawing.Primitives` has the geometry, the colors, the paths and the strokes. `XenoAtom.Drawing` has the rest, and brings the first one with it.

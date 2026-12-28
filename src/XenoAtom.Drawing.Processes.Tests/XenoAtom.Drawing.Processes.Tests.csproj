@@ -6,6 +6,6 @@
   <ItemGroup>
     <PackageReference Include="MSTest" />
     <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
-    <ProjectReference Include="..\XenoAtom.Drawing.Processes\XenoAtom.Drawing.Processes.csproj" />
+    <ProjectReference Include="..\XenoAtom.Drawing\XenoAtom.Drawing.csproj" />
   </ItemGroup>
 </Project>

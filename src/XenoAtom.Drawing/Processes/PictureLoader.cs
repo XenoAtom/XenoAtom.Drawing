@@ -4,9 +4,9 @@
 
 using System.Diagnostics.CodeAnalysis;
 using XenoAtom.Collections;
-using static XenoAtom.Drawing.Processes.Resources;
+using static XenoAtom.Drawing.MessageResources;
 
-namespace XenoAtom.Drawing.Processes;
+namespace XenoAtom.Drawing;
 
 /// <summary>Loads one ordered sequence of messages made by a <see cref="PictureWriter"/> of the same build.</summary>
 /// <remarks>
@@ -15,14 +15,14 @@ namespace XenoAtom.Drawing.Processes;
 /// </remarks>
 public sealed partial class PictureLoader
 {
-    private readonly Resources _resources = new() { Limit = 512L << 20 };
+    private readonly MessageResources _resources = new() { Limit = 512L << 20 };
 
-    private Resource? _current;
+    private MessageResource? _current;
     private string? _failure;
     private bool _busy;
     private bool _callback;
 
-    internal Resources Table => _resources;
+    internal MessageResources Table => _resources;
 
     /// <summary>Gets the maximum message length and the budget for resources and working storage, in bytes. The default is 512 MiB.</summary>
     /// <remarks>Cap the transport before reading. This excludes the caller's buffers, old frames it keeps, external pixels and renderer memory.</remarks>
@@ -64,8 +64,8 @@ public sealed partial class PictureLoader
                 {
                     throw new InvalidDataException("The message exceeds MaxBytes.");
                 }
-                var input = new Input(message);
-                if (new Guid(input.Take(16)) != Resources.Build)
+                var input = new MessageReader(message);
+                if (new Guid(input.Take(16)) != MessageResources.Build)
                 {
                     throw new InvalidDataException("The picture was written by a different build.");
                 }
@@ -114,21 +114,21 @@ public sealed partial class PictureLoader
         return false;
     }
 
-    private Picture Load(ref Input input, ReadOnlySpan<byte> message)
+    private Picture Load(ref MessageReader input, ReadOnlySpan<byte> message)
     {
         while (true)
         {
-            var kind = (Record)input.Tag((int)Record.Pixels);
+            var kind = (MessageRecord)input.Tag((int)MessageRecord.Pixels);
             switch (kind)
             {
-                case Record.Frame:
+                case MessageRecord.Frame:
                     var root = _resources.Find(input.UInt());
                     Require(input.Left.IsEmpty && root.Value is Picture);
                     _resources.Finish(root, null);
                     ApplyChanges(message);
                     return (Picture)root.Value;
-                case Record.SetSlot:
-                case Record.Pixels:
+                case MessageRecord.SetSlot:
+                case MessageRecord.Pixels:
                     ReadChange(ref input, kind);
                     break;
                 default:
@@ -136,15 +136,15 @@ public sealed partial class PictureLoader
                     _current = item;
                     item.Value = kind switch
                     {
-                        Record.Picture => ReadPicture(ref input),
-                        Record.Path => ReadPath(ref input),
-                        Record.Dashes => ReadDashes(ref input),
-                        Record.Gradient => ReadGradient(ref input),
-                        Record.Pattern => ReadPattern(ref input),
-                        Record.Font => ReadSource(ref input),
-                        Record.Run => ReadRun(ref input),
-                        Record.Text => ReadText(ref input),
-                        Record.Filter => ReadFilter(ref input),
+                        MessageRecord.Picture => ReadPicture(ref input),
+                        MessageRecord.Path => ReadPath(ref input),
+                        MessageRecord.Dashes => ReadDashes(ref input),
+                        MessageRecord.Gradient => ReadGradient(ref input),
+                        MessageRecord.Pattern => ReadPattern(ref input),
+                        MessageRecord.Font => ReadSource(ref input),
+                        MessageRecord.Run => ReadRun(ref input),
+                        MessageRecord.Text => ReadText(ref input),
+                        MessageRecord.Filter => ReadFilter(ref input),
                         _ => ReadImage(ref input, kind),
                     };
                     _current = null;
@@ -153,11 +153,11 @@ public sealed partial class PictureLoader
         }
     }
 
-    private Resource Current => _current ?? throw new InvalidDataException("No definition is open.");
+    private MessageResource Current => _current ?? throw new InvalidDataException("No definition is open.");
 
     private void Charge(long bytes) => _resources.Charge(Current, bytes);
 
-    private Resource Reference(uint id)
+    private MessageResource Reference(uint id)
     {
         var item = _resources.Find(id);
         Require(item.Id < Current.Id);
@@ -166,13 +166,13 @@ public sealed partial class PictureLoader
         return item;
     }
 
-    private T Read<T>(ref Input input)
+    private T Read<T>(ref MessageReader input)
     {
         var item = Reference(input.UInt());
         return item.Value is T value ? value : throw new InvalidDataException("Unexpected picture resource kind.");
     }
 
-    private T? Optional<T>(ref Input input) where T : class
+    private T? Optional<T>(ref MessageReader input) where T : class
     {
         var id = input.UInt();
         if (id == 0)

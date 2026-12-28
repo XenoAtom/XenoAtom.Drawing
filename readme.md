@@ -37,11 +37,10 @@ The window needs Vulkan 1.3. On macOS, [install a driver first](https://xenoatom
 
 | Package | What it does |
 | :--- | :--- |
-| `XenoAtom.Drawing` | Records shapes and images, and draws them on the processor |
+| `XenoAtom.Drawing` | Records shapes and images, draws them on the processor, and [sends them to another process](https://xenoatom.github.io/drawing/docs/reading/#send-a-picture-to-another-process) |
 | `XenoAtom.Drawing.Vulkan` | Draws on the GPU, into a window or a texture |
 | `XenoAtom.Drawing.Text` | Finds fonts, and lays out text with HarfBuzz |
 | `XenoAtom.Drawing.Text.Words` | Finds the words of Thai, Lao, Khmer and Burmese |
-| `XenoAtom.Drawing.Processes` | [Sends pictures](https://xenoatom.github.io/drawing/docs/reading/) between processes of the same build |
 | `XenoAtom.Drawing.Primitives` | Points, colors and paths. It comes with the others |
 
 They need .NET 11.

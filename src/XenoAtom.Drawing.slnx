@@ -31,7 +31,6 @@
   <Project Path="XenoAtom.Drawing.Primitives.Tests/XenoAtom.Drawing.Primitives.Tests.csproj" />
   <Project Path="XenoAtom.Drawing.Primitives/XenoAtom.Drawing.Primitives.csproj" />
   <Project Path="XenoAtom.Drawing.Processes.Tests/XenoAtom.Drawing.Processes.Tests.csproj" />
-  <Project Path="XenoAtom.Drawing.Processes/XenoAtom.Drawing.Processes.csproj" />
   <Project Path="XenoAtom.Drawing.Testing/XenoAtom.Drawing.Testing.csproj" />
   <Project Path="XenoAtom.Drawing.Tests/XenoAtom.Drawing.Tests.csproj" />
   <Project Path="XenoAtom.Drawing.Text.Tests/XenoAtom.Drawing.Text.Tests.csproj" />

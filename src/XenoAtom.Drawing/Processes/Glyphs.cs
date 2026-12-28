@@ -5,9 +5,9 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using XenoAtom.Collections;
-using static XenoAtom.Drawing.Processes.Resources;
+using static XenoAtom.Drawing.MessageResources;
 
-namespace XenoAtom.Drawing.Processes;
+namespace XenoAtom.Drawing;
 
 public sealed partial class PictureWriter
 {
@@ -105,22 +105,22 @@ public sealed partial class PictureWriter
 public sealed partial class PictureLoader
 {
     // Recording a run immediately asks for glyph bounds. Undo additions if a later record fails.
-    private UnsafeList<(LoadedSource Source, uint Number)> _addedGlyphs = new();
+    private UnsafeList<(LoadedGlyphSource Source, uint Number)> _addedGlyphs = new();
 
-    private static LoadedSource ReadSource(ref Input input) => new(input.Number(), input.Number());
+    private static LoadedGlyphSource ReadSource(ref MessageReader input) => new(input.Number(), input.Number());
 
-    private string ReadText(ref Input input)
+    private string ReadText(ref MessageReader input)
     {
         var count = input.Count(2);
         Charge(2L * count);
         return new string(MemoryMarshal.Cast<byte, char>(input.Take(2 * count)));
     }
 
-    private GlyphRun ReadRun(ref Input input)
+    private GlyphRun ReadRun(ref MessageReader input)
     {
         var font = Reference(input.UInt());
-        Require(font.Value is LoadedSource);
-        var source = (LoadedSource)font.Value;
+        Require(font.Value is LoadedGlyphSource);
+        var source = (LoadedGlyphSource)font.Value;
         var text = Optional<string>(ref input);
         var size = input.Number();
         Require(size >= 0 && double.IsFinite(size));
@@ -172,7 +172,7 @@ public sealed partial class PictureLoader
 }
 
 // Appending shapes for a later frame must not race a thread reading an earlier run.
-internal sealed class LoadedSource(double xHeight, double capHeight) : GlyphSource
+internal sealed class LoadedGlyphSource(double xHeight, double capHeight) : GlyphSource
 {
     internal UnsafeList<GeometryPath> Clips = new();
 

@@ -88,12 +88,11 @@ Use `run.Size` for the size. Several sizes can share a source. A [source of your
 
 ## Send a picture to another process
 
-Add `XenoAtom.Drawing.Processes` to both programs. **Both must use the same build.** You provide the pipe or other connection. Here both ends share a buffer so you can try them in one program.
+A `PictureWriter` writes pictures as bytes, and a `PictureLoader` in the other program makes pictures of them. **Both programs must use the same build of the library.** You provide the pipe or other connection. Here both ends share a buffer so you can try them in one program.
 
 ```csharp
 using System.Buffers;
 using XenoAtom.Drawing;
-using XenoAtom.Drawing.Processes;
 
 var recorder = new PictureRecorder();
 recorder.FillEllipse(new(4, 4, 60, 60), Colors.Teal);

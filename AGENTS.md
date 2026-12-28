@@ -7,7 +7,7 @@ Paths/commands below are relative to this directory.
 ## Orientation
 
 - `src/XenoAtom.Drawing.Primitives/`: values, colors, paths, strokes. Knows nothing of pixels.
-- `src/XenoAtom.Drawing.Processes/`: pictures between processes of the same build. It only uses public APIs. A new property of a paint, an image draw, a layer or a filter must travel too.
+- `src/XenoAtom.Drawing/Processes/`: pictures between processes of the same build. It only uses public APIs. A new property of a paint, an image draw, a layer or a filter must travel too.
 - Tests: one `*.Tests` project beside each library (MSTest)
 - `src/XenoAtom.Drawing.Docs.Tests/`: compiles all code in the docs and checks their links. A block that cannot compile has `<!-- does not compile: reason -->` on the line above it.
 - `samples/HelloDrawing/`: the quick start of the readme, which shows the same code.

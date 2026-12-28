@@ -3,9 +3,9 @@
 // See license.txt file in the project root for full license information.
 
 using XenoAtom.Collections;
-using static XenoAtom.Drawing.Processes.Resources;
+using static XenoAtom.Drawing.MessageResources;
 
-namespace XenoAtom.Drawing.Processes;
+namespace XenoAtom.Drawing;
 
 internal enum GlyphOp : byte
 {
@@ -16,7 +16,7 @@ public sealed partial class PictureWriter
 {
     private sealed class GlyphWriter(PictureWriter owner) : IGlyphPainter
     {
-        private Output Out => owner._out;
+        private MessageWriter Out => owner._out;
 
         private void Begin(GlyphOp op)
         {
@@ -200,10 +200,10 @@ internal sealed class GlyphCommand(GlyphOp op)
 
 public sealed partial class PictureLoader
 {
-    private static GlyphColor ReadGlyphColor(ref Input input)
+    private static GlyphColor ReadGlyphColor(ref MessageReader input)
         => input.Flag() ? GlyphColor.FromText(input.Float()) : new GlyphColor(input.Color());
 
-    private GlyphCommand[]? ReadPainting(ref Input input, LoadedSource source)
+    private GlyphCommand[]? ReadPainting(ref MessageReader input, LoadedGlyphSource source)
     {
         var commands = new UnsafeList<GlyphCommand>();
         var ends = new UnsafeList<GlyphOp>();

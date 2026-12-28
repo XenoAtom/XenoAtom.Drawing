@@ -9,11 +9,10 @@ Each package has a project of the same name under [src](../src). The table gives
 | Package | Depends on | What to look for |
 | :--- | :--- | :--- |
 | [XenoAtom.Drawing.Primitives](../src/XenoAtom.Drawing.Primitives) | | Geometry, colors, paths, strokes and the contracts for glyphs and text |
-| [XenoAtom.Drawing](../src/XenoAtom.Drawing) | Primitives | Recording, images, shared rendering code and the CPU renderer |
+| [XenoAtom.Drawing](../src/XenoAtom.Drawing) | Primitives | Recording, images, shared rendering code, the CPU renderer and messages for another process |
 | [XenoAtom.Drawing.Vulkan](../src/XenoAtom.Drawing.Vulkan) | Drawing | GPU resources, commands and shaders, through XenoAtom.Graphics |
 | [XenoAtom.Drawing.Text](../src/XenoAtom.Drawing.Text) | Primitives | Fonts, Unicode, shaping with HarfBuzz and line layout |
 | [XenoAtom.Drawing.Text.Words](../src/XenoAtom.Drawing.Text.Words) | Text | Dictionary word breaks for Thai, Lao, Khmer and Burmese |
-| [XenoAtom.Drawing.Processes](../src/XenoAtom.Drawing.Processes) | Drawing | Pictures between processes of the same build |
 
 Primitives and Drawing share the `XenoAtom.Drawing` namespace. A program can lay out text without either renderer. It can also draw glyphs without loading the text package.
 
@@ -25,7 +24,7 @@ A `GeometryPath` can go in the object list. For a `PathBuilder`, the recorder co
 
 `PictureContent` gives a renderer spans over those lists. It can read them straight from the recorder. `Finish` gives a `Picture` its own immutable recording and clears the recorder for reuse. An image in the recording can still change.
 
-`PictureReader` exposes the recording to other libraries. In Processes, `PictureWriter` and `PictureLoader` use public APIs to send commands and resources in order. A resource already sent can be named again on the same connection.
+`PictureReader` exposes the recording to other libraries. In [Processes](../src/XenoAtom.Drawing/Processes), `PictureWriter` and `PictureLoader` use only public APIs to send commands and resources in order. A resource already sent can be named again on the same connection.
 
 ## Before drawing
 

@@ -67,4 +67,4 @@ If a feature adds work, account for it in `WorkLimiter` and the limits of both r
 
 Check cancellation inside long loops. Wait for every worker that can write to the target before returning. [FrameCancellationTests](../src/XenoAtom.Drawing.Tests/Rendering/FrameCancellationTests.cs) stops a frame at successive checks and uses the renderer again.
 
-For a new recorded property, follow it through replay, comparison, work limits, both renderers and [Processes](../src/XenoAtom.Drawing.Processes). Test a round trip with a value other than the default. A missing field can otherwise pass every test.
+For a new recorded property, follow it through replay, comparison, work limits, both renderers and [the messages between processes](../src/XenoAtom.Drawing/Processes). Test a round trip with a value other than the default. A missing field can otherwise pass every test.

@@ -51,8 +51,7 @@ if !skip_api
             { name: "XenoAtom.Drawing", path: "../src/XenoAtom.Drawing/XenoAtom.Drawing.csproj" },
             { name: "XenoAtom.Drawing.Vulkan", path: "../src/XenoAtom.Drawing.Vulkan/XenoAtom.Drawing.Vulkan.csproj" },
             { name: "XenoAtom.Drawing.Text", path: "../src/XenoAtom.Drawing.Text/XenoAtom.Drawing.Text.csproj" },
-            { name: "XenoAtom.Drawing.Text.Words", path: "../src/XenoAtom.Drawing.Text.Words/XenoAtom.Drawing.Text.Words.csproj" },
-            { name: "XenoAtom.Drawing.Processes", path: "../src/XenoAtom.Drawing.Processes/XenoAtom.Drawing.Processes.csproj" }
+            { name: "XenoAtom.Drawing.Text.Words", path: "../src/XenoAtom.Drawing.Text.Words/XenoAtom.Drawing.Text.Words.csproj" }
         ]
     end
 end

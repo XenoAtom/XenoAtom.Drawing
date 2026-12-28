@@ -3,12 +3,12 @@
 // See license.txt file in the project root for full license information.
 
 using XenoAtom.Collections;
-using static XenoAtom.Drawing.Processes.Resources;
+using static XenoAtom.Drawing.MessageResources;
 using static XenoAtom.Drawing.PictureItemKind;
 
-namespace XenoAtom.Drawing.Processes;
+namespace XenoAtom.Drawing;
 
-internal static class Commands
+internal static class MessageCommands
 {
     internal static bool HasTransform(PictureItemKind kind)
         => kind is not (ClipUnion or Mark or EndMark or EndClip or EndLayer or EndSharpEdges or EndSpace or EndPlane);
@@ -30,8 +30,8 @@ public sealed partial class PictureWriter
         while (r.MoveNext())
         {
             _out.Byte((byte)r.Kind);
-            Charge(Commands.Storage(r.Kind));
-            if (Commands.HasTransform(r.Kind))
+            Charge(MessageCommands.Storage(r.Kind));
+            if (MessageCommands.HasTransform(r.Kind))
             {
                 _out.Transform(r.Transform);
             }
@@ -145,7 +145,7 @@ public sealed partial class PictureWriter
                 case Mark or EndMark:
                     _out.Int(r.MarkId);
                     continue;
-                case Space or SharpEdges or EndLayer or EndClip or EndSpace or EndPlane or EndSharpEdges:
+                case Space or PictureItemKind.SharpEdges or EndLayer or EndClip or EndSpace or EndPlane or EndSharpEdges:
                     continue;
                 default:
                     throw new NotSupportedException($"Unknown picture item {r.Kind}.");
@@ -219,7 +219,7 @@ public sealed partial class PictureLoader
 
     private UnsafeList<ClipShape> _clipShapes = new();
 
-    private Picture ReadPicture(ref Input input)
+    private Picture ReadPicture(ref MessageReader input)
     {
         var r = _recorder ??= new PictureRecorder();
         long transforms = 0;
@@ -237,8 +237,8 @@ public sealed partial class PictureLoader
                 }
                 return picture;
             }
-            Charge(Commands.Storage(kind));
-            var m = Commands.HasTransform(kind) ? input.Transform() : Matrix3x2F64.Identity;
+            Charge(MessageCommands.Storage(kind));
+            var m = MessageCommands.HasTransform(kind) ? input.Transform() : Matrix3x2F64.Identity;
             var firstTransform = transforms;
             // Include the automatic clips and transparent draws of shadows, filters and backdrops.
             transforms += kind switch
@@ -342,7 +342,7 @@ public sealed partial class PictureLoader
                 case Layer:
                     _scopes.Add(new(EndLayer, 0, ReadLayer(r, ref input, m), m.IsIdentity ? -1 : firstTransform));
                     break;
-                case SharpEdges:
+                case PictureItemKind.SharpEdges:
                     _scopes.Add(new(EndSharpEdges, 0, r.SharpEdges(m)));
                     break;
                 case Space:
@@ -389,14 +389,14 @@ public sealed partial class PictureLoader
         }
     }
 
-    private Paint ReadPaint(ref Input input)
+    private Paint ReadPaint(ref MessageReader input)
     {
         var source = Optional<PaintSource>(ref input);
         var color = input.Color();
         return source is null ? new Paint(color) : new Paint(source).MultiplyOpacity(color.A);
     }
 
-    private LayerFilter? Graph(ref Input input)
+    private LayerFilter? Graph(ref MessageReader input)
     {
         var id = input.UInt();
         if (id == 0)
@@ -409,7 +409,7 @@ public sealed partial class PictureLoader
         return (LayerFilter)item.Value;
     }
 
-    private RecordingScope ReadLayer(PictureRecorder recorder, ref Input input, in Matrix3x2F64 transform)
+    private RecordingScope ReadLayer(PictureRecorder recorder, ref MessageReader input, in Matrix3x2F64 transform)
     {
         var layer = new LayerOptions
         {

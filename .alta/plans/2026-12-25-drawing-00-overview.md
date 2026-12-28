@@ -96,8 +96,7 @@ Decided with the owner of the project on 2026-12-25, unless it says otherwise.
 | Package | Contains | Needs |
 | :--- | :--- | :--- |
 | `XenoAtom.Drawing.Primitives` | Values, colors, paths, strokes, hit testing, SVG path syntax, the `GlyphRun` contract | XenoAtom.Collections |
-| `XenoAtom.Drawing` | Recording, paints, clips, layers, effects, bitmaps and their codecs, tiles, CPU renderer | Primitives |
-| `XenoAtom.Drawing.Processes` | Pictures between processes of the same build | Drawing |
+| `XenoAtom.Drawing` | Recording, paints, clips, layers, effects, bitmaps and their codecs, tiles, CPU renderer, pictures between processes of the same build | Primitives |
 | `XenoAtom.Drawing.Vulkan` | The main renderer | Drawing, XenoAtom.Graphics |
 | `XenoAtom.Drawing.Text` | Fonts, fallback, shaping, paragraphs | Primitives, XenoAtom.Interop.harfbuzz |
 | `XenoAtom.Drawing.Text.Words` | Word boundaries for Thai, Lao, Khmer and Burmese | Text |

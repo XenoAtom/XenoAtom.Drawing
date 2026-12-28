@@ -3,8 +3,8 @@
 
   <PropertyGroup>
     <RootNamespace>XenoAtom.Drawing</RootNamespace>
-    <Description>2D vector graphics in .NET: pictures made of shapes, paths and strokes, and bitmaps with fast managed codecs for PNG and JPEG. No native library.</Description>
-    <PackageTags>graphics;2d;vector;drawing;path;bitmap;image;png;jpeg;codec;simd</PackageTags>
+    <Description>2D vector graphics in .NET: pictures made of shapes, paths and strokes, bitmaps with fast managed codecs for PNG and JPEG, and messages that send pictures to another process. No native library.</Description>
+    <PackageTags>graphics;2d;vector;drawing;path;bitmap;image;png;jpeg;codec;simd;ipc</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
@@ -12,6 +12,7 @@
     <InternalsVisibleTo Include="XenoAtom.Drawing.Vulkan" />
     <InternalsVisibleTo Include="XenoAtom.Drawing.Vulkan.Tests" />
     <InternalsVisibleTo Include="XenoAtom.Drawing.Tests" />
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Processes.Tests" />
     <InternalsVisibleTo Include="XenoAtom.Drawing.Testing" />
     <InternalsVisibleTo Include="XenoAtom.Drawing.Benchmarks" />
     <InternalsVisibleTo Include="XenoAtom.Drawing.Benchmarks.Native" />
@@ -24,4 +25,17 @@
   <ItemGroup>
     <ProjectReference Include="..\XenoAtom.Drawing.Primitives\XenoAtom.Drawing.Primitives.csproj" />
   </ItemGroup>
+
+  <!-- PictureWriter and PictureLoader need the same build. Two programs can trim it in different ways, so its name is written before that. -->
+  <Target Name="WritePictureBuild" BeforeTargets="CoreCompile" DependsOnTargets="InitializeSourceControlInformation">
+    <PropertyGroup>
+      <_BuildFile>$(IntermediateOutputPath)PictureBuild.g.cs</_BuildFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_BuildFile)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="namespace XenoAtom.Drawing%3B internal static class PictureBuild { internal const string Name = &quot;$(PackageVersion)+$(SourceRevisionId)&quot;%3B }" />
+    <ItemGroup>
+      <Compile Include="$(_BuildFile)" />
+      <FileWrites Include="$(_BuildFile)" />
+    </ItemGroup>
+  </Target>
 </Project>

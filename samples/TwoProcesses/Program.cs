@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Diagnostics;
 using XenoAtom.Drawing;
-using XenoAtom.Drawing.Processes;
 
 try
 {

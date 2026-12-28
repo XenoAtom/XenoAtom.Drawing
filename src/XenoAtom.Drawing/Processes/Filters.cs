@@ -2,11 +2,11 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using static XenoAtom.Drawing.Processes.Resources;
+using static XenoAtom.Drawing.MessageResources;
 
-namespace XenoAtom.Drawing.Processes;
+namespace XenoAtom.Drawing;
 
-internal enum Step : byte
+internal enum FilterRecord : byte
 {
     Source, Blur, DropShadow, Offset, Morphology, ColorMatrix, ColorCurve, Tile, Crop, Flood,
     Noise, Displacement, DiffuseLight, SpecularLight, Blend, Arithmetic, Picture, Merge, Convolution,
@@ -25,36 +25,36 @@ public sealed partial class PictureWriter
         switch (step)
         {
             case BlurFilter s:
-                _out.Byte((byte)Step.Blur);
+                _out.Byte((byte)FilterRecord.Blur);
                 _out.Size(s.Blur);
                 Ref(s.Input);
                 WriteEdges(s.Edges);
                 break;
             case DropShadowFilter s:
-                _out.Byte((byte)Step.DropShadow);
+                _out.Byte((byte)FilterRecord.DropShadow);
                 _out.Size(s.Offset);
                 _out.Size(s.Blur);
                 _out.Color(s.Color);
                 Ref(s.Input);
                 break;
             case OffsetFilter s:
-                _out.Byte((byte)Step.Offset);
+                _out.Byte((byte)FilterRecord.Offset);
                 _out.Size(s.Offset);
                 Ref(s.Input);
                 break;
             case MorphologyFilter s:
-                _out.Byte((byte)Step.Morphology);
+                _out.Byte((byte)FilterRecord.Morphology);
                 _out.Size(s.Radius);
                 Ref(s.Input);
                 _out.Flag(s.IsDilation);
                 break;
             case ColorMatrixFilter s:
-                _out.Byte((byte)Step.ColorMatrix);
+                _out.Byte((byte)FilterRecord.ColorMatrix);
                 _out.Matrix(s.Matrix);
                 Ref(s.Input);
                 break;
             case ColorCurveFilter s:
-                _out.Byte((byte)Step.ColorCurve);
+                _out.Byte((byte)FilterRecord.ColorCurve);
                 Ref(s.Input);
                 WriteCurve(s.Red);
                 WriteCurve(s.Green);
@@ -62,19 +62,19 @@ public sealed partial class PictureWriter
                 WriteCurve(s.Alpha);
                 break;
             case TileFilter s:
-                _out.Byte((byte)Step.Tile);
+                _out.Byte((byte)FilterRecord.Tile);
                 Ref(s.Input);
                 break;
             case CropFilter s:
-                _out.Byte((byte)Step.Crop);
+                _out.Byte((byte)FilterRecord.Crop);
                 Ref(s.Input);
                 break;
             case FloodFilter s:
-                _out.Byte((byte)Step.Flood);
+                _out.Byte((byte)FilterRecord.Flood);
                 _out.Color(s.Color);
                 break;
             case NoiseFilter s:
-                _out.Byte((byte)Step.Noise);
+                _out.Byte((byte)FilterRecord.Noise);
                 _out.Size(s.Frequency);
                 _out.Int(s.OctaveCount);
                 _out.Int(s.Seed);
@@ -82,7 +82,7 @@ public sealed partial class PictureWriter
                 _out.Flag(s.IsStitched);
                 break;
             case DisplacementFilter s:
-                _out.Byte((byte)Step.Displacement);
+                _out.Byte((byte)FilterRecord.Displacement);
                 Ref(s.Map);
                 _out.Number(s.Scale);
                 Ref(s.Input);
@@ -90,7 +90,7 @@ public sealed partial class PictureWriter
                 WriteChannel(s.ChannelY);
                 break;
             case DiffuseLightFilter s:
-                _out.Byte((byte)Step.DiffuseLight);
+                _out.Byte((byte)FilterRecord.DiffuseLight);
                 WriteLight(s.Light);
                 Ref(s.Input);
                 _out.Color(s.Color);
@@ -98,7 +98,7 @@ public sealed partial class PictureWriter
                 _out.Number(s.Strength);
                 break;
             case SpecularLightFilter s:
-                _out.Byte((byte)Step.SpecularLight);
+                _out.Byte((byte)FilterRecord.SpecularLight);
                 WriteLight(s.Light);
                 Ref(s.Input);
                 _out.Color(s.Color);
@@ -107,13 +107,13 @@ public sealed partial class PictureWriter
                 _out.Number(s.Exponent);
                 break;
             case BlendFilter s:
-                _out.Byte((byte)Step.Blend);
+                _out.Byte((byte)FilterRecord.Blend);
                 _out.Byte((uint)s.Mode <= (uint)BlendMode.Luminosity ? (byte)s.Mode : (byte)BlendMode.SourceOver);
                 Ref(s.Below);
                 Ref(s.Input);
                 break;
             case ArithmeticFilter s:
-                _out.Byte((byte)Step.Arithmetic);
+                _out.Byte((byte)FilterRecord.Arithmetic);
                 _out.Number(s.K1);
                 _out.Number(s.K2);
                 _out.Number(s.K3);
@@ -122,15 +122,15 @@ public sealed partial class PictureWriter
                 Ref(s.Input);
                 break;
             case PictureFilter s:
-                _out.Byte((byte)Step.Picture);
+                _out.Byte((byte)FilterRecord.Picture);
                 Ref(s.Picture);
                 break;
             case MergeFilter s:
-                _out.Byte((byte)Step.Merge);
+                _out.Byte((byte)FilterRecord.Merge);
                 WriteInputs(s.Inputs);
                 break;
             case ConvolutionFilter s:
-                _out.Byte((byte)Step.Convolution);
+                _out.Byte((byte)FilterRecord.Convolution);
                 _out.Int(s.Columns);
                 _out.Int(s.Rows);
                 WriteNumbers(s.Kernel);
@@ -146,7 +146,7 @@ public sealed partial class PictureWriter
                 {
                     throw new NotSupportedException("Unknown filter.");
                 }
-                _out.Byte((byte)Step.Source);
+                _out.Byte((byte)FilterRecord.Source);
                 break;
         }
     }
@@ -281,41 +281,41 @@ public sealed partial class PictureWriter
 
 public sealed partial class PictureLoader
 {
-    private LayerFilter ReadFilter(ref Input input)
+    private LayerFilter ReadFilter(ref MessageReader input)
     {
         var area = input.OptionalRect();
         BlendSpace? space = input.Flag() ? (BlendSpace)input.Tag((int)BlendSpace.EncodedDisplayP3) : null;
-        return (Step)input.Byte() switch
+        return (FilterRecord)input.Byte() switch
         {
-            Step.Source when area is null && space is null => LayerFilter.Source,
-            Step.Blur => new BlurFilter(input.Size())
+            FilterRecord.Source when area is null && space is null => LayerFilter.Source,
+            FilterRecord.Blur => new BlurFilter(input.Size())
             {
                 Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
                 Edges = (ImageTile)input.Tag((int)ImageTile.None),
             },
-            Step.DropShadow => new DropShadowFilter(input.Size(), input.Size(), input.Color())
+            FilterRecord.DropShadow => new DropShadowFilter(input.Size(), input.Size(), input.Color())
             {
                 Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
             },
-            Step.Offset => new OffsetFilter(input.Size())
+            FilterRecord.Offset => new OffsetFilter(input.Size())
             {
                 Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
             },
-            Step.Morphology => new MorphologyFilter(input.Size())
+            FilterRecord.Morphology => new MorphologyFilter(input.Size())
             {
                 Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
                 IsDilation = input.Flag(),
             },
-            Step.ColorMatrix => new ColorMatrixFilter(input.Matrix())
+            FilterRecord.ColorMatrix => new ColorMatrixFilter(input.Matrix())
             {
                 Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
             },
-            Step.ColorCurve => new ColorCurveFilter()
+            FilterRecord.ColorCurve => new ColorCurveFilter()
             {
                 Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
@@ -324,17 +324,17 @@ public sealed partial class PictureLoader
                 Blue = ReadCurve(ref input),
                 Alpha = ReadCurve(ref input),
             },
-            Step.Tile => new TileFilter()
+            FilterRecord.Tile => new TileFilter()
             {
                 Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
             },
-            Step.Crop => CreateCropFilter(area, space, Read<LayerFilter>(ref input)),
-            Step.Flood => new FloodFilter(input.Color())
+            FilterRecord.Crop => CreateCropFilter(area, space, Read<LayerFilter>(ref input)),
+            FilterRecord.Flood => new FloodFilter(input.Color())
             {
                 Region = area, BlendSpace = space,
             },
-            Step.Noise => new NoiseFilter(input.Size())
+            FilterRecord.Noise => new NoiseFilter(input.Size())
             {
                 Region = area, BlendSpace = space,
                 OctaveCount = input.Int(),
@@ -342,14 +342,14 @@ public sealed partial class PictureLoader
                 IsFractal = input.Flag(),
                 IsStitched = input.Flag(),
             },
-            Step.Displacement => new DisplacementFilter(Read<LayerFilter>(ref input), input.Number())
+            FilterRecord.Displacement => new DisplacementFilter(Read<LayerFilter>(ref input), input.Number())
             {
                 Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
                 ChannelX = (ColorChannel)input.Tag((int)ColorChannel.Alpha),
                 ChannelY = (ColorChannel)input.Tag((int)ColorChannel.Alpha),
             },
-            Step.DiffuseLight => new DiffuseLightFilter(ReadLight(ref input))
+            FilterRecord.DiffuseLight => new DiffuseLightFilter(ReadLight(ref input))
             {
                 Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
@@ -357,7 +357,7 @@ public sealed partial class PictureLoader
                 SurfaceScale = input.Number(),
                 Strength = input.Number(),
             },
-            Step.SpecularLight => new SpecularLightFilter(ReadLight(ref input))
+            FilterRecord.SpecularLight => new SpecularLightFilter(ReadLight(ref input))
             {
                 Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
@@ -366,25 +366,25 @@ public sealed partial class PictureLoader
                 Strength = input.Number(),
                 Exponent = input.Number(),
             },
-            Step.Blend => new BlendFilter((BlendMode)input.Tag((int)BlendMode.Luminosity), Read<LayerFilter>(ref input))
+            FilterRecord.Blend => new BlendFilter((BlendMode)input.Tag((int)BlendMode.Luminosity), Read<LayerFilter>(ref input))
             {
                 Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
             },
-            Step.Arithmetic => new ArithmeticFilter(input.Number(), input.Number(), input.Number(), input.Number(), Read<LayerFilter>(ref input))
+            FilterRecord.Arithmetic => new ArithmeticFilter(input.Number(), input.Number(), input.Number(), input.Number(), Read<LayerFilter>(ref input))
             {
                 Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
             },
-            Step.Picture => new PictureFilter(Read<Picture>(ref input))
+            FilterRecord.Picture => new PictureFilter(Read<Picture>(ref input))
             {
                 Region = area, BlendSpace = space,
             },
-            Step.Merge => new MergeFilter(ReadInputs(ref input))
+            FilterRecord.Merge => new MergeFilter(ReadInputs(ref input))
             {
                 Region = area, BlendSpace = space,
             },
-            Step.Convolution => new ConvolutionFilter(input.Int(), input.Int(), ReadNumbers(ref input, ConvolutionFilter.MaxSide * ConvolutionFilter.MaxSide))
+            FilterRecord.Convolution => new ConvolutionFilter(input.Int(), input.Int(), ReadNumbers(ref input, ConvolutionFilter.MaxSide * ConvolutionFilter.MaxSide))
             {
                 Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
@@ -408,7 +408,7 @@ public sealed partial class PictureLoader
         };
     }
 
-    private LayerFilter[] ReadInputs(ref Input input)
+    private LayerFilter[] ReadInputs(ref MessageReader input)
     {
         var count = input.Count(4);
         Require(count <= 1024);
@@ -421,7 +421,7 @@ public sealed partial class PictureLoader
         return steps;
     }
 
-    private double[] ReadNumbers(ref Input input, int maximum)
+    private double[] ReadNumbers(ref MessageReader input, int maximum)
     {
         var count = input.Count(8);
         Require(count <= maximum);
@@ -434,7 +434,7 @@ public sealed partial class PictureLoader
         return values;
     }
 
-    private ColorCurve ReadCurve(ref Input input) => (ColorCurveKind)input.Byte() switch
+    private ColorCurve ReadCurve(ref MessageReader input) => (ColorCurveKind)input.Byte() switch
     {
         ColorCurveKind.None => default,
         ColorCurveKind.Line => ColorCurve.CreateLine(input.Number(), input.Number()),
@@ -444,7 +444,7 @@ public sealed partial class PictureLoader
         _ => throw new InvalidDataException("Unknown color curve."),
     };
 
-    private static LightSource ReadLight(ref Input input) => (LightSourceKind)input.Byte() switch
+    private static LightSource ReadLight(ref MessageReader input) => (LightSourceKind)input.Byte() switch
     {
         LightSourceKind.Distant => LightSource.CreateDistant(input.Number(), input.Number()),
         LightSourceKind.Point => LightSource.CreatePoint(input.Point(), input.Number()),
@@ -452,7 +452,7 @@ public sealed partial class PictureLoader
         _ => throw new InvalidDataException("Unknown light."),
     };
 
-    private FilterChange ReadChange(ref Input input)
+    private FilterChange ReadChange(ref MessageReader input)
     {
         var step = Read<LayerFilter>(ref input);
         if (input.Flag())

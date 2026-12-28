@@ -3,9 +3,9 @@
 // See license.txt file in the project root for full license information.
 
 using XenoAtom.Collections;
-using static XenoAtom.Drawing.Processes.Resources;
+using static XenoAtom.Drawing.MessageResources;
 
-namespace XenoAtom.Drawing.Processes;
+namespace XenoAtom.Drawing;
 
 public sealed partial class PictureWriter
 {
@@ -85,9 +85,9 @@ public sealed partial class PictureWriter
         _out.Number(channel.AlternateOffset);
     }
 
-    internal void Update(Resource item)
+    internal void Update(MessageResource item)
     {
-        if (item.Updated == _resources.Sequence || item.Kind == Record.External)
+        if (item.Updated == _resources.Sequence || item.Kind == MessageRecord.External)
         {
             return;
         }
@@ -112,7 +112,7 @@ public sealed partial class PictureWriter
             item.Content = content;
             item.Area = area;
             _resources.Changed = true;
-            _out.Byte((byte)Record.SetSlot);
+            _out.Byte((byte)MessageRecord.SetSlot);
             _out.UInt(item.Id);
             _out.UInt(content?.Id ?? 0);
             _out.Rect(area);
@@ -126,7 +126,7 @@ public sealed partial class PictureWriter
             {
                 return;
             }
-            _out.Byte((byte)Record.Pixels);
+            _out.Byte((byte)MessageRecord.Pixels);
             _out.UInt(item.Id);
             _out.Rect(area);
             var pixel = bitmap.Format.BytesPerPixel;
@@ -141,11 +141,11 @@ public sealed partial class PictureWriter
 
 public sealed partial class PictureLoader
 {
-    private UnsafeList<(Resource Item, Rect32 Area, int Remaining)> _changes = new();
+    private UnsafeList<(MessageResource Item, Rect32 Area, int Remaining)> _changes = new();
 
     private UnsafeList<(ImageSlot Slot, ImageSource Image)> _external = new();
 
-    private ImagePattern ReadPattern(ref Input input) => new(Read<ImageSource>(ref input))
+    private ImagePattern ReadPattern(ref MessageReader input) => new(Read<ImageSource>(ref input))
     {
         Source = input.OptionalRect(),
         Transform = input.Transform(),
@@ -155,13 +155,13 @@ public sealed partial class PictureLoader
         MaxHeadroom = input.OptionalNumber(),
     };
 
-    private ImageSource ReadImage(ref Input input, Record kind)
+    private ImageSource ReadImage(ref MessageReader input, MessageRecord kind)
     {
         var size = input.Dimensions();
         switch (kind)
         {
-            case Record.Bitmap:
-            case Record.Writable:
+            case MessageRecord.Bitmap:
+            case MessageRecord.Writable:
                 var format = (BitmapFormat)input.Tag((int)BitmapFormat.Rgba8DisplayP3);
                 var alpha = (BitmapAlpha)input.Tag((int)BitmapAlpha.PremultipliedEncoded);
                 var peak = input.OptionalNumber();
@@ -169,21 +169,21 @@ public sealed partial class PictureLoader
                 Require((format.HasAlpha || alpha == BitmapAlpha.Opaque) && count <= input.Left.Length / format.BytesPerPixel);
                 var pixels = input.Take((int)count * format.BytesPerPixel);
                 Charge(pixels.Length);
-                if (kind == Record.Bitmap)
+                if (kind == MessageRecord.Bitmap)
                 {
                     return new Bitmap(size, format, alpha, pixels) { PeakLuminance = peak };
                 }
                 var bitmap = new WritableBitmap(size, format, alpha) { PeakLuminance = peak };
                 bitmap.Write(new Rect32(Point32.Zero, size), pixels, bitmap.Stride);
                 return bitmap;
-            case Record.Slot:
+            case MessageRecord.Slot:
                 return new ImageSlot(size);
-            case Record.PictureImage:
+            case MessageRecord.PictureImage:
                 return new PictureImage(Read<Picture>(ref input), input.Rect(), size)
                 {
                     BlendSpace = input.Flag() ? (BlendSpace)input.Tag((int)BlendSpace.EncodedDisplayP3) : null,
                 };
-            case Record.GainMap:
+            case MessageRecord.GainMap:
                 var original = Read<Bitmap>(ref input);
                 Require(original.Size == size);
                 return new GainMapImage(original, Read<Bitmap>(ref input), new GainMapMetadata
@@ -195,7 +195,7 @@ public sealed partial class PictureLoader
                     AlternateHeadroom = input.Number(),
                     Primaries = (ColorPrimaries)input.Tag((int)ColorPrimaries.Rec2020),
                 });
-            case Record.External:
+            case MessageRecord.External:
                 Current.Handle = unchecked((ulong)input.Long());
                 return new ImageSlot(size);
             default:
@@ -203,7 +203,7 @@ public sealed partial class PictureLoader
         }
     }
 
-    private static GainMapChannel ReadChannel(ref Input input) => new()
+    private static GainMapChannel ReadChannel(ref MessageReader input) => new()
     {
         MinStops = input.Number(),
         MaxStops = input.Number(),
@@ -212,14 +212,14 @@ public sealed partial class PictureLoader
         AlternateOffset = input.Number(),
     };
 
-    private void ReadChange(ref Input input, Record kind)
+    private void ReadChange(ref MessageReader input, MessageRecord kind)
     {
         var item = _resources.Find(input.UInt());
         Require(item.Updated != _resources.Sequence);
         item.Updated = _resources.Sequence;
-        if (kind == Record.SetSlot)
+        if (kind == MessageRecord.SetSlot)
         {
-            Require(item.Kind == Record.Slot);
+            Require(item.Kind == MessageRecord.Slot);
             var id = input.UInt();
             var content = id == 0 ? null : _resources.Find(id);
             Require(content is null || content.Value is ImageSource);
@@ -231,7 +231,7 @@ public sealed partial class PictureLoader
         }
         else
         {
-            Require(item.Kind == Record.Writable && item.Value is WritableBitmap);
+            Require(item.Kind == MessageRecord.Writable && item.Value is WritableBitmap);
             var bitmap = (WritableBitmap)item.Value;
             var area = input.Area();
             Require(!area.IsEmpty && new Rect32(Point32.Zero, bitmap.Size).Contains(area));
@@ -248,7 +248,7 @@ public sealed partial class PictureLoader
         }
         foreach (var item in _resources.Live)
         {
-            if (item.Kind != Record.External || item.Value is not ImageSlot slot || slot.GetContent(out _) is not null || GetImage is null)
+            if (item.Kind != MessageRecord.External || item.Value is not ImageSlot slot || slot.GetContent(out _) is not null || GetImage is null)
             {
                 continue;
             }

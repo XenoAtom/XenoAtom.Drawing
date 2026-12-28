@@ -6,7 +6,7 @@ using System.Buffers;
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
 
-namespace XenoAtom.Drawing.Processes;
+namespace XenoAtom.Drawing;
 
 /// <summary>Writes a sequence of pictures for one <see cref="PictureLoader"/> of the same build.</summary>
 /// <remarks>
@@ -16,24 +16,24 @@ namespace XenoAtom.Drawing.Processes;
 /// </remarks>
 public sealed partial class PictureWriter
 {
-    private readonly Output _out = new();
+    private readonly MessageWriter _out = new();
 
-    private readonly Resources _resources = new();
+    private readonly MessageResources _resources = new();
 
-    private readonly ConditionalWeakTable<object, Resource> _known = new();
+    private readonly ConditionalWeakTable<object, MessageResource> _known = new();
 
-    private UnsafeDictionary<Stroke, Resource> _dashes = new();
+    private UnsafeDictionary<Stroke, MessageResource> _dashes = new();
 
     private UnsafeList<(object Value, bool Ready)> _pending = new();
 
     private UnsafeList<ImageSource> _samples = new();
 
-    private Resource? _current;
+    private MessageResource? _current;
     private bool _discover;
     private bool _failed;
     private bool _busy;
 
-    internal Resources Table => _resources;
+    internal MessageResources Table => _resources;
 
     /// <summary>Gets the function that gives a number of the application for a video, surface view, snapshot or texture.</summary>
     /// <remarks>Keep the association while the image can be used. The receiving application checks each number.</remarks>
@@ -60,12 +60,12 @@ public sealed partial class PictureWriter
         {
             _out.Target = output;
             Span<byte> stamp = stackalloc byte[16];
-            Resources.Build.TryWriteBytes(stamp);
+            MessageResources.Build.TryWriteBytes(stamp);
             _out.Bytes(stamp);
             _out.Long(checked(++_resources.Sequence));
             var root = Define(picture);
             _resources.Finish(root, this);
-            _out.Byte((byte)Record.Frame);
+            _out.Byte((byte)MessageRecord.Frame);
             _out.UInt(root.Id);
             GC.KeepAlive(picture);
         }
@@ -84,7 +84,7 @@ public sealed partial class PictureWriter
         }
     }
 
-    private Resource? Known(object value)
+    private MessageResource? Known(object value)
     {
         if (value is Stroke stroke)
         {
@@ -93,9 +93,9 @@ public sealed partial class PictureWriter
         return _known.TryGetValue(value, out var found) ? found : null;
     }
 
-    internal void Forget(Resource item)
+    internal void Forget(MessageResource item)
     {
-        if (item.Kind == Record.Dashes && item.Value is Stroke stroke)
+        if (item.Kind == MessageRecord.Dashes && item.Value is Stroke stroke)
         {
             _dashes.Remove(stroke);
         }
@@ -107,7 +107,7 @@ public sealed partial class PictureWriter
 
     // Visit inputs before their user without putting a chain of picture images on the call stack.
     // The discovery pass uses the same calls to Ref as the write, with output turned off.
-    private Resource Define(object value)
+    private MessageResource Define(object value)
     {
         if (Known(value) is { } found)
         {
@@ -122,7 +122,7 @@ public sealed partial class PictureWriter
                 continue;
             }
             var kind = Kind(part);
-            if (!ready && kind is Record.Picture or Record.Pattern or Record.PictureImage or Record.GainMap or Record.Filter or Record.Run)
+            if (!ready && kind is MessageRecord.Picture or MessageRecord.Pattern or MessageRecord.PictureImage or MessageRecord.GainMap or MessageRecord.Filter or MessageRecord.Run)
             {
                 _pending.Add((part, true));
                 var target = _out.Target;
@@ -152,27 +152,27 @@ public sealed partial class PictureWriter
         return Known(value) ?? throw new InvalidOperationException("The root was not defined.");
     }
 
-    private static Record Kind(object value) => value switch
+    private static MessageRecord Kind(object value) => value switch
     {
-        Picture => Record.Picture,
-        GeometryPath => Record.Path,
-        Stroke => Record.Dashes,
-        Gradient => Record.Gradient,
-        ImagePattern => Record.Pattern,
-        Bitmap => Record.Bitmap,
-        WritableBitmap => Record.Writable,
-        ImageSlot => Record.Slot,
-        PictureImage => Record.PictureImage,
-        GainMapImage => Record.GainMap,
-        ImageSource => Record.External,
-        GlyphSource => Record.Font,
-        string => Record.Text,
-        GlyphRun => Record.Run,
-        LayerFilter => Record.Filter,
+        Picture => MessageRecord.Picture,
+        GeometryPath => MessageRecord.Path,
+        Stroke => MessageRecord.Dashes,
+        Gradient => MessageRecord.Gradient,
+        ImagePattern => MessageRecord.Pattern,
+        Bitmap => MessageRecord.Bitmap,
+        WritableBitmap => MessageRecord.Writable,
+        ImageSlot => MessageRecord.Slot,
+        PictureImage => MessageRecord.PictureImage,
+        GainMapImage => MessageRecord.GainMap,
+        ImageSource => MessageRecord.External,
+        GlyphSource => MessageRecord.Font,
+        string => MessageRecord.Text,
+        GlyphRun => MessageRecord.Run,
+        LayerFilter => MessageRecord.Filter,
         _ => throw new NotSupportedException("Unknown picture resource."),
     };
 
-    private Resource Current => _current ?? throw new InvalidOperationException("No definition is open.");
+    private MessageResource Current => _current ?? throw new InvalidOperationException("No definition is open.");
 
     private void Charge(long bytes)
     {

@@ -4,6 +4,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\XenoAtom.Drawing.Processes\XenoAtom.Drawing.Processes.csproj" />
+    <ProjectReference Include="..\..\src\XenoAtom.Drawing\XenoAtom.Drawing.csproj" />
   </ItemGroup>
 </Project>

@@ -5,12 +5,12 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Numerics;
-using static XenoAtom.Drawing.Processes.Resources;
+using static XenoAtom.Drawing.MessageResources;
 
-namespace XenoAtom.Drawing.Processes;
+namespace XenoAtom.Drawing;
 
 // The only things copied as bytes are pixel rows and UTF-16 code units. No private layouts or padding cross the boundary.
-internal partial class Output
+internal partial class MessageWriter
 {
     internal IBufferWriter<byte>? Target;
 
@@ -184,7 +184,7 @@ internal partial class Output
     }
 }
 
-internal ref partial struct Input(ReadOnlySpan<byte> bytes)
+internal ref partial struct MessageReader(ReadOnlySpan<byte> bytes)
 {
     internal ReadOnlySpan<byte> Left = bytes;
 

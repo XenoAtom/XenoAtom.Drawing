@@ -11,11 +11,11 @@ You need .NET 11.
 
 | Package | What it does |
 | :--- | :--- |
-| `XenoAtom.Drawing` | Records pictures, and draws them without a GPU |
+| `XenoAtom.Drawing` | Records pictures, draws them without a GPU, and sends them to another process |
 | `XenoAtom.Drawing.Vulkan` | Draws on the GPU, into a window or a texture |
 | `XenoAtom.Drawing.Text` | Finds fonts, and lays out text in any script |
 | `XenoAtom.Drawing.Text.Words` | Finds the words of Thai, Lao, Khmer and Burmese |
-| `XenoAtom.Drawing.Processes` | Sends pictures to another process |
+| `XenoAtom.Drawing.Primitives` | Points, rectangles, colors, paths and strokes. It comes with the others |
 
 Each package brings the ones it needs. All of them work with NativeAOT and trimming.
 

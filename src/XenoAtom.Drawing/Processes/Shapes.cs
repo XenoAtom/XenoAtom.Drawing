@@ -3,9 +3,9 @@
 // See license.txt file in the project root for full license information.
 
 using System.Runtime.InteropServices;
-using static XenoAtom.Drawing.Processes.Resources;
+using static XenoAtom.Drawing.MessageResources;
 
-namespace XenoAtom.Drawing.Processes;
+namespace XenoAtom.Drawing;
 
 public sealed partial class PictureWriter
 {
@@ -117,7 +117,7 @@ public sealed partial class PictureWriter
 
 public sealed partial class PictureLoader
 {
-    private GeometryPath ReadPath(ref Input input)
+    private GeometryPath ReadPath(ref MessageReader input)
     {
         var verbs = input.Count(1);
         var points = input.Int();
@@ -129,9 +129,9 @@ public sealed partial class PictureLoader
         return input.Path(verbs, points);
     }
 
-    private Stroke ReadStroke(ref Input input) => input.Flag() ? Read<Stroke>(ref input) : ReadLineStyle(ref input);
+    private Stroke ReadStroke(ref MessageReader input) => input.Flag() ? Read<Stroke>(ref input) : ReadLineStyle(ref input);
 
-    private Stroke ReadDashes(ref Input input)
+    private Stroke ReadDashes(ref MessageReader input)
     {
         var style = ReadLineStyle(ref input);
         var count = input.Count(8);
@@ -145,7 +145,7 @@ public sealed partial class PictureLoader
         return style with { Dashes = dashes };
     }
 
-    private static Stroke ReadLineStyle(ref Input input) => new(input.Number())
+    private static Stroke ReadLineStyle(ref MessageReader input) => new(input.Number())
     {
         Cap = (LineCap)input.Tag((int)LineCap.Square),
         Join = (LineJoin)input.Tag((int)LineJoin.Bevel),
@@ -153,7 +153,7 @@ public sealed partial class PictureLoader
         DashOffset = input.Number(),
     };
 
-    private Gradient ReadGradient(ref Input input)
+    private Gradient ReadGradient(ref MessageReader input)
     {
         var space = (ColorSpace)input.Tag((int)ColorSpace.Rec2020);
         ColorSpace? gamut = input.Flag() ? (ColorSpace)input.Tag((int)ColorSpace.Rec2020) : null;
@@ -186,7 +186,7 @@ public sealed partial class PictureLoader
     }
 }
 
-internal partial class Output
+internal partial class MessageWriter
 {
     internal void Path(GeometryPath path)
     {
@@ -200,12 +200,12 @@ internal partial class Output
     }
 }
 
-internal ref partial struct Input
+internal ref partial struct MessageReader
 {
     internal GeometryPath Path(int verbs, int points)
     {
         var steps = Take(verbs);
-        var coordinates = new Input(Take(checked(points * 16)));
+        var coordinates = new MessageReader(Take(checked(points * 16)));
         var builder = new PathBuilder();
         var open = false;
         foreach (var step in steps)
