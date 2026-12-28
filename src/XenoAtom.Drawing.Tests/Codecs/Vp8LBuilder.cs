@@ -117,9 +117,33 @@ internal sealed class Vp8LBuilder
         }
         builder._bytes.AddRange(new byte[groupCount * 4 * 4 + 1]); // The highest bit of a code comes first, so all of these symbols are 0
         return [.. builder._bytes];
-
-        static int ReverseBits(byte value) => (int)((value * 0x0202020202UL & 0x010884422010UL) % 1023);
     }
+
+    /// <summary>Writes one row of literals with eight bits per color component and a single symbol for the alpha of the whole row.</summary>
+    public static byte[] CreateWithConstantAlpha(ReadOnlySpan<uint> pixels)
+    {
+        var builder = new Vp8LBuilder(new());
+        builder.Write(0x2F, 8);
+        builder.Write(pixels.Length - 1, 14);
+        builder.Write(0, 14);
+        builder.Write(1, 4); // Alpha, even when all pixels are opaque
+        builder.Write(0, 3); // No transform, cache or image of group numbers
+        builder.WriteUniformCode(256 + 24);
+        builder.WriteUniformCode(256);
+        builder.WriteUniformCode(256);
+        builder.Write(0b101, 3);
+        builder.Write((int)(pixels[0] >> 24), 8);
+        builder.Write(0b0001, 4); // One distance
+        foreach (var pixel in pixels)
+        {
+            builder.Write(ReverseBits((byte)(pixel >> 8)), 8);
+            builder.Write(ReverseBits((byte)(pixel >> 16)), 8);
+            builder.Write(ReverseBits((byte)pixel), 8);
+        }
+        return [.. builder._bytes];
+    }
+
+    private static int ReverseBits(byte value) => (int)((value * 0x0202020202UL & 0x010884422010UL) % 1023);
 
     // A code whose first 256 symbols have 8 bits each
     private void WriteUniformCode(int symbolCount)

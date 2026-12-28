@@ -55,8 +55,8 @@ internal sealed class Vp8LCodes : IDisposable
         /// <summary>Whether red, blue and alpha are always the same, so that they need no bits.</summary>
         public bool HasConstantColor;
 
-        /// <summary>Red, blue and alpha if they are always the same.</summary>
-        public uint ConstantColor;
+        /// <summary>The constant alpha, and also red and blue when <see cref="HasConstantColor"/> is true. Other bytes are zero.</summary>
+        public uint ConstantChannels;
     }
 
     public ref readonly Group GetGroup(int index) => ref _groups[index];
@@ -108,11 +108,16 @@ internal sealed class Vp8LCodes : IDisposable
             {
                 return false;
             }
-            if (isUsed && (group.Red.Mask | group.Blue.Mask | group.Alpha.Mask) == 0)
+            if (isUsed && group.Alpha.Mask == 0)
             {
-                group.HasConstantColor = true;
+                // In a photo the alpha often needs no bits even when every pixel has a different color.
                 var tables = _tables.Span;
-                group.ConstantColor = (uint)(tables[group.Alpha.Start] >> 8) << 24 | (uint)(tables[group.Red.Start] >> 8) << 16 | (uint)(tables[group.Blue.Start] >> 8);
+                group.ConstantChannels = (uint)(tables[group.Alpha.Start] >> 8) << 24;
+                if ((group.Red.Mask | group.Blue.Mask) == 0)
+                {
+                    group.HasConstantColor = true;
+                    group.ConstantChannels |= (uint)(tables[group.Red.Start] >> 8) << 16 | (uint)(tables[group.Blue.Start] >> 8);
+                }
             }
             _groups.Add(group);
         }

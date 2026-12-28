@@ -176,20 +176,19 @@ internal sealed class Vp8LPixels : IDisposable
             var symbol = Vp8LCodes.Read(ref bits, ref tables, group.Green);
             if (symbol < 256)
             {
-                var color = (uint)symbol << 8;
-                if (group.HasConstantColor)
-                {
-                    color |= group.ConstantColor;
-                }
-                else
+                var color = (uint)symbol << 8 | group.ConstantChannels;
+                if (!group.HasConstantColor)
                 {
                     color |= (uint)Vp8LCodes.Read(ref bits, ref tables, group.Red) << 16;
                     color |= (uint)Vp8LCodes.Read(ref bits, ref tables, group.Blue);
-                    if (bits.Count < 15)
+                    if (group.Alpha.Mask != 0)
                     {
-                        bits.Fill(data);
+                        if (bits.Count < 15)
+                        {
+                            bits.Fill(data);
+                        }
+                        color |= (uint)Vp8LCodes.Read(ref bits, ref tables, group.Alpha) << 24;
                     }
-                    color |= (uint)Vp8LCodes.Read(ref bits, ref tables, group.Alpha) << 24;
                 }
                 if (bits.IsExhausted)
                 {

@@ -117,6 +117,27 @@ public sealed class WebPTests
     }
 
     [TestMethod]
+    public void LosslessLiterals_WithConstantAlpha()
+    {
+        var random = new Random(17);
+        foreach (var alpha in new byte[] { 0, 127, 255 })
+        {
+            var pixels = new uint[257];
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = (uint)alpha << 24 | (uint)random.Next(1 << 24);
+            }
+            var content = Vp8LBuilder.CreateWithConstantAlpha(pixels);
+            var file = new WebPBuilder().AddChunk("VP8L", content).ToArray();
+            Assert.IsTrue(ToRgba(pixels, hasAlpha: true).AsSpan().SequenceEqual(Bitmap.Decode(file).Pixels));
+
+            // Alpha needs no bits, but blue still needs all eight.
+            var shortFile = new WebPBuilder().AddChunk("VP8L", content.AsSpan(0, content.Length - 1)).ToArray();
+            Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(shortFile)).Error);
+        }
+    }
+
+    [TestMethod]
     public void LosslessImages_OfARandomEncoder()
     {
         var random = new Random(1);
