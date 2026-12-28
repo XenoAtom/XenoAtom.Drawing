@@ -17,7 +17,7 @@ The public website, <https://xenoatom.github.io/drawing>, built with [lunet](htt
 | `img/gallery/*.png` | Drawn by `dotnet run --project samples/Gallery -c Release -- docs`. A test compares them with the sample |
 | `img/web/*.webp` | Smaller copies for the front page and the gallery, made by `eng/images/web.sh` |
 | `img/*.png` | The small pictures of the guide |
-| `img/benchmarks.svg` | The chart of `docs/benchmarks.md`. `eng/images/benchmarks.py` draws it from the reports, and prints the table |
+| `img/benchmarks.svg` | The chart of `docs/benchmarks.md`. `eng/images/benchmarks.py` draws it from the reports, and prints the numbers of the page |
 | `.lunet/layouts`, `.lunet/css`, `.lunet/js` | The look, over the [template of XenoAtom](https://github.com/XenoAtom/lunet_template): the header and the footer, the front page, the gallery |
 | `config.scriban` | The name, the address, and the projects of the API reference |
 | `../src/*/apidocs/*.md` | What the API reference says about each namespace. `<xref:XenoAtom.Drawing.Picture>` is a link to a type. If several projects have a namespace, lunet only reads the file of the first one in `config.scriban` |

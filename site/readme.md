@@ -152,7 +152,7 @@ layout.Draw(recorder, new PointF64(112, 92)); // the text
     <div><dt>28 blend modes</dt><dd>Mixed as light, or exactly as a browser does it.</dd></div>
     <div><dt>NativeAOT</dt><dd>Ready for it, and for trimming, without a warning.</dd></div>
   </dl>
-  <p><a href="{{ docs }}benchmarks/">Compare the speed with Skia</a></p>
+  <p><a href="{{ docs }}benchmarks/">Faster than Skia in most scenes, with more exact edges</a></p>
 </section>
 <section class="closing">
   <img src="{{ web }}lake.webp" alt="" loading="lazy" decoding="async">

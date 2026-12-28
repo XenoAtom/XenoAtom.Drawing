@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Draws the chart of site/docs/benchmarks.md, and prints its table, from the reports of `dotnet run -c Release -- all`.
+"""Draws the chart of site/docs/benchmarks.md, and prints its tables, from the reports of `dotnet run -c Release -- all`.
 
     eng/images/benchmarks.py "Apple M4 Pro=m4.md" "GeForce RTX 4070=rtx.md" "Radeon RX 7600 XT=rx.md"
 
 A number is the time of the fastest of the three renderers of Skia, divided by ours. The time is the one of the processor and of the GPU together.
+The last lines also compare with the most exact renderer of Skia. The other two take 4 samples for each pixel.
 """
 
 import math
@@ -20,6 +21,7 @@ PANELS = ['The same picture again', 'Everything changes or moves']
 COLORS = ['#4649d6', '#e0672f', '#0f9b8e']  # Also apart for people who see fewer colors
 INK, MUTED, LINE = '#1a2145', '#5f6888', '#e1e4f0'
 OURS = 'XenoAtom'
+MOST_EXACT = 'Skia Graphite, exact edges'
 
 
 def read_table(text, heading):
@@ -36,14 +38,14 @@ def read_table(text, heading):
     return rows
 
 
-def read_ratios(path):
-    """Returns, for each scene, one number for each panel."""
+def read_ratios(path, skia='Skia'):
+    """Returns, for each scene, one number for each panel. It compares with the fastest renderer whose name starts this way."""
     text = Path(path).read_text(encoding='utf-8')
     gpu, processor = read_table(text, 'The scenes: the GPU'), read_table(text, 'The scenes: the processor')
 
     def ratio(key):
         times = {name: gpu[key][name] + processor[key][name] for name in gpu[key] if name in processor[key]}
-        return min(time for name, time in times.items() if name.startswith('Skia')) / times[OURS]
+        return min(time for name, time in times.items() if name.startswith(skia)) / times[OURS]
 
     return {scene: (ratio((scene, 'nothing')), ratio((scene, 'what moves' if (scene, 'what moves') in gpu else 'all'))) for scenes in GROUPS.values() for scene in scenes}
 
@@ -96,15 +98,21 @@ def print_table(devices):
     print('| :--- |' + ' ---: |' * 2 * len(names))
     for scene in next(iter(devices.values())):
         print(f'| {scene} | ' + ' | '.join(f'{devices[name][scene][index]:.2f}×' for index in range(2) for name in names) + ' |')
-    for index, title in enumerate(PANELS):
+
+
+def print_summary(title, devices):
+    for index, panel in enumerate(PANELS):
         for name, ratios in devices.items():
             values = sorted(ratio[index] for ratio in ratios.values())
-            print(f'{title}, {name}: faster in {sum(value > 1 for value in values)} of {len(values)}, median {values[len(values) // 2]:.2f}×')
+            print(f'{title}. {panel}, {name}: faster in {sum(value > 1 for value in values)} of {len(values)}, median {values[len(values) // 2]:.2f}×')
 
 
-reports = {name: read_ratios(path) for name, path in (argument.split('=', 1) for argument in sys.argv[1:])}
-if len(reports) != len(COLORS):
+paths = dict(argument.split('=', 1) for argument in sys.argv[1:])
+if len(paths) != len(COLORS):
     sys.exit(__doc__)
+reports = {name: read_ratios(path) for name, path in paths.items()}
 output = Path(__file__).resolve().parents[2] / 'site' / 'img' / 'benchmarks.svg'
 output.write_text(draw(reports), encoding='utf-8')
 print_table(reports)
+print_summary('The fastest Skia', reports)
+print_summary(MOST_EXACT, {name: read_ratios(path, MOST_EXACT) for name, path in paths.items()})
