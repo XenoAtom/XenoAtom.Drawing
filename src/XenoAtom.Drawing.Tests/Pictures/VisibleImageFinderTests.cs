@@ -244,7 +244,9 @@ public sealed class VisibleImageFinderTests
         }
         recorder.Draw(inside);
         var target = new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
-        var result = new BitmapRenderer().Render(target, recorder.Finish(), new RenderOptions { Background = Colors.White });
+
+        // Also with the small stack of a thread on Windows, and without SIMD, where each level needs more of it.
+        var result = NewThread.Run(1 << 20, () => new BitmapRenderer().Render(target, recorder.Finish(), new RenderOptions { Background = Colors.White }));
         Assert.AreEqual(RenderLimitKinds.None, result.OmittedBy);
         Assert.AreEqual((ColorRgba8)Colors.Red, MemoryMarshal.Cast<byte, ColorRgba8>(target.ToBitmap().Pixels)[s_size.Width * 40 + 60]);
     }

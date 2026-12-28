@@ -77,18 +77,29 @@ internal sealed partial class CellFrame
     private void AddLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ref readonly var layer = ref content.GetLayer(command);
-        var (style, filter, bounds) = (layer.Style, layer.Style.Filter, content.GetBoundsInPixels(layer, transform));
-        if (content.IsOnlyMoved(command))
+        if (!content.IsOnlyMoved(command))
         {
-            if (style.ReachesOut || !RectF64.Intersect(bounds, Clips[clip].Rect).IsEmpty)
-            {
-                var isSharp = _isSharp;
-                _isSharp |= style.HasSharpEdges;
-                Add(content.GetContent(layer), transform, clip);
-                _isSharp = isSharp;
-            }
-            return;
+            AddLayerWithPixels(content, command, layer, transform, clip);
         }
+        else if (layer.Style.ReachesOut || IsInClip(content, layer, transform, clip))
+        {
+            var isSharp = _isSharp;
+            _isSharp |= layer.Style.HasSharpEdges;
+            Add(content.GetContent(layer), transform, clip);
+            _isSharp = isSharp;
+        }
+    }
+
+    // There can be any number of layers in each other that only move what is in them. So these two are methods of their own: they need much of the stack,
+    // most of all without SIMD, and give it back before the next level.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool IsInClip(in PictureContent content, in PictureLayer layer, in Matrix3x2F64 transform, int clip)
+        => !RectF64.Intersect(content.GetBoundsInPixels(layer, transform), Clips[clip].Rect).IsEmpty;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddLayerWithPixels(in PictureContent content, in PictureCommand command, in PictureLayer layer, in Matrix3x2F64 transform, int clip)
+    {
+        var (style, filter) = (layer.Style, layer.Style.Filter);
         var hasBackdrop = content.TryGetBackdropOfLayer(layer, out _);
         _below = hasBackdrop ? GetBelow(transform) : null;
         var options = new CellLayer
@@ -97,7 +108,7 @@ internal sealed partial class CellFrame
             Opacity = command.Opacity, BlendMode = style.BlendMode, Filter = CreateFilter(content, filter), IsSeamless = style.IsSeamless,
             Steps = filter, InnerBounds = layer.Bounds, ClipReach = layer.ClipReach, HasBackdrop = hasBackdrop,
         };
-        AddLayer(content.GetContent(layer), bounds, options, transform, clip);
+        AddLayer(content.GetContent(layer), content.GetBoundsInPixels(layer, transform), options, transform, clip);
     }
 
     private CellFilter CreateFilter(in PictureContent content, in PictureLayerFilter filter)
