@@ -48,15 +48,7 @@ internal static class PointKernels
     private readonly struct Affine(Vector128<double> row0, Vector128<double> row1, Vector128<double> row2) : ITransform
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public Vector128<double> Transform(Vector128<double> point)
-        {
-            if (AdvSimd.Arm64.IsSupported)
-            {
-                // One instruction multiplies by one number of a vector. The JIT does not find it by itself.
-                return AdvSimd.Arm64.MultiplyBySelectedScalar(row0, point, 0) + AdvSimd.Arm64.MultiplyBySelectedScalar(row1, point, 1) + row2;
-            }
-            return row0 * point.ToScalar() + row1 * point.GetElement(1) + row2;
-        }
+        public Vector128<double> Transform(Vector128<double> point) => VectorHelper.MultiplyRow(point, row0, row1) + row2;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Vector256<double> Transform(Vector256<double> points)

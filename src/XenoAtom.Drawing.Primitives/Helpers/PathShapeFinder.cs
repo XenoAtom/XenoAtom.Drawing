@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.Intrinsics;
+
 namespace XenoAtom.Drawing.Helpers;
 
 /// <summary>Recognizes simple shapes in the points of a path.</summary>
@@ -227,7 +229,7 @@ internal static class PathShapeFinder
             return true;
         }
 
-        private readonly bool IsNear(PointF64 left, PointF64 right) => Math.Abs(left.X - right.X) <= _tolerance && Math.Abs(left.Y - right.Y) <= _tolerance;
+        private readonly bool IsNear(PointF64 left, PointF64 right) => Vector128.LessThanOrEqualAll(Vector128.Abs((left - right).Vector), Vector128.Create(_tolerance));
 
         private readonly Point32 GetDirection(SizeF64 vector) => new(GetSign(vector.Width), GetSign(vector.Height));
 

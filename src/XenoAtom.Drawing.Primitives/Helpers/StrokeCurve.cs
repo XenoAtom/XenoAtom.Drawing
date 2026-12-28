@@ -261,8 +261,9 @@ internal readonly struct StrokeCurve
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private Vector128<double> GetSpeeds(Vector128<double> t)
     {
-        var x = Vector128.Create(X1.Width) + (Vector128.Create(X2.Width * 2) + Vector128.Create(X3.Width * 3) * t) * t;
-        var y = Vector128.Create(X1.Height) + (Vector128.Create(X2.Height * 2) + Vector128.Create(X3.Height * 3) * t) * t;
+        Vector128<double> x1 = X1.Vector, x2 = X2.Vector * 2, x3 = X3.Vector * 3;
+        var x = VectorHelper.RepeatFirst(x1) + (VectorHelper.RepeatFirst(x2) + VectorHelper.RepeatFirst(x3) * t) * t;
+        var y = VectorHelper.RepeatSecond(x1) + (VectorHelper.RepeatSecond(x2) + VectorHelper.RepeatSecond(x3) * t) * t;
         return Vector128.Sqrt(x * x + y * y);
     }
 

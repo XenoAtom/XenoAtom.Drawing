@@ -414,7 +414,7 @@ internal partial struct StrokeOutline
             Vector128<float> dx = x1x + (x2x + x3t) * t, dy = x1y + (x2y + y3t) * t;
             var bend = Vector128.Abs(dx * (x2y + y3t + y3t) - dy * (x2x + x3t + x3t));
             var speed2 = dx * dx + dy * dy + Vector128.Create(1e-30f);
-            var turn = Vector128.Min(bend / speed2, largestTurn);
+            var turn = VectorHelper.Min(bend / speed2, largestTurn);
             var density = Vector128.Sqrt(turn * (Vector128.Sqrt(speed2) + radius * turn)) * stepSize;
             density.CopyTo(densities[i..]);
             total += density;

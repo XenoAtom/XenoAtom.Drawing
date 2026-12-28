@@ -90,7 +90,7 @@ public readonly struct InsetsF64 : IEquatable<InsetsF64>, ISpanFormattable, ISpa
     public SizeF64 Size
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => new(Left + Right, Top + Bottom);
+        get => new(TopLeftVector + BottomRightVector);
     }
 
     /// <summary>Interpolates between two values, each distance in a straight line.</summary>
@@ -188,7 +188,7 @@ public readonly struct InsetsF64 : IEquatable<InsetsF64>, ISpanFormattable, ISpa
 
     /// <summary>Compares two values. Distances of <c>NaN</c> are never equal.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static bool operator ==(InsetsF64 left, InsetsF64 right) => Vector128.EqualsAll(left.TopLeftVector, right.TopLeftVector) && Vector128.EqualsAll(left.BottomRightVector, right.BottomRightVector);
+    public static bool operator ==(InsetsF64 left, InsetsF64 right) => VectorHelper.IsAllTrue(Vector128.Equals(left.TopLeftVector, right.TopLeftVector) & Vector128.Equals(left.BottomRightVector, right.BottomRightVector));
 
     /// <summary>Compares two values.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

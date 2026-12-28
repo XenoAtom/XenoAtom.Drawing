@@ -38,8 +38,11 @@ internal readonly struct CurveFlattener
     // A few more lines than the bend needs are better than many that fail the check.
     private const double Margin = 1.02;
 
-    private readonly double _x0, _x1, _x2, _x3;
-    private readonly double _y0, _y1, _y2, _y3;
+    // What each power of the parameter is multiplied with, for x and y.
+    private readonly Vector128<double> _power0;
+    private readonly Vector128<double> _power1;
+    private readonly Vector128<double> _power2;
+    private readonly Vector128<double> _power3;
     private readonly PointF64 _end;
 
     // The polynomial of a cubic curve. That of a quadratic one has no third power.
@@ -47,19 +50,19 @@ internal readonly struct CurveFlattener
     public CurveFlattener(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3)
     {
         SizeF64 bend0 = (p0 - p1) + (p2 - p1), bend1 = (p1 - p2) + (p3 - p2);
-        (_x0, _y0) = p0;
-        (_x1, _y1) = (p1 - p0) * 3;
-        (_x2, _y2) = bend0 * 3;
-        (_x3, _y3) = bend1 - bend0;
+        _power0 = p0.Vector;
+        _power1 = ((p1 - p0) * 3).Vector;
+        _power2 = (bend0 * 3).Vector;
+        _power3 = (bend1 - bend0).Vector;
         _end = p3;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public CurveFlattener(PointF64 p0, PointF64 p1, PointF64 p2)
     {
-        (_x0, _y0) = p0;
-        (_x1, _y1) = (p1 - p0) * 2;
-        (_x2, _y2) = (p0 - p1) + (p2 - p1);
+        _power0 = p0.Vector;
+        _power1 = ((p1 - p0) * 2).Vector;
+        _power2 = ((p0 - p1) + (p2 - p1)).Vector;
         _end = p2;
     }
 
@@ -69,13 +72,13 @@ internal readonly struct CurveFlattener
     public double GetStepCount(double tolerance)
     {
         // The second derivative at both ends.
-        double ax = 2 * _x2, ay = 2 * _y2, bx = ax + 6 * _x3, by = ay + 6 * _y3;
+        Vector128<double> a = _power2 * 2, b = a + _power3 * 6;
         if (tolerance is < 1e-60 or > 1e60)
         {
             return GetStepCountOfExtremeSize(tolerance);
         }
-        var bend = Math.Max(ax * ax + ay * ay, bx * bx + by * by);
-        var steps = bend / (64 * tolerance * tolerance);
+        var bends = VectorHelper.SumPairs(a * a, b * b);
+        var steps = VectorHelper.Max(bends.ToScalar(), bends.GetElement(1)) / (64 * tolerance * tolerance);
         return steps <= 1 ? 1 : steps <= double.MaxValue ? Math.Sqrt(Math.Sqrt(steps)) : 0;
     }
 
@@ -83,9 +86,9 @@ internal readonly struct CurveFlattener
     [MethodImpl(MethodImplOptions.NoInlining)]
     private double GetStepCountOfExtremeSize(double tolerance)
     {
-        double ax = 2 * _x2, ay = 2 * _y2, bx = ax + 6 * _x3, by = ay + 6 * _y3;
-        var magnitude = Math.Max(double.Hypot(ax, ay), double.Hypot(bx, by));
-        if (tolerance > 1e290 && !(double.IsFinite(magnitude) && double.IsFinite(_x1) && double.IsFinite(_y1)))
+        SizeF64 a = new(_power2 * 2), b = new(_power2 * 2 + _power3 * 6);
+        var magnitude = Math.Max(double.Hypot(a.Width, a.Height), double.Hypot(b.Width, b.Height));
+        if (tolerance > 1e290 && !(double.IsFinite(magnitude) && new SizeF64(_power1).IsFinite))
         {
             // Even the numbers of the curve are infinite. Its halves have smaller ones.
             return MaxLineCount + 1;
@@ -131,8 +134,8 @@ internal readonly struct CurveFlattener
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool IsLine(double tolerance)
     {
-        double ax = 2 * _x2, ay = 2 * _y2;
-        return IsNear(0, 1, _end.X - _x0, _end.Y - _y0, ax, ay, ax + 6 * _x3, ay + 6 * _y3, tolerance * tolerance);
+        var bend = _power2 * 2;
+        return IsNear(0, 1, _end.Vector - _power0, bend, bend + _power3 * 6, tolerance * tolerance);
     }
 
     // Steps that follow the bend. Returns 0 if equal ones need no more lines.
@@ -144,12 +147,11 @@ internal readonly struct CurveFlattener
         var sampleCount = stepCount <= 8 ? 4 : stepCount <= 16 ? 8 : stepCount <= 32 ? 16 : 32;
         Span<float> densities = stackalloc float[32];
         var scale = 1 / (8 * tolerance);
-        var x1 = Vector128.Create((float)(_x1 * scale));
-        var y1 = Vector128.Create((float)(_y1 * scale));
-        var x2 = Vector128.Create((float)(_x2 * 2 * scale));
-        var y2 = Vector128.Create((float)(_y2 * 2 * scale));
-        var x3 = Vector128.Create((float)(_x3 * 3 * scale));
-        var y3 = Vector128.Create((float)(_y3 * 3 * scale));
+        var speeds = Vector128.Narrow(_power1 * scale, _power2 * 2 * scale);
+        var last = VectorHelper.NarrowLower(_power3 * 3 * scale);
+        Vector128<float> x1 = Vector128.Shuffle(speeds, Vector128.Create(0, 0, 0, 0)), y1 = Vector128.Shuffle(speeds, Vector128.Create(1, 1, 1, 1));
+        Vector128<float> x2 = Vector128.Shuffle(speeds, Vector128.Create(2, 2, 2, 2)), y2 = Vector128.Shuffle(speeds, Vector128.Create(3, 3, 3, 3));
+        Vector128<float> x3 = Vector128.Shuffle(last, Vector128.Create(0, 0, 0, 0)), y3 = Vector128.Shuffle(last, Vector128.Create(1, 1, 1, 1));
         var t = Vector128.Create(0.5f, 1.5f, 2.5f, 3.5f) / sampleCount;
         var next = Vector128.Create(4f / sampleCount);
         var total = Vector128<float>.Zero;
@@ -179,8 +181,8 @@ internal readonly struct CurveFlattener
 
         // Locals, because the result could be the memory of the fields for all the JIT knows.
         var curve = this;
-        double x6 = 6 * _x3, y6 = 6 * _y3, startX = 2 * _x2, startY = 2 * _y2, step1 = 1.0 / lineCount, sample1 = 1.0 / sampleCount;
-        double t0 = 0, x0 = _x0, y0 = _y0, ax = startX, ay = startY;
+        Vector128<double> bendAtStart = curve._power2 * 2, bendGrowth = curve._power3 * 6, from = curve._power0, bend0 = bendAtStart;
+        double t0 = 0, step1 = 1.0 / lineCount, sample1 = 1.0 / sampleCount;
         for (var i = 1; i <= lineCount; i++)
         {
             var target = 1.0;
@@ -204,14 +206,13 @@ internal readonly struct CurveFlattener
                 // Half of a step that fails, until one is good. A quarter of an equal step always is.
                 var t1 = target;
                 PointF64 point;
-                double bx, by;
+                Vector128<double> bend1;
                 while (true)
                 {
                     point = t1 == 1 ? curve._end : curve.GetPoint(t1);
-                    bx = startX + x6 * t1;
-                    by = startY + y6 * t1;
+                    bend1 = bendAtStart + bendGrowth * t1;
                     var step = t1 - t0;
-                    if (curve.IsNear(t0, t1, point.X - x0, point.Y - y0, ax, ay, bx, by, tolerance2) || step * stepCount <= 0.25)
+                    if (curve.IsNear(t0, t1, point.Vector - from, bend0, bend1, tolerance2) || step * stepCount <= 0.25)
                     {
                         break;
                     }
@@ -224,45 +225,55 @@ internal readonly struct CurveFlattener
                     return 0;
                 }
                 result[count++] = point;
-                (t0, x0, y0, ax, ay) = (t1, point.X, point.Y, bx, by);
+                (t0, from, bend0) = (t1, point.Vector, bend1);
             }
         }
         return count;
     }
 
-    // Proves that the line between two parameters is near enough. (x, y) is the way to its end, a and b are the second derivatives at both ends.
+    // Proves that the line between two parameters is near enough. The vectors are the way to its end, and the second derivatives at both ends.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool IsNear(double t0, double t1, double x, double y, double ax, double ay, double bx, double by, double tolerance2)
+    private bool IsNear(double t0, double t1, Vector128<double> way, Vector128<double> bend0, Vector128<double> bend1, double tolerance2)
     {
-        // The difference across the line. Its largest value is exact if the bend is the same at both ends, or 0 at one of them.
+        // The difference across the line, for both ends. Its largest value is exact if the bend is the same at both ends, or 0 at one of them.
         var step2 = (t1 - t0) * (t1 - t0);
-        double acrossA = ax * y - ay * x, acrossB = bx * y - by * x;
-        var largest = double.MaxNative(Math.Abs(acrossA), Math.Abs(acrossB));
-        var across = step2 * (AcrossFactor * largest + (0.125 - AcrossFactor) * double.MaxNative(0, Math.Abs(acrossA + acrossB) - largest));
+        var normal = VectorHelper.Swap(way);
+        var across = VectorHelper.SubtractPairs(bend0 * normal, bend1 * normal);
+        var largest = GetLargest(across);
+        var difference = step2 * (AcrossFactor * largest + (0.125 - AcrossFactor) * double.MaxNative(0, Math.Abs(Vector128.Sum(across)) - largest));
 
         // The speed along the line changes by at most half of the largest second derivative. If that is less than the speed, it stays positive.
-        var along = step2 * 0.5 * double.MaxNative(Math.Abs(ax * x + ay * y), Math.Abs(bx * x + by * y));
-        var length2 = x * x + y * y;
-        if (across * across <= tolerance2 * length2 && (along < length2 || IsForward(t0, t1, x, y)))
+        var along = step2 * 0.5 * GetLargest(VectorHelper.SumPairs(bend0 * way, bend1 * way));
+        var length2 = Vector128.Sum(way * way);
+        if (difference * difference <= tolerance2 * length2 && (along < length2 || IsForward(t0, t1, way)))
         {
             return true;
         }
 
         // The whole difference.
-        return step2 * step2 * Math.Max(ax * ax + ay * ay, bx * bx + by * by) <= 64 * tolerance2;
+        var bends = VectorHelper.SumPairs(bend0 * bend0, bend1 * bend1);
+        return step2 * step2 * VectorHelper.Max(bends.ToScalar(), bends.GetElement(1)) <= 64 * tolerance2;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static double GetLargest(Vector128<double> values)
+        {
+            values = Vector128.Abs(values);
+            return double.MaxNative(values.ToScalar(), values.GetElement(1));
+        }
     }
 
     // Proves that a part of the curve never goes back along its line, also if its speed changes much. The three control points of its
     // derivative say it.
-    private bool IsForward(double t0, double t1, double x, double y)
+    private bool IsForward(double t0, double t1, Vector128<double> way)
     {
-        double x0 = _x1 + (2 * _x2 + 3 * _x3 * t0) * t0, y0 = _y1 + (2 * _y2 + 3 * _y3 * t0) * t0;
-        double x2 = _x1 + (2 * _x2 + 3 * _x3 * t1) * t1, y2 = _y1 + (2 * _y2 + 3 * _y3 * t1) * t1;
-        var half = (t1 - t0) * 0.5;
-        double x1 = x0 + (2 * _x2 + 6 * _x3 * t0) * half, y1 = y0 + (2 * _y2 + 6 * _y3 * t0) * half;
-        return x * x + y * y > 0 && x0 * x + y0 * y >= 0 && x1 * x + y1 * y >= 0 && x2 * x + y2 * y >= 0;
+        var speed0 = _power1 + (_power2 * 2 + _power3 * 3 * t0) * t0;
+        var speed2 = _power1 + (_power2 * 2 + _power3 * 3 * t1) * t1;
+        var speed1 = speed0 + (_power2 * 2 + _power3 * 6 * t0) * ((t1 - t0) * 0.5);
+        return Vector128.Sum(way * way) > 0
+               && Vector128.GreaterThanOrEqualAll(VectorHelper.SumPairs(speed0 * way, speed2 * way), Vector128<double>.Zero)
+               && Vector128.Sum(speed1 * way) >= 0;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private PointF64 GetPoint(double t) => new(_x0 + (_x1 + (_x2 + _x3 * t) * t) * t, _y0 + (_y1 + (_y2 + _y3 * t) * t) * t);
+    private PointF64 GetPoint(double t) => new(_power0 + (_power1 + (_power2 + _power3 * t) * t) * t);
 }

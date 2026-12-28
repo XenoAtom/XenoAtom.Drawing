@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -18,13 +19,18 @@ namespace XenoAtom.Drawing;
 [DebuggerDisplay("[{M11}, {M12}] [{M21}, {M22}] [{M31}, {M32}]")]
 public readonly struct Matrix3x2F32 : IEquatable<Matrix3x2F32>, ISpanFormattable, ISpanParsable<Matrix3x2F32>
 {
-    // Fields, not vectors: a vector would make the size a multiple of 16 bytes.
-    private readonly float _m11;
-    private readonly float _m12;
-    private readonly float _m21;
-    private readonly float _m22;
-    private readonly float _m31;
-    private readonly float _m32;
+    // One Vector2 for each row: a Vector128 would make the size a multiple of 16 bytes, and the JIT keeps a struct with six fields in memory.
+    private readonly Vector2 _row0;
+    private readonly Vector2 _row1;
+    private readonly Vector2 _row2;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private Matrix3x2F32(Vector2 row0, Vector2 row1, Vector2 row2)
+    {
+        _row0 = row0;
+        _row1 = row1;
+        _row2 = row2;
+    }
 
     /// <summary>Creates a matrix from its six numbers.</summary>
     /// <param name="m11">What x adds to x: the horizontal scale.</param>
@@ -36,44 +42,43 @@ public readonly struct Matrix3x2F32 : IEquatable<Matrix3x2F32>, ISpanFormattable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Matrix3x2F32(float m11, float m12, float m21, float m22, float m31, float m32)
     {
-        _m11 = m11;
-        _m12 = m12;
-        _m21 = m21;
-        _m22 = m22;
-        _m31 = m31;
-        _m32 = m32;
+        _row0 = new Vector2(m11, m12);
+        _row1 = new Vector2(m21, m22);
+        _row2 = new Vector2(m31, m32);
     }
 
     /// <summary>Gets the matrix that changes nothing.</summary>
     public static Matrix3x2F32 Identity => new(1, 0, 0, 1, 0, 0);
 
     /// <summary>Gets what x adds to x: the horizontal scale.</summary>
-    public float M11 => _m11;
+    public float M11 => _row0.X;
 
     /// <summary>Gets what x adds to y.</summary>
-    public float M12 => _m12;
+    public float M12 => _row0.Y;
 
     /// <summary>Gets what y adds to x.</summary>
-    public float M21 => _m21;
+    public float M21 => _row1.X;
 
     /// <summary>Gets what y adds to y: the vertical scale.</summary>
-    public float M22 => _m22;
+    public float M22 => _row1.Y;
 
     /// <summary>Gets the horizontal translation.</summary>
-    public float M31 => _m31;
+    public float M31 => _row2.X;
 
     /// <summary>Gets the vertical translation.</summary>
-    public float M32 => _m32;
+    public float M32 => _row2.Y;
 
     /// <summary>Transforms a point.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public PointF32 Transform(PointF32 point) => new(point.X * _m11 + point.Y * _m21 + _m31, point.X * _m12 + point.Y * _m22 + _m32);
+    public PointF32 Transform(PointF32 point) => (PointF32)(_row0 * point.X + _row1 * point.Y + _row2);
 
     /// <summary>Compares the numbers of this matrix with those of another one.</summary>
     /// <remarks>As for every number in .NET, <c>NaN</c> equals <c>NaN</c> here, but not with the operator <c>==</c>.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Equals(Matrix3x2F32 other)
-        => _m11.Equals(other._m11) && _m12.Equals(other._m12) && _m21.Equals(other._m21) && _m22.Equals(other._m22) && _m31.Equals(other._m31) && _m32.Equals(other._m32);
+        => VectorHelper.EqualsLowerOrNaN(_row0.AsVector128Unsafe(), other._row0.AsVector128Unsafe())
+           && VectorHelper.EqualsLowerOrNaN(_row1.AsVector128Unsafe(), other._row1.AsVector128Unsafe())
+           && VectorHelper.EqualsLowerOrNaN(_row2.AsVector128Unsafe(), other._row2.AsVector128Unsafe());
 
     /// <inheritdoc />
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -81,7 +86,7 @@ public readonly struct Matrix3x2F32 : IEquatable<Matrix3x2F32>, ISpanFormattable
 
     /// <inheritdoc />
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public override int GetHashCode() => HashCode.Combine(_m11, _m12, _m21, _m22, _m31, _m32);
+    public override int GetHashCode() => HashCode.Combine(M11, M12, M21, M22, M31, M32);
 
     /// <summary>
     /// Returns the text of this value, such as <c>1, 0, 0, 1, 20, 10.5</c>. It is the same in every culture, and <see cref="Parse(string)"/> reads it.
@@ -157,7 +162,7 @@ public readonly struct Matrix3x2F32 : IEquatable<Matrix3x2F32>, ISpanFormattable
     /// <summary>Compares the numbers of two matrices. <c>NaN</c> is never equal.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool operator ==(in Matrix3x2F32 left, in Matrix3x2F32 right)
-        => left._m11 == right._m11 && left._m12 == right._m12 && left._m21 == right._m21 && left._m22 == right._m22 && left._m31 == right._m31 && left._m32 == right._m32;
+        => left._row0 == right._row0 && left._row1 == right._row1 && left._row2 == right._row2;
 
     /// <summary>Compares the numbers of two matrices.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -165,13 +170,16 @@ public readonly struct Matrix3x2F32 : IEquatable<Matrix3x2F32>, ISpanFormattable
 
     /// <summary>Converts to <see cref="double"/>, without a loss.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static implicit operator Matrix3x2F64(in Matrix3x2F32 value) => new(value._m11, value._m12, value._m21, value._m22, value._m31, value._m32);
+    public static implicit operator Matrix3x2F64(in Matrix3x2F32 value) => Matrix3x2F64.FromRows(value._row0, value._row1, value._row2);
 
     /// <summary>Converts to a <see cref="Matrix3x2"/>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static explicit operator Matrix3x2(in Matrix3x2F32 value) => new(value._m11, value._m12, value._m21, value._m22, value._m31, value._m32);
+    public static explicit operator Matrix3x2(in Matrix3x2F32 value) => Matrix3x2.Create(value._row0, value._row1, value._row2);
 
     /// <summary>Converts from a <see cref="Matrix3x2"/>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static explicit operator Matrix3x2F32(in Matrix3x2 value) => new(value.M11, value.M12, value.M21, value.M22, value.M31, value.M32);
+    public static explicit operator Matrix3x2F32(in Matrix3x2 value) => new(value.X, value.Y, value.Z);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static Matrix3x2F32 FromRows(Vector2 row0, Vector2 row1, Vector2 row2) => new(row0, row1, row2);
 }

@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -52,7 +53,12 @@ public readonly struct PointF32 : IEquatable<PointF32>, ISpanFormattable, ISpanP
     public bool IsFinite
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => float.IsFinite(X) && float.IsFinite(Y);
+        get
+        {
+            // The difference of an infinite number and itself is NaN.
+            var zero = _value - _value;
+            return VectorHelper.IsLowerTrue(Vector128.Equals(zero.AsVector128Unsafe(), Vector128<float>.Zero));
+        }
     }
 
     /// <summary>Gets both numbers.</summary>
@@ -83,16 +89,16 @@ public readonly struct PointF32 : IEquatable<PointF32>, ISpanFormattable, ISpanP
 
     /// <summary>Gets the smaller coordinates of two values, each one for itself. <c>NaN</c> stays <c>NaN</c>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static PointF32 Min(PointF32 left, PointF32 right) => new(Vector2.Min(left._value, right._value));
+    public static PointF32 Min(PointF32 left, PointF32 right) => new(VectorHelper.Min(left._value.AsVector128Unsafe(), right._value.AsVector128Unsafe()).AsVector2());
 
     /// <summary>Gets the larger coordinates of two values, each one for itself. <c>NaN</c> stays <c>NaN</c>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static PointF32 Max(PointF32 left, PointF32 right) => new(Vector2.Max(left._value, right._value));
+    public static PointF32 Max(PointF32 left, PointF32 right) => new(VectorHelper.Max(left._value.AsVector128Unsafe(), right._value.AsVector128Unsafe()).AsVector2());
 
     /// <summary>Compares this value with another one.</summary>
     /// <remarks>As for every number in .NET, a coordinate of <c>NaN</c> equals another one here, but not with the operator <c>==</c>.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Equals(PointF32 other) => X.Equals(other.X) && Y.Equals(other.Y);
+    public bool Equals(PointF32 other) => VectorHelper.EqualsLowerOrNaN(_value.AsVector128Unsafe(), other._value.AsVector128Unsafe());
 
     /// <inheritdoc />
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -207,14 +213,18 @@ public readonly struct PointF32 : IEquatable<PointF32>, ISpanFormattable, ISpanP
 
     /// <summary>Converts to <see cref="double"/>, without a loss.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static implicit operator PointF64(PointF32 value) => new(value.X, value.Y);
+    public static implicit operator PointF64(PointF32 value) => new(Vector128.WidenLower(value._value.AsVector128Unsafe()));
 
     /// <summary>
     /// Converts to <see cref="int"/>. The digits after the point are cut off, a number that is too large becomes the largest or the smallest
     /// one, and <c>NaN</c> becomes 0.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static explicit operator Point32(PointF32 value) => new((int)value.X, (int)value.Y);
+    public static explicit operator Point32(PointF32 value)
+    {
+        var integers = Vector128.ConvertToInt32(value._value.AsVector128Unsafe());
+        return new(integers.ToScalar(), integers.GetElement(1));
+    }
 
     /// <summary>Converts to a <see cref="Vector2"/>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

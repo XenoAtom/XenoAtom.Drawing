@@ -61,14 +61,14 @@ internal struct StrokeView
         _matrix = space.HasAfter ? space.After : Matrix3x2F64.Identity;
         double reachX = reach * double.Hypot(_matrix.M11, _matrix.M21), reachY = reach * double.Hypot(_matrix.M12, _matrix.M22);
         _reached = new RectF64(view.Left - reachX, view.Top - reachY, view.Right + reachX, view.Bottom + reachY);
-        return !IsHidden(Vector128.Create(bounds.Left, bounds.Top), Vector128.Create(bounds.Right, bounds.Bottom));
+        return !IsHidden(bounds.TopLeftVector, bounds.BottomRightVector);
     }
 
     /// <summary>Returns whether nothing of a stroke can be seen, if its path is inside of a rectangle.</summary>
     public readonly bool IsHidden(RectF64 bounds)
     {
         bounds = _matrix.TransformBounds(bounds);
-        return IsHidden(Vector128.Create(bounds.Left, bounds.Top), Vector128.Create(bounds.Right, bounds.Bottom));
+        return IsHidden(bounds.TopLeftVector, bounds.BottomRightVector);
     }
 
     /// <summary>Returns whether nothing of a line can be seen.</summary>
@@ -77,7 +77,7 @@ internal struct StrokeView
     {
         start = _matrix.Transform(start);
         end = _matrix.Transform(end);
-        Vector128<double> v0 = Vector128.Create(start.X, start.Y), v1 = Vector128.Create(end.X, end.Y);
+        Vector128<double> v0 = start.Vector, v1 = end.Vector;
         return IsHidden(Vector128.MinNative(v0, v1), Vector128.MaxNative(v0, v1));
     }
 
@@ -105,7 +105,7 @@ internal struct StrokeView
             PointF64 p0 = curve.GetPoint(t), p3 = curve.GetPoint(end);
             PointF64 p1 = p0 + curve.GetSpeed(t) * third, p2 = p3 - curve.GetSpeed(end) * third;
             (p0, p1, p2, p3) = (_matrix.Transform(p0), _matrix.Transform(p1), _matrix.Transform(p2), _matrix.Transform(p3));
-            Vector128<double> v0 = Vector128.Create(p0.X, p0.Y), v1 = Vector128.Create(p1.X, p1.Y), v2 = Vector128.Create(p2.X, p2.Y), v3 = Vector128.Create(p3.X, p3.Y);
+            Vector128<double> v0 = p0.Vector, v1 = p1.Vector, v2 = p2.Vector, v3 = p3.Vector;
             var min = Vector128.MinNative(Vector128.MinNative(v0, v1), Vector128.MinNative(v2, v3));
             var max = Vector128.MaxNative(Vector128.MaxNative(v0, v1), Vector128.MaxNative(v2, v3));
             if (IsHidden(min, max))
@@ -117,7 +117,7 @@ internal struct StrokeView
 
             // A part that is larger than the view can still be outside of it for the most part.
             var size = max - min;
-            if ((size[0] > _reached.Width || size[1] > _reached.Height) && step > ShortestStep)
+            if (Vector128.GreaterThanAny(size, _reached.BottomRightVector - _reached.TopLeftVector) && step > ShortestStep)
             {
                 step *= 0.5;
                 continue;
@@ -156,5 +156,5 @@ internal struct StrokeView
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly bool IsHidden(Vector128<double> min, Vector128<double> max)
-        => Vector128.LessThanAny(max, Vector128.Create(_reached.Left, _reached.Top)) || Vector128.GreaterThanAny(min, Vector128.Create(_reached.Right, _reached.Bottom));
+        => Vector128.LessThanAny(max, _reached.TopLeftVector) || Vector128.GreaterThanAny(min, _reached.BottomRightVector);
 }

@@ -5,6 +5,7 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -44,13 +45,11 @@ public readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormatt
         }
 
         // The factor, without a division by a tiny radius or a multiplication of an infinite one.
-        double halfWidth = rect.Width * 0.5, halfHeight = rect.Height * 0.5;
-        if (radius.Width > halfWidth || radius.Height > halfHeight)
+        var half = rect.Size * 0.5;
+        if (Vector128.GreaterThanAny(radius.Vector, half.Vector))
         {
             var ratio = GetRatio(radius);
-            var height = Math.Min(halfHeight, halfWidth * ratio);
-            var width = Math.Min(halfWidth, halfHeight / ratio);
-            radius = SharpIfEmpty(new(width, height));
+            radius = SharpIfEmpty(SizeF64.Min(half, new(half.Height / ratio, half.Width * ratio)));
         }
         _topLeft = _topRight = _bottomRight = _bottomLeft = radius;
     }
@@ -87,18 +86,19 @@ public readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormatt
         bottomRight = SizeF64.Min(SharpIfEmpty(bottomRight), new(limit, limit));
         bottomLeft = SizeF64.Min(SharpIfEmpty(bottomLeft), new(limit, limit));
 
-        double width = rect.Width, height = rect.Height;
-        var top = topLeft.Width + topRight.Width;
-        var bottom = bottomLeft.Width + bottomRight.Width;
-        var left = topLeft.Height + bottomLeft.Height;
-        var right = topRight.Height + bottomRight.Height;
+        // The longer sum of two radii for the horizontal and for the vertical sides.
+        var size = rect.Size.Vector;
+        var topAndLeft = topLeft.Vector + VectorHelper.Combine(topRight.Vector, bottomLeft.Vector);
+        var bottomAndRight = VectorHelper.Combine(bottomLeft.Vector, topRight.Vector) + bottomRight.Vector;
+        var sums = VectorHelper.Max(topAndLeft, bottomAndRight);
 
         // Radii that fill a side can be larger than it by the rounding errors of an earlier scale. They stay as they are: a shape that is
         // created again from its own radii is the same.
         const double tolerance = 1 + 1.0 / (1L << 49);
-        if (Math.Max(top, bottom) > width * tolerance || Math.Max(left, right) > height * tolerance)
+        if (Vector128.GreaterThanAny(sums, size * tolerance))
         {
-            var factor = Math.Min(width / Math.Max(top, bottom), height / Math.Max(left, right));
+            var factors = size / sums;
+            var factor = VectorHelper.Min(factors.ToScalar(), factors.GetElement(1));
             topLeft *= factor;
             topRight *= factor;
             bottomRight *= factor;
@@ -130,10 +130,22 @@ public readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormatt
     public bool IsEmpty => _rect.IsEmpty;
 
     /// <summary>Gets whether all corners are sharp: the shape is <see cref="Rect"/>.</summary>
-    public bool IsRect => _topLeft == default && HasUniformRadius;
+    public bool IsRect
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get
+        {
+            var zero = Vector128<double>.Zero;
+            return VectorHelper.IsAllTrue(Vector128.Equals(_topLeft.Vector, zero) & Vector128.Equals(_topRight.Vector, zero) & Vector128.Equals(_bottomRight.Vector, zero) & Vector128.Equals(_bottomLeft.Vector, zero));
+        }
+    }
 
     /// <summary>Gets whether all corners are equal: <see cref="TopLeftRadius"/> says everything.</summary>
-    public bool HasUniformRadius => _topLeft == _topRight && _topLeft == _bottomRight && _topLeft == _bottomLeft;
+    public bool HasUniformRadius
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => VectorHelper.IsAllTrue(Vector128.Equals(_topLeft.Vector, _topRight.Vector) & Vector128.Equals(_topLeft.Vector, _bottomRight.Vector) & Vector128.Equals(_topLeft.Vector, _bottomLeft.Vector));
+    }
 
     /// <summary>Finds out whether a point is in the shape.</summary>
     /// <remarks>On straight edges, it is as for <see cref="RectF64.Contains(PointF64)"/>. Points on a round corner are in the shape.</remarks>
@@ -145,19 +157,14 @@ public readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormatt
         }
 
         // The distance from each edge. Boxes of corners do not overlap, so at most one of them decides.
-        double left = point.X - _rect.Left, top = point.Y - _rect.Top, right = _rect.Right - point.X, bottom = _rect.Bottom - point.Y;
-        return IsInCorner(_topLeft, left, top) && IsInCorner(_topRight, right, top) && IsInCorner(_bottomRight, right, bottom) && IsInCorner(_bottomLeft, left, bottom);
+        var leftTop = (point - _rect.TopLeft).Vector;
+        var rightBottom = (_rect.BottomRight - point).Vector;
+        return IsInCorner(_topLeft, leftTop) && IsInCorner(_topRight, VectorHelper.Combine(rightBottom, leftTop))
+            && IsInCorner(_bottomRight, rightBottom) && IsInCorner(_bottomLeft, VectorHelper.Combine(leftTop, rightBottom));
 
-        static bool IsInCorner(SizeF64 radius, double x, double y)
-        {
-            if (x >= radius.Width || y >= radius.Height)
-            {
-                return true;
-            }
-            x = 1 - x / radius.Width;
-            y = 1 - y / radius.Height;
-            return x * x + y * y <= 1;
-        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static bool IsInCorner(SizeF64 radius, Vector128<double> distance)
+            => Vector128.GreaterThanOrEqualAny(distance, radius.Vector) || new SizeF64(Vector128<double>.One - distance / radius.Vector).LengthSquared <= 1;
     }
 
     /// <summary>Moves all edges to the outside. The radii of round corners grow with them, sharp corners stay sharp.</summary>
@@ -167,10 +174,10 @@ public readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormatt
     /// <summary>Moves each edge to the outside by its own distance. The radii of round corners grow with them, sharp corners stay sharp.</summary>
     public RoundedRectF64 Inflate(InsetsF64 insets) => new(
         _rect.Inflate(insets),
-        Grow(_topLeft, insets.Left, insets.Top),
-        Grow(_topRight, insets.Right, insets.Top),
-        Grow(_bottomRight, insets.Right, insets.Bottom),
-        Grow(_bottomLeft, insets.Left, insets.Bottom));
+        Grow(_topLeft, insets.TopLeftVector),
+        Grow(_topRight, VectorHelper.Combine(insets.BottomRightVector, insets.TopLeftVector)),
+        Grow(_bottomRight, insets.BottomRightVector),
+        Grow(_bottomLeft, VectorHelper.Combine(insets.TopLeftVector, insets.BottomRightVector)));
 
     /// <summary>Moves all edges to the inside. The radii shrink with them, down to a sharp corner. The shape is empty when nothing is left of it.</summary>
     /// <param name="amount">The distance. A negative one makes the shape larger, as <see cref="Inflate(double)"/> does.</param>
@@ -279,7 +286,7 @@ public readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormatt
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool TryFormat(RoundedRectF64 value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format) => ValueText.TryFormat([value.Rect.Left, value.Rect.Top, value.Rect.Right, value.Rect.Bottom, value.TopLeftRadius.Width, value.TopLeftRadius.Height, value.TopRightRadius.Width, value.TopRightRadius.Height, value.BottomRightRadius.Width, value.BottomRightRadius.Height, value.BottomLeftRadius.Width, value.BottomLeftRadius.Height], destination, out charsWritten, format);
 
-    private static SizeF64 Grow(SizeF64 radius, double width, double height) => radius == default ? default : new(radius.Width + width, radius.Height + height);
+    private static SizeF64 Grow(SizeF64 radius, Vector128<double> amount) => radius == default ? default : new(radius.Vector + amount);
 
     // A corner with only one of the two radii is sharp, and all sharp corners are equal.
     private static SizeF64 SharpIfEmpty(SizeF64 radius) => radius.IsEmpty ? default : radius;

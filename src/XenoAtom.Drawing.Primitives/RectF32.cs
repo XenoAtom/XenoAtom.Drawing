@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Helpers;
@@ -47,7 +48,7 @@ public readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanPar
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public RectF32(PointF32 topLeft, PointF32 bottomRight)
     {
-        _edges = Vector128.Create(topLeft.X, topLeft.Y, bottomRight.X, bottomRight.Y);
+        _edges = VectorHelper.JoinLower(((Vector2)topLeft).AsVector128Unsafe(), ((Vector2)bottomRight).AsVector128Unsafe());
     }
 
     /// <summary>Creates a rectangle from a corner and a size.</summary>
@@ -108,14 +109,14 @@ public readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanPar
     public SizeF32 Size
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => new(Width, Height);
+        get => (SizeF32)(VectorHelper.RepeatUpper(_edges) - _edges).AsVector2();
     }
 
     /// <summary>Gets the corner at the left and the top.</summary>
     public PointF32 TopLeft
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => new(Left, Top);
+        get => (PointF32)_edges.AsVector2();
     }
 
     /// <summary>Gets the corner at the right and the top.</summary>
@@ -129,7 +130,7 @@ public readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanPar
     public PointF32 BottomRight
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => new(Right, Bottom);
+        get => (PointF32)VectorHelper.RepeatUpper(_edges).AsVector2();
     }
 
     /// <summary>Gets the corner at the left and the bottom.</summary>
@@ -143,7 +144,11 @@ public readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanPar
     public PointF32 Center
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => new(Left * 0.5f + Right * 0.5f, Top * 0.5f + Bottom * 0.5f);
+        get
+        {
+            var half = _edges * 0.5f;
+            return (PointF32)(half + VectorHelper.RepeatUpper(half)).AsVector2();
+        }
     }
 
     /// <summary>Gets whether all edges are finite: neither infinite nor <c>NaN</c>.</summary>
@@ -164,7 +169,7 @@ public readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanPar
     public bool IsEmpty
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => !(Left < Right && Top < Bottom);
+        get => !VectorHelper.IsLowerTrue(Vector128.LessThan(_edges, VectorHelper.RepeatUpper(_edges)));
     }
 
     /// <summary>Creates a rectangle from its position and its size.</summary>
@@ -184,14 +189,15 @@ public readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanPar
     public bool Contains(PointF32 point)
     {
         // Left and top in the lower half, right and bottom in the upper one: a point is at the right side of all four edges.
-        var value = Vector128.Create(point.X, point.Y, point.X, point.Y);
+        var value = VectorHelper.JoinLower(((Vector2)point).AsVector128Unsafe(), ((Vector2)point).AsVector128Unsafe());
         var isInside = VectorHelper.Combine(Vector128.GreaterThanOrEqual(value, _edges), Vector128.LessThan(value, _edges));
         return VectorHelper.IsAllTrue(isInside);
     }
 
     /// <summary>Finds out whether another rectangle is completely in this one. An empty one never is.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Contains(RectF32 other) => !other.IsEmpty && Left <= other.Left && Top <= other.Top && Right >= other.Right && Bottom >= other.Bottom;
+    public bool Contains(RectF32 other)
+        => !other.IsEmpty && VectorHelper.IsAllTrue(VectorHelper.Combine(Vector128.LessThanOrEqual(_edges, other._edges), Vector128.GreaterThanOrEqual(_edges, other._edges)));
 
     /// <summary>Finds out whether two rectangles share a point. An empty one shares none, and neither do two that only touch.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -229,7 +235,7 @@ public readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanPar
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public RectF32 Offset(SizeF32 offset)
     {
-        return new(_edges + Vector128.Create(offset.Width, offset.Height, offset.Width, offset.Height));
+        return new(_edges + VectorHelper.JoinLower(((Vector2)offset).AsVector128Unsafe(), ((Vector2)offset).AsVector128Unsafe()));
     }
 
     /// <summary>Gets the smallest rectangle of whole pixels that contains this one.</summary>

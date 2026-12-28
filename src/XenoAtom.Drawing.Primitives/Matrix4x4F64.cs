@@ -377,8 +377,8 @@ public readonly struct Matrix4x4F64 : IEquatable<Matrix4x4F64>, ISpanFormattable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public (double X, double Y, double Z, double W) Transform(PointF64 point)
     {
-        var low = _row0Low * point.X + _row1Low * point.Y + _row3Low;
-        var high = _row0High * point.X + _row1High * point.Y + _row3High;
+        var low = VectorHelper.MultiplyRow(point.Vector, _row0Low, _row1Low) + _row3Low;
+        var high = VectorHelper.MultiplyRow(point.Vector, _row0High, _row1High) + _row3High;
         return (low.ToScalar(), low.GetElement(1), high.ToScalar(), high.GetElement(1));
     }
 

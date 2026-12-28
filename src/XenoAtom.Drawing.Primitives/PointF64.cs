@@ -5,6 +5,7 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -14,10 +15,11 @@ namespace XenoAtom.Drawing;
 [DebuggerDisplay("X = {X}, Y = {Y}")]
 public readonly struct PointF64 : IEquatable<PointF64>, ISpanFormattable, ISpanParsable<PointF64>
 {
-    // Two fields, computed one by one: see the study of the layouts in XenoAtom.Drawing.Benchmarks. A vector is only faster in arrays, and it goes
-    // through memory at each call on x64.
-    private readonly double _x;
-    private readonly double _y;
+    // One vector: see the study of the layouts in XenoAtom.Drawing.Benchmarks.
+    internal readonly Vector128<double> Vector;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal PointF64(Vector128<double> vector) => Vector = vector;
 
     /// <summary>Creates a point.</summary>
     /// <param name="x">The horizontal coordinate. It grows to the right.</param>
@@ -25,32 +27,32 @@ public readonly struct PointF64 : IEquatable<PointF64>, ISpanFormattable, ISpanP
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public PointF64(double x, double y)
     {
-        _x = x;
-        _y = y;
+        Vector = Vector128.Create(x, y);
     }
 
     /// <summary>Gets the origin: 0, 0.</summary>
     public static PointF64 Zero => default;
 
     /// <summary>Gets the horizontal coordinate.</summary>
-    public double X => _x;
+    public double X => Vector.ToScalar();
 
     /// <summary>Gets the vertical coordinate.</summary>
-    public double Y => _y;
+    public double Y => Vector.GetElement(1);
 
     /// <summary>Gets whether both numbers are finite: neither infinite nor <c>NaN</c>.</summary>
     public bool IsFinite
     {
+        // The difference of an infinite number and itself is NaN.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => double.IsFinite(_x) && double.IsFinite(_y);
+        get => Vector128.EqualsAll(Vector - Vector, Vector128<double>.Zero);
     }
 
     /// <summary>Gets both numbers.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Deconstruct(out double x, out double y)
     {
-        x = _x;
-        y = _y;
+        x = X;
+        y = Y;
     }
 
     /// <summary>Interpolates between two values in a straight line.</summary>
@@ -59,18 +61,7 @@ public readonly struct PointF64 : IEquatable<PointF64>, ISpanFormattable, ISpanP
     /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line.</param>
     /// <returns>The value. If the numbers and their difference are finite, it is exact at both ends, and when both values are equal.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static PointF64 Lerp(PointF64 from, PointF64 to, double amount)
-    {
-        // Computed from the nearer end: one formula alone would miss the other end by a rounding error.
-        var x = to._x - from._x;
-        var y = to._y - from._y;
-        if (amount < 0.5)
-        {
-            return new(from._x + x * amount, from._y + y * amount);
-        }
-        amount -= 1;
-        return new(to._x + x * amount, to._y + y * amount);
-    }
+    public static PointF64 Lerp(PointF64 from, PointF64 to, double amount) => new(VectorHelper.Lerp(from.Vector, to.Vector, amount));
 
     /// <summary>Computes the distance between two points.</summary>
     /// <remarks><see cref="SizeF64.LengthSquared"/> of their difference is faster, and enough to compare distances.</remarks>
@@ -79,16 +70,16 @@ public readonly struct PointF64 : IEquatable<PointF64>, ISpanFormattable, ISpanP
 
     /// <summary>Gets the smaller coordinates of two values, each one for itself. <c>NaN</c> stays <c>NaN</c>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static PointF64 Min(PointF64 left, PointF64 right) => new(Math.Min(left._x, right._x), Math.Min(left._y, right._y));
+    public static PointF64 Min(PointF64 left, PointF64 right) => new(VectorHelper.Min(left.Vector, right.Vector));
 
     /// <summary>Gets the larger coordinates of two values, each one for itself. <c>NaN</c> stays <c>NaN</c>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static PointF64 Max(PointF64 left, PointF64 right) => new(Math.Max(left._x, right._x), Math.Max(left._y, right._y));
+    public static PointF64 Max(PointF64 left, PointF64 right) => new(VectorHelper.Max(left.Vector, right.Vector));
 
     /// <summary>Compares this value with another one.</summary>
     /// <remarks>As for every number in .NET, a coordinate of <c>NaN</c> equals another one here, but not with the operator <c>==</c>.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Equals(PointF64 other) => _x.Equals(other._x) && _y.Equals(other._y);
+    public bool Equals(PointF64 other) => VectorHelper.EqualsAllOrNaN(Vector, other.Vector);
 
     /// <inheritdoc />
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -96,7 +87,7 @@ public readonly struct PointF64 : IEquatable<PointF64>, ISpanFormattable, ISpanP
 
     /// <inheritdoc />
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public override int GetHashCode() => HashCode.Combine(_x, _y);
+    public override int GetHashCode() => HashCode.Combine(X, Y);
 
     /// <summary>
     /// Returns the text of this value, such as <c>1.5, 2</c>. It is the same in every culture, and <see cref="Parse(string)"/> reads it.
@@ -171,7 +162,7 @@ public readonly struct PointF64 : IEquatable<PointF64>, ISpanFormattable, ISpanP
 
     /// <summary>Compares two values. Coordinates of <c>NaN</c> are never equal.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static bool operator ==(PointF64 left, PointF64 right) => left._x == right._x && left._y == right._y;
+    public static bool operator ==(PointF64 left, PointF64 right) => Vector128.EqualsAll(left.Vector, right.Vector);
 
     /// <summary>Compares two values.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -179,36 +170,40 @@ public readonly struct PointF64 : IEquatable<PointF64>, ISpanFormattable, ISpanP
 
     /// <summary>Moves a point by a vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static PointF64 operator +(PointF64 left, SizeF64 right) => new(left._x + right.Width, left._y + right.Height);
+    public static PointF64 operator +(PointF64 left, SizeF64 right) => new(left.Vector + right.Vector);
 
     /// <summary>Moves a point back by a vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static PointF64 operator -(PointF64 left, SizeF64 right) => new(left._x - right.Width, left._y - right.Height);
+    public static PointF64 operator -(PointF64 left, SizeF64 right) => new(left.Vector - right.Vector);
 
     /// <summary>Gets the vector from the right point to the left one.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static SizeF64 operator -(PointF64 left, PointF64 right) => new(left._x - right._x, left._y - right._y);
+    public static SizeF64 operator -(PointF64 left, PointF64 right) => new(left.Vector - right.Vector);
 
     /// <summary>Scales a point, seen from the origin.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static PointF64 operator *(PointF64 left, double right) => new(left._x * right, left._y * right);
+    public static PointF64 operator *(PointF64 left, double right) => new(left.Vector * right);
 
     /// <summary>Divides a point, seen from the origin.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static PointF64 operator /(PointF64 left, double right) => new(left._x / right, left._y / right);
+    public static PointF64 operator /(PointF64 left, double right) => new(left.Vector / Vector128.Create(right));
 
     /// <summary>Gets the vector from the origin to a point.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static explicit operator SizeF64(PointF64 value) => new(value._x, value._y);
+    public static explicit operator SizeF64(PointF64 value) => new(value.Vector);
 
     /// <summary>Converts to <see cref="float"/>. Each number becomes the nearest one, and an infinite one if it is too large.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static explicit operator PointF32(PointF64 value) => new((float)value._x, (float)value._y);
+    public static explicit operator PointF32(PointF64 value) => (PointF32)VectorHelper.NarrowLower(value.Vector).AsVector2();
 
     /// <summary>
     /// Converts to <see cref="int"/>. The digits after the point are cut off, a number that is too large becomes the largest or the smallest
     /// one, and <c>NaN</c> becomes 0.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static explicit operator Point32(PointF64 value) => new((int)value._x, (int)value._y);
+    public static explicit operator Point32(PointF64 value)
+    {
+        var integers = VectorHelper.ToInt32(value.Vector);
+        return new(integers.ToScalar(), integers.GetElement(1));
+    }
 }

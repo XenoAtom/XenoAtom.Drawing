@@ -110,7 +110,11 @@ public readonly struct Rect32 : IEquatable<Rect32>, ISpanFormattable, ISpanParsa
     public Size32 Size
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => new(Width, Height);
+        get
+        {
+            var size = VectorHelper.RepeatUpper(_edges) - _edges;
+            return new(size.ToScalar(), size.GetElement(1));
+        }
     }
 
     /// <summary>Gets the corner at the left and the top.</summary>
@@ -148,7 +152,7 @@ public readonly struct Rect32 : IEquatable<Rect32>, ISpanFormattable, ISpanParsa
     public bool IsEmpty
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => !(Left < Right && Top < Bottom);
+        get => !VectorHelper.IsLowerTrue(Vector128.LessThan(_edges, VectorHelper.RepeatUpper(_edges)));
     }
 
     /// <summary>Creates a rectangle from its position and its size.</summary>
@@ -175,7 +179,8 @@ public readonly struct Rect32 : IEquatable<Rect32>, ISpanFormattable, ISpanParsa
 
     /// <summary>Finds out whether another rectangle is completely in this one. An empty one never is.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Contains(Rect32 other) => !other.IsEmpty && Left <= other.Left && Top <= other.Top && Right >= other.Right && Bottom >= other.Bottom;
+    public bool Contains(Rect32 other)
+        => !other.IsEmpty && VectorHelper.IsAllTrue(VectorHelper.Combine(Vector128.LessThanOrEqual(_edges, other._edges), Vector128.GreaterThanOrEqual(_edges, other._edges)));
 
     /// <summary>Finds out whether two rectangles share a point. An empty one shares none, and neither do two that only touch.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -321,7 +326,7 @@ public readonly struct Rect32 : IEquatable<Rect32>, ISpanFormattable, ISpanParsa
 
     /// <summary>Converts to <see cref="double"/>, without a loss.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static implicit operator RectF64(Rect32 value) => new(value.Left, value.Top, value.Right, value.Bottom);
+    public static implicit operator RectF64(Rect32 value) => RectF64.FromEdges(VectorHelper.ToDouble(value._edges), VectorHelper.ToDouble(VectorHelper.RepeatUpper(value._edges)));
 
     /// <summary>Converts to <see cref="float"/>. Numbers above 16,777,216 can lose their last digits.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

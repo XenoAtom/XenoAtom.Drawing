@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 
 namespace XenoAtom.Drawing.Helpers;
 
@@ -114,21 +115,28 @@ internal static class PathWinding
     public static int GetLine(PointF64 from, PointF64 to, PointF64 point)
     {
         var crossing = GetCrossing(from, to, point);
-        return crossing == 0 || !IsRight(from, to, point) ? 0 : crossing;
+        if (crossing == 0)
+        {
+            return 0;
+        }
+
+        // Always from the top to the bottom, so that two shapes with the same edge agree about it.
+        var (top, bottom) = crossing < 0 ? (from, to) : (to, from);
+        return IsRight(top, bottom, point) ? crossing : 0;
     }
 
     // What a line gives if it is completely left of the point.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int GetCrossing(PointF64 from, PointF64 to, PointF64 point) => (to.Y <= point.Y ? 1 : 0) - (from.Y <= point.Y ? 1 : 0);
+    private static int GetCrossing(PointF64 from, PointF64 to, PointF64 point)
+        => (int)(Vector128.LessThanOrEqual(from.Vector, point.Vector).AsInt64() - Vector128.LessThanOrEqual(to.Vector, point.Vector).AsInt64()).GetElement(1);
 
     // Whether the point is on a line or right of it. The line goes over the height of the point.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsRight(PointF64 from, PointF64 to, PointF64 point)
+    private static bool IsRight(PointF64 top, PointF64 bottom, PointF64 point)
     {
-        // Always from the top to the bottom, so that two shapes with the same edge agree about it.
-        var (top, bottom) = from.Y < to.Y ? (from, to) : (to, from);
         SizeF64 way = bottom - top, toPoint = point - top;
-        double left = toPoint.Width * way.Height, right = toPoint.Height * way.Width;
+        var products = toPoint.Vector * VectorHelper.Swap(way.Vector);
+        double left = products.ToScalar(), right = products.GetElement(1);
         var size = Math.Abs(left) + Math.Abs(right);
         return size > 1e-280 && double.IsFinite(size) ? left >= right : IsRightOfExtremeLine(top, bottom, point);
     }
@@ -155,8 +163,8 @@ internal static class PathWinding
     private static int GetQuadratic(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 point, int depth)
     {
         var winding = 0;
-        PointF64 min = Min(Min(p0, p1), p2), max = Max(Max(p0, p1), p2);
-        return TryDecide(min, max, p0, p2, point, depth, ref winding) ? winding : DivideQuadratic(p0, p1, p2, point, depth + 1);
+        Vector128<double> is0 = IsBefore(p0, point), is1 = IsBefore(p1, point), is2 = IsBefore(p2, point);
+        return TryDecide(is0 & is1 & is2, is0 | is1 | is2, p0, p2, point, depth, ref winding) ? winding : DivideQuadratic(p0, p1, p2, point, depth + 1);
     }
 
     // Few curves need it. Inlined, both methods would unroll their recursion into the loop over the path.
@@ -175,8 +183,8 @@ internal static class PathWinding
     private static int GetCubic(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3, PointF64 point, int depth)
     {
         var winding = 0;
-        PointF64 min = Min(Min(p0, p1), Min(p2, p3)), max = Max(Max(p0, p1), Max(p2, p3));
-        return TryDecide(min, max, p0, p3, point, depth, ref winding) ? winding : DivideCubic(p0, p1, p2, p3, point, depth + 1);
+        Vector128<double> is0 = IsBefore(p0, point), is1 = IsBefore(p1, point), is2 = IsBefore(p2, point), is3 = IsBefore(p3, point);
+        return TryDecide(is0 & is1 & (is2 & is3), is0 | is1 | (is2 | is3), p0, p3, point, depth, ref winding) ? winding : DivideCubic(p0, p1, p2, p3, point, depth + 1);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -191,15 +199,21 @@ internal static class PathWinding
         return GetCubic(p0, p01, p012, middle, point, depth) + GetCubic(middle, p123, p23, p3, point, depth);
     }
 
-    // Adds what a curve between two corners gives, if the point is not between them too. Then only the ends of the curve count.
+    // In which directions a control point is not after the point.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool TryDecide(PointF64 min, PointF64 max, PointF64 start, PointF64 end, PointF64 point, int depth, ref int winding)
+    private static Vector128<double> IsBefore(PointF64 control, PointF64 point) => Vector128.LessThanOrEqual(control.Vector, point.Vector);
+
+    // Adds what a curve gives, if its control points are not on all sides of the point. Then only the ends of the curve count. The masks say
+    // in which directions all control points are not after the point, and in which any one is.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryDecide(Vector128<double> all, Vector128<double> any, PointF64 start, PointF64 end, PointF64 point, int depth, ref int winding)
     {
-        if (!(min.X <= point.X && min.Y <= point.Y && max.Y > point.Y))
+        // Most curves are completely above the point or below it. The next question is whether all are right of it.
+        if (!VectorHelper.IsTrue(Vector128.AndNot(any, all), 1) || !VectorHelper.IsTrue(any, 0))
         {
             return true;
         }
-        if (max.X <= point.X)
+        if (VectorHelper.IsTrue(all, 0))
         {
             winding += GetCrossing(start, end, point);
             return true;
@@ -216,18 +230,11 @@ internal static class PathWinding
     private static readonly double Scale = Math.ScaleB(1, 1000);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsTiny(PointF64 point) => Math.Max(Math.Abs(point.X), Math.Abs(point.Y)) < 1e-280;
+    private static bool IsTiny(PointF64 point) => Vector128.LessThanAll(Vector128.Abs(point.Vector), Vector128.Create(1e-280));
 
     // Two products, because the sum of two huge numbers can be infinite.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static PointF64 GetMiddle(PointF64 first, PointF64 second) => new(first.X * 0.5 + second.X * 0.5, first.Y * 0.5 + second.Y * 0.5);
-
-    // The points are finite, so no order of NaN is needed, which costs many instructions on x64.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static PointF64 Min(PointF64 left, PointF64 right) => new(double.MinNative(left.X, right.X), double.MinNative(left.Y, right.Y));
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static PointF64 Max(PointF64 left, PointF64 right) => new(double.MaxNative(left.X, right.X), double.MaxNative(left.Y, right.Y));
+    private static PointF64 GetMiddle(PointF64 first, PointF64 second) => new(first.Vector * 0.5 + second.Vector * 0.5);
 }
 
 /// <summary>Counts how often lines go around a point.</summary>

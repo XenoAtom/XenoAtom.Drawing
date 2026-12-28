@@ -188,8 +188,8 @@ public static class PathFlattener
         // All but the buffer, which would take longer to clear than many paths take to flatten.
         public void Initialize(double tolerance, RectF64 view)
         {
-            _viewTopLeft = Vector128.Create(view.Left, view.Top);
-            _viewBottomRight = Vector128.Create(view.Right, view.Bottom);
+            _viewTopLeft = view.TopLeftVector;
+            _viewBottomRight = view.BottomRightVector;
             _tolerance = tolerance;
             _start = default;
             _last = default;
@@ -255,7 +255,7 @@ public static class PathFlattener
                 AddLongCubic(ref sink, _last, Third(_last, control), Third(end, control), end, _tolerance, MaxLinesPerCurve, 0);
 
                 // Two products, because the difference of two huge numbers can be infinite.
-                static PointF64 Third(PointF64 from, PointF64 to) => new(from.X / 3 + to.X * (2.0 / 3), from.Y / 3 + to.Y * (2.0 / 3));
+                static PointF64 Third(PointF64 from, PointF64 to) => new(from.Vector / 3 + to.Vector * (2.0 / 3));
             }
         }
 
@@ -360,7 +360,7 @@ public static class PathFlattener
             AddLongCubic(ref sink, p0, p01, p012, middle, tolerance, left, depth + 1);
             AddLongCubic(ref sink, middle, p123, p23, p3, tolerance, budget - left, depth + 1);
 
-            static PointF64 Middle(PointF64 left, PointF64 right) => new(left.X * 0.5 + right.X * 0.5, left.Y * 0.5 + right.Y * 0.5);
+            static PointF64 Middle(PointF64 left, PointF64 right) => new(left.Vector * 0.5 + right.Vector * 0.5);
         }
 
         private void Flush<TSink>(ref TSink sink) where TSink : ILineSink, allows ref struct
@@ -392,7 +392,7 @@ public static class PathFlattener
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static void GetBounds(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3, out Vector128<double> min, out Vector128<double> max)
         {
-            Vector128<double> v0 = Vector128.Create(p0.X, p0.Y), v1 = Vector128.Create(p1.X, p1.Y), v2 = Vector128.Create(p2.X, p2.Y), v3 = Vector128.Create(p3.X, p3.Y);
+            Vector128<double> v0 = p0.Vector, v1 = p1.Vector, v2 = p2.Vector, v3 = p3.Vector;
             min = Vector128.MinNative(Vector128.MinNative(v0, v1), Vector128.MinNative(v2, v3));
             max = Vector128.MaxNative(Vector128.MaxNative(v0, v1), Vector128.MaxNative(v2, v3));
         }

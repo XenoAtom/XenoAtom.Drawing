@@ -106,21 +106,21 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     public SizeF64 Translation
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => new(M31, M32);
+        get => new(_row2);
     }
 
     /// <summary>Gets whether this matrix changes nothing.</summary>
     public bool IsIdentity
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => IsTranslation && Vector128.EqualsAll(_row2, Vector128<double>.Zero);
+        get => VectorHelper.IsAllTrue(Vector128.Equals(_row0, Vector128.Create(1.0, 0.0)) & Vector128.Equals(_row1, Vector128.Create(0.0, 1.0)) & Vector128.Equals(_row2, Vector128<double>.Zero));
     }
 
     /// <summary>Gets whether this matrix only moves, or does nothing.</summary>
     public bool IsTranslation
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => Vector128.EqualsAll(_row0, Vector128.Create(1.0, 0.0)) && Vector128.EqualsAll(_row1, Vector128.Create(0.0, 1.0));
+        get => VectorHelper.IsAllTrue(Vector128.Equals(_row0, Vector128.Create(1.0, 0.0)) & Vector128.Equals(_row1, Vector128.Create(0.0, 1.0)));
     }
 
     /// <summary>Gets whether this matrix only scales and moves. A negative scale is a mirror.</summary>
@@ -156,12 +156,12 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     public double Determinant
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => M11 * M22 - M12 * M21;
+        get => SizeF64.Cross(new(_row0), new(_row1));
     }
 
     /// <summary>Creates a matrix that moves.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Matrix3x2F64 CreateTranslation(SizeF64 offset) => CreateTranslation(offset.Width, offset.Height);
+    public static Matrix3x2F64 CreateTranslation(SizeF64 offset) => new(Vector128.Create(1.0, 0.0), Vector128.Create(0.0, 1.0), offset.Vector);
 
     /// <summary>Creates a matrix that moves.</summary>
     /// <param name="x">The distance to the right.</param>
@@ -237,16 +237,16 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public PointF64 Transform(PointF64 point)
     {
-        var result = _row0 * point.X + _row1 * point.Y + _row2;
-        return new(result.ToScalar(), result.GetElement(1));
+        var result = VectorHelper.MultiplyRow(point.Vector, _row0, _row1) + _row2;
+        return new(result);
     }
 
     /// <summary>Transforms a vector. The translation does not change it.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public SizeF64 Transform(SizeF64 vector)
     {
-        var result = _row0 * vector.Width + _row1 * vector.Height;
-        return new(result.ToScalar(), result.GetElement(1));
+        var result = VectorHelper.MultiplyRow(vector.Vector, _row0, _row1);
+        return new(result);
     }
 
     /// <summary>Transforms many points.</summary>
@@ -294,10 +294,10 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     public RectF64 TransformBounds(RectF64 rect)
     {
         // Each edge adds the smaller or the larger part that x and y give. Adding rounds in order, so no corner can be outside.
-        var left = _row0 * rect.Left;
-        var right = _row0 * rect.Right;
-        var top = _row1 * rect.Top;
-        var bottom = _row1 * rect.Bottom;
+        var left = VectorHelper.MultiplyByFirst(_row0, rect.TopLeftVector);
+        var right = VectorHelper.MultiplyByFirst(_row0, rect.BottomRightVector);
+        var top = VectorHelper.MultiplyBySecond(_row1, rect.TopLeftVector);
+        var bottom = VectorHelper.MultiplyBySecond(_row1, rect.BottomRightVector);
         var sum = left + right + top + bottom + _row2;
         var isOrdinary = Vector128.Equals(sum - sum, Vector128<double>.Zero) & Vector128.LessThanOrEqual(rect.TopLeftVector, rect.BottomRightVector);
         if (!VectorHelper.IsAllTrue(isOrdinary))
@@ -499,7 +499,7 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     /// <summary>Compares the numbers of two matrices. <c>NaN</c> is never equal.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool operator ==(in Matrix3x2F64 left, in Matrix3x2F64 right)
-        => Vector128.EqualsAll(left._row0, right._row0) && Vector128.EqualsAll(left._row1, right._row1) && Vector128.EqualsAll(left._row2, right._row2);
+        => VectorHelper.IsAllTrue(Vector128.Equals(left._row0, right._row0) & Vector128.Equals(left._row1, right._row1) & Vector128.Equals(left._row2, right._row2));
 
     /// <summary>Compares the numbers of two matrices.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -509,20 +509,30 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     /// <param name="left">The transform that is done first.</param>
     /// <param name="right">The transform that is done second.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Matrix3x2F64 operator *(in Matrix3x2F64 left, in Matrix3x2F64 right) => new(
-        right._row0 * left.M11 + right._row1 * left.M12,
-        right._row0 * left.M21 + right._row1 * left.M22,
-        right._row0 * left.M31 + right._row1 * left.M32 + right._row2);
+    public static Matrix3x2F64 operator *(in Matrix3x2F64 left, in Matrix3x2F64 right)
+    {
+        // From the last row to the first one. In the other order, the JIT for ARM64 moves a row of the result through memory.
+        var row2 = VectorHelper.MultiplyRow(left._row2, right._row0, right._row1) + right._row2;
+        var row1 = VectorHelper.MultiplyRow(left._row1, right._row0, right._row1);
+        return new(VectorHelper.MultiplyRow(left._row0, right._row0, right._row1), row1, row2);
+    }
 
     /// <summary>Converts to <see cref="float"/>. Each number becomes the nearest one, and an infinite one if it is too large.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static explicit operator Matrix3x2F32(in Matrix3x2F64 value) => new((float)value.M11, (float)value.M12, (float)value.M21, (float)value.M22, (float)value.M31, (float)value.M32);
+    public static explicit operator Matrix3x2F32(in Matrix3x2F64 value) => Matrix3x2F32.FromRows(ToSingle(value._row0), ToSingle(value._row1), ToSingle(value._row2));
 
     /// <summary>Converts to a <see cref="Matrix3x2"/>. Each number becomes the nearest <see cref="float"/>, and an infinite one if it is too large.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static explicit operator Matrix3x2(in Matrix3x2F64 value) => new((float)value.M11, (float)value.M12, (float)value.M21, (float)value.M22, (float)value.M31, (float)value.M32);
+    public static explicit operator Matrix3x2(in Matrix3x2F64 value) => Matrix3x2.Create(ToSingle(value._row0), ToSingle(value._row1), ToSingle(value._row2));
 
     /// <summary>Converts from a <see cref="Matrix3x2"/>, without a loss.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static explicit operator Matrix3x2F64(in Matrix3x2 value) => new(value.M11, value.M12, value.M21, value.M22, value.M31, value.M32);
+    public static explicit operator Matrix3x2F64(in Matrix3x2 value) => FromRows(value.X, value.Y, value.Z);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static Matrix3x2F64 FromRows(Vector2 row0, Vector2 row1, Vector2 row2)
+        => new(Vector128.WidenLower(row0.AsVector128Unsafe()), Vector128.WidenLower(row1.AsVector128Unsafe()), Vector128.WidenLower(row2.AsVector128Unsafe()));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector2 ToSingle(Vector128<double> row) => VectorHelper.NarrowLower(row).AsVector2();
 }

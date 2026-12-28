@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -53,14 +54,19 @@ public readonly struct SizeF32 : IEquatable<SizeF32>, ISpanFormattable, ISpanPar
     public bool IsEmpty
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => !(Width > 0 && Height > 0);
+        get => !VectorHelper.IsLowerTrue(Vector128.GreaterThan(_value.AsVector128Unsafe(), Vector128<float>.Zero));
     }
 
     /// <summary>Gets whether both numbers are finite: neither infinite nor <c>NaN</c>.</summary>
     public bool IsFinite
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => float.IsFinite(Width) && float.IsFinite(Height);
+        get
+        {
+            // The difference of an infinite number and itself is NaN.
+            var zero = _value - _value;
+            return VectorHelper.IsLowerTrue(Vector128.Equals(zero.AsVector128Unsafe(), Vector128<float>.Zero));
+        }
     }
 
     /// <summary>Gets the length of the vector.</summary>
@@ -75,7 +81,7 @@ public readonly struct SizeF32 : IEquatable<SizeF32>, ISpanFormattable, ISpanPar
     public float LengthSquared
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => Width * Width + Height * Height;
+        get => Dot(this, this);
     }
 
     /// <summary>Gets both numbers.</summary>
@@ -101,7 +107,11 @@ public readonly struct SizeF32 : IEquatable<SizeF32>, ISpanFormattable, ISpanPar
 
     /// <summary>Computes the dot product of two vectors. It is zero when they are perpendicular.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static float Dot(SizeF32 left, SizeF32 right) => left.Width * right.Width + left.Height * right.Height;
+    public static float Dot(SizeF32 left, SizeF32 right)
+    {
+        var products = left._value * right._value;
+        return products.X + products.Y;
+    }
 
     /// <summary>
     /// Computes the cross product of two vectors. It is zero when they are parallel, and positive when the second one is reached from the
@@ -112,16 +122,16 @@ public readonly struct SizeF32 : IEquatable<SizeF32>, ISpanFormattable, ISpanPar
 
     /// <summary>Gets the smaller numbers of two values, each one for itself. <c>NaN</c> stays <c>NaN</c>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static SizeF32 Min(SizeF32 left, SizeF32 right) => new(Vector2.Min(left._value, right._value));
+    public static SizeF32 Min(SizeF32 left, SizeF32 right) => new(VectorHelper.Min(left._value.AsVector128Unsafe(), right._value.AsVector128Unsafe()).AsVector2());
 
     /// <summary>Gets the larger numbers of two values, each one for itself. <c>NaN</c> stays <c>NaN</c>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static SizeF32 Max(SizeF32 left, SizeF32 right) => new(Vector2.Max(left._value, right._value));
+    public static SizeF32 Max(SizeF32 left, SizeF32 right) => new(VectorHelper.Max(left._value.AsVector128Unsafe(), right._value.AsVector128Unsafe()).AsVector2());
 
     /// <summary>Compares this value with another one.</summary>
     /// <remarks>As for every number in .NET, a coordinate of <c>NaN</c> equals another one here, but not with the operator <c>==</c>.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Equals(SizeF32 other) => Width.Equals(other.Width) && Height.Equals(other.Height);
+    public bool Equals(SizeF32 other) => VectorHelper.EqualsLowerOrNaN(_value.AsVector128Unsafe(), other._value.AsVector128Unsafe());
 
     /// <inheritdoc />
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -236,14 +246,18 @@ public readonly struct SizeF32 : IEquatable<SizeF32>, ISpanFormattable, ISpanPar
 
     /// <summary>Converts to <see cref="double"/>, without a loss.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static implicit operator SizeF64(SizeF32 value) => new(value.Width, value.Height);
+    public static implicit operator SizeF64(SizeF32 value) => new(Vector128.WidenLower(value._value.AsVector128Unsafe()));
 
     /// <summary>
     /// Converts to <see cref="int"/>. The digits after the point are cut off, a number that is too large becomes the largest or the smallest
     /// one, and <c>NaN</c> becomes 0.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static explicit operator Size32(SizeF32 value) => new((int)value.Width, (int)value.Height);
+    public static explicit operator Size32(SizeF32 value)
+    {
+        var integers = Vector128.ConvertToInt32(value._value.AsVector128Unsafe());
+        return new(integers.ToScalar(), integers.GetElement(1));
+    }
 
     /// <summary>Converts to a <see cref="Vector2"/>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

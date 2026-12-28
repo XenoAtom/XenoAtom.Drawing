@@ -58,7 +58,7 @@ internal static class PathData
 
         // Control points can be outside of the curve. So first the points on the curves, then what goes beyond them. All numbers are finite
         // here, so the fast minimum and maximum are exact.
-        var min = GetVector(points[0]);
+        var min = points[0].Vector;
         var max = min;
         var index = 0;
         foreach (var verb in verbs)
@@ -66,7 +66,7 @@ internal static class PathData
             index += GetPointCount(verb);
             if (verb != PathVerb.Close)
             {
-                var point = GetVector(points[index - 1]);
+                var point = points[index - 1].Vector;
                 min = Vector128.MinNative(min, point);
                 max = Vector128.MaxNative(max, point);
             }
@@ -175,11 +175,11 @@ internal static class PathData
             else if (verb != PathVerb.Close)
             {
                 var from = matrix.Transform(last);
-                var (min, max, sumOfCurve, lengthOfCurve) = (GetVector(from), GetVector(from), 0.0, 0.0);
+                var (min, max, sumOfCurve, lengthOfCurve) = (from.Vector, from.Vector, 0.0, 0.0);
                 for (var i = GetPointCount(verb); i > 0; i--)
                 {
                     var to = matrix.Transform(points[index]);
-                    (min, max) = (Vector128.MinNative(min, GetVector(to)), Vector128.MaxNative(max, GetVector(to)));
+                    (min, max) = (Vector128.MinNative(min, to.Vector), Vector128.MaxNative(max, to.Vector));
                     sumOfCurve += GetDistance(from, to);
                     lengthOfCurve += GetDistance(last, points[index]);
                     (from, last) = (to, points[index++]);
@@ -253,18 +253,11 @@ internal static class PathData
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static double GetDistance(PointF64 from, PointF64 to)
-    {
-        var (x, y) = (to.X - from.X, to.Y - from.Y);
-        return Math.Sqrt(x * x + y * y);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<double> GetVector(PointF64 point) => Vector128.Create(point.X, point.Y);
+    private static double GetDistance(PointF64 from, PointF64 to) => (to - from).Length;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool IsInside(PointF64 point, Vector128<double> min, Vector128<double> max)
-        => VectorHelper.IsAllTrue(Vector128.GreaterThanOrEqual(GetVector(point), min) & Vector128.LessThanOrEqual(GetVector(point), max));
+        => VectorHelper.IsAllTrue(Vector128.GreaterThanOrEqual(point.Vector, min) & Vector128.LessThanOrEqual(point.Vector, max));
 
     private static Vector128<double> GetExtremum(ReadOnlySpan<PointF64> curve)
         => Vector128.Create(QuadraticExtremum(curve[0].X, curve[1].X, curve[2].X), QuadraticExtremum(curve[0].Y, curve[1].Y, curve[2].Y));

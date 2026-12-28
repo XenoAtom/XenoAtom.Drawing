@@ -54,8 +54,8 @@ public readonly struct RectF64 : IEquatable<RectF64>, ISpanFormattable, ISpanPar
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public RectF64(PointF64 topLeft, PointF64 bottomRight)
     {
-        _topLeft = Vector128.Create(topLeft.X, topLeft.Y);
-        _bottomRight = Vector128.Create(bottomRight.X, bottomRight.Y);
+        _topLeft = topLeft.Vector;
+        _bottomRight = bottomRight.Vector;
     }
 
     /// <summary>Creates a rectangle from a corner and a size.</summary>
@@ -116,14 +116,14 @@ public readonly struct RectF64 : IEquatable<RectF64>, ISpanFormattable, ISpanPar
     public SizeF64 Size
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => new(Width, Height);
+        get => new(_bottomRight - _topLeft);
     }
 
     /// <summary>Gets the corner at the left and the top.</summary>
     public PointF64 TopLeft
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => new(Left, Top);
+        get => new(_topLeft);
     }
 
     /// <summary>Gets the corner at the right and the top.</summary>
@@ -137,7 +137,7 @@ public readonly struct RectF64 : IEquatable<RectF64>, ISpanFormattable, ISpanPar
     public PointF64 BottomRight
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => new(Right, Bottom);
+        get => new(_bottomRight);
     }
 
     /// <summary>Gets the corner at the left and the bottom.</summary>
@@ -151,7 +151,7 @@ public readonly struct RectF64 : IEquatable<RectF64>, ISpanFormattable, ISpanPar
     public PointF64 Center
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => new(Left * 0.5 + Right * 0.5, Top * 0.5 + Bottom * 0.5);
+        get => new(_topLeft * 0.5 + _bottomRight * 0.5);
     }
 
     /// <summary>Gets whether all edges are finite: neither infinite nor <c>NaN</c>.</summary>
@@ -201,13 +201,16 @@ public readonly struct RectF64 : IEquatable<RectF64>, ISpanFormattable, ISpanPar
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Contains(PointF64 point)
     {
-        var value = Vector128.Create(point.X, point.Y);
-        return Vector128.GreaterThanOrEqualAll(value, _topLeft) && Vector128.LessThanAll(value, _bottomRight);
+        var value = point.Vector;
+        return VectorHelper.IsAllTrue(Vector128.LessThanOrEqual(_topLeft, value) & Vector128.LessThan(value, _bottomRight));
     }
 
     /// <summary>Finds out whether another rectangle is completely in this one. An empty one never is.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Contains(RectF64 other) => !other.IsEmpty && Left <= other.Left && Top <= other.Top && Right >= other.Right && Bottom >= other.Bottom;
+    public bool Contains(RectF64 other) => VectorHelper.IsAllTrue(
+        Vector128.LessThanOrEqual(_topLeft, other._topLeft)
+        & Vector128.GreaterThanOrEqual(_bottomRight, other._bottomRight)
+        & Vector128.LessThan(other._topLeft, other._bottomRight));
 
     /// <summary>Finds out whether two rectangles share a point. An empty one shares none, and neither do two that only touch.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -259,7 +262,7 @@ public readonly struct RectF64 : IEquatable<RectF64>, ISpanFormattable, ISpanPar
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public RectF64 Offset(SizeF64 offset)
     {
-        var vector = Vector128.Create(offset.Width, offset.Height);
+        var vector = offset.Vector;
         return new(_topLeft + vector, _bottomRight + vector);
     }
 
@@ -419,7 +422,7 @@ public readonly struct RectF64 : IEquatable<RectF64>, ISpanFormattable, ISpanPar
 
     /// <summary>Compares the edges of two rectangles. Edges of <c>NaN</c> are never equal.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static bool operator ==(RectF64 left, RectF64 right) => Vector128.EqualsAll(left._topLeft, right._topLeft) && Vector128.EqualsAll(left._bottomRight, right._bottomRight);
+    public static bool operator ==(RectF64 left, RectF64 right) => VectorHelper.IsAllTrue(Vector128.Equals(left._topLeft, right._topLeft) & Vector128.Equals(left._bottomRight, right._bottomRight));
 
     /// <summary>Compares the edges of two rectangles.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -442,7 +445,7 @@ public readonly struct RectF64 : IEquatable<RectF64>, ISpanFormattable, ISpanPar
     /// one, and <c>NaN</c> becomes 0. <see cref="RoundOut"/> gives all pixels that the rectangle touches.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static explicit operator Rect32(RectF64 value) => new((int)value.Left, (int)value.Top, (int)value.Right, (int)value.Bottom);
+    public static explicit operator Rect32(RectF64 value) => Rect32.FromEdges(VectorHelper.JoinLower(VectorHelper.ToInt32(value._topLeft), VectorHelper.ToInt32(value._bottomRight)));
 
     internal Vector128<double> TopLeftVector => _topLeft;
 

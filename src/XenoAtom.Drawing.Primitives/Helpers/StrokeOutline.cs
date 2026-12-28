@@ -4,6 +4,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing.Helpers;
@@ -801,7 +802,7 @@ internal partial struct StrokeOutline
     private readonly SizeF64 GetNormal(SizeF64 tangent) => GetNormal(tangent, _radius);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static SizeF64 GetNormal(SizeF64 tangent, double radius) => new(tangent.Height * radius, -tangent.Width * radius);
+    private static SizeF64 GetNormal(SizeF64 tangent, double radius) => new(VectorHelper.Swap(tangent.Vector) * Vector128.Create(radius, -radius));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly ref UnsafeList<PointF64> GetSide(int side) => ref side > 0 ? ref _lists.Left : ref _lists.Right;

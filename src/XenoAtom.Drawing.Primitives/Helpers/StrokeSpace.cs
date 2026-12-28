@@ -102,16 +102,13 @@ internal struct StrokeSpace
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static SizeF64 Normalize(SizeF64 direction)
     {
-        double width = direction.Width, height = direction.Height, length2 = direction.LengthSquared;
+        var length2 = direction.LengthSquared;
         if (length2 < 1e-300)
         {
             // The longer side becomes 1 first, so that the square is not 0. No number is NaN here.
-            var longest = double.MaxNative(Math.Abs(width), Math.Abs(height));
-            width /= longest;
-            height /= longest;
-            length2 = width * width + height * height;
+            direction /= double.MaxNative(Math.Abs(direction.Width), Math.Abs(direction.Height));
+            length2 = direction.LengthSquared;
         }
-        var factor = 1 / Math.Sqrt(length2);
-        return new(width * factor, height * factor);
+        return direction * (1 / Math.Sqrt(length2));
     }
 }
