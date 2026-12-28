@@ -54,6 +54,14 @@ public partial class SiteTests
         Assert.AreEqual(string.Join('\n', expected), string.Join('\n', namespaces.Order(StringComparer.Ordinal)));
     }
 
+    /// <summary>The start page of the API reference names each package. Two of them share a namespace, so a list of namespaces would hide one.</summary>
+    [TestMethod]
+    public void Reference_HasAllPackages()
+    {
+        var packages = ReferenceProject.Matches(Repository.Read("site/config.scriban")).Select(static match => match.Groups["name"].Value);
+        Assert.AreEqual(string.Join('\n', CodeTests.Libraries.Order(StringComparer.Ordinal)), string.Join('\n', packages.Order(StringComparer.Ordinal)));
+    }
+
     private static IEnumerable<string> GetHeadings(string page)
         => LinkTests.GetTextLines(page).Select(static line => Heading.Match(line.Text)).Where(static match => match.Success).Select(static match => match.Groups["text"].Value);
 
@@ -62,6 +70,9 @@ public partial class SiteTests
 
     [GeneratedRegex(@"\A---\nuid: (?<uid>\S+)\n---\n\n# Summary\n\S.*\n\n# Remarks\n\S")]
     private static partial Regex NamespacePage { get; }
+
+    [GeneratedRegex("""\{ name: "(?<name>[^"]+)", summary: "[^"]+", path: "\.\./src/\k<name>/\k<name>\.csproj" \}""")]
+    private static partial Regex ReferenceProject { get; }
 
     [GeneratedRegex(@"^#{1,6}\s+(?<text>.*?)\s*$")]
     private static partial Regex Heading { get; }

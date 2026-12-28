@@ -45,13 +45,13 @@ if !skip_api
         properties = {
             TargetFramework: "net11.0"
         }
-        # Each library is a project here: types that come from a reference have no descriptions
+        # Each library is a project here: types that come from a reference have no descriptions. Our layouts show the summaries.
         projects = [
-            { name: "XenoAtom.Drawing.Primitives", path: "../src/XenoAtom.Drawing.Primitives/XenoAtom.Drawing.Primitives.csproj" },
-            { name: "XenoAtom.Drawing", path: "../src/XenoAtom.Drawing/XenoAtom.Drawing.csproj" },
-            { name: "XenoAtom.Drawing.Vulkan", path: "../src/XenoAtom.Drawing.Vulkan/XenoAtom.Drawing.Vulkan.csproj" },
-            { name: "XenoAtom.Drawing.Text", path: "../src/XenoAtom.Drawing.Text/XenoAtom.Drawing.Text.csproj" },
-            { name: "XenoAtom.Drawing.Text.Words", path: "../src/XenoAtom.Drawing.Text.Words/XenoAtom.Drawing.Text.Words.csproj" }
+            { name: "XenoAtom.Drawing.Primitives", summary: "Points, rectangles, matrices, colors, paths and strokes. It comes with the other packages.", path: "../src/XenoAtom.Drawing.Primitives/XenoAtom.Drawing.Primitives.csproj" },
+            { name: "XenoAtom.Drawing", summary: "Pictures, paints, images, filters and the renderer without a GPU.", path: "../src/XenoAtom.Drawing/XenoAtom.Drawing.csproj" },
+            { name: "XenoAtom.Drawing.Vulkan", summary: "The renderer on the GPU, for a window or a texture.", path: "../src/XenoAtom.Drawing.Vulkan/XenoAtom.Drawing.Vulkan.csproj" },
+            { name: "XenoAtom.Drawing.Text", summary: "Fonts, shaping and the layout of paragraphs.", path: "../src/XenoAtom.Drawing.Text/XenoAtom.Drawing.Text.csproj" },
+            { name: "XenoAtom.Drawing.Text.Words", summary: "The words of Thai, Lao, Khmer and Burmese.", path: "../src/XenoAtom.Drawing.Text.Words/XenoAtom.Drawing.Text.Words.csproj" }
         ]
     end
 end

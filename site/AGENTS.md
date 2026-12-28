@@ -21,7 +21,7 @@ The public website, <https://xenoatom.github.io/drawing>, built with [lunet](htt
 | `img/benchmarks.svg` | The chart of `docs/benchmarks.md`. `eng/images/benchmarks.py` draws it from the reports, and prints the numbers of the page |
 | `.lunet/layouts`, `.lunet/css`, `.lunet/js` | The look, over the [template of XenoAtom](https://github.com/XenoAtom/lunet_template): the header and the footer, the front page, the gallery |
 | `.lunet/includes` | The description of a page, and the links to the style sheet and the scripts. Their address has the time of the build, so that a browser never shows a new page with old styles |
-| `config.scriban` | The name, the address, and the projects of the API reference |
+| `config.scriban` | The name, the address, and the packages of the API reference with a line about each. The pages of the reference show these lines, because two packages share a namespace |
 | `../src/*/apidocs/*.md` | What the API reference says about each namespace. `<xref:XenoAtom.Drawing.Picture>` is a link to a type. If several projects have a namespace, lunet only reads the file of the first one in `config.scriban` |
 
 How the library works inside, and how to work on it, is in [`../doc`](../doc/readme.md). It does not belong here.

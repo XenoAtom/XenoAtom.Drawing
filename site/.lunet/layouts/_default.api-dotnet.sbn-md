@@ -1,0 +1,27 @@
++++
+layout = site.api.dotnet.layout ?? site.layout ?? "_default"
+layout_type = site.api.dotnet.layout_type ?? "api-dotnet-base"
++++
+{{~
+  # In place of the layout of lunet, which has only the namespaces. Two packages share one of them, so the packages come first.
+  $members_class = site.api.dotnet.members_class ?? site.api.dotnet.table_class ?? "api-dotnet-members list-group list-group-flush"
+  $packages = site.api.dotnet.projects
+~}}
+<h2 id="packages">Packages <span class="api-dotnet-count">({{ $packages.size }})</span></h2>
+<div class="{{ $members_class }}">
+{{~ for $package in $packages ~}}
+{{~
+  $url = null
+  for $namespace in api.namespaces
+    if $namespace.assemblies | array.contains $package.name
+      $url = "/api/" + $namespace.uid + "/"
+      if ($namespace.assemblies | array.uniq | array.size) > 1
+        $url = $url + "#" + (api_dotnet_handleize $package.name)
+      end
+    end
+  end
+~}}
+<div class="api-dotnet-member-item list-group-item api-dotnet-member-item-has-link"><a class="api-dotnet-member-title api-dotnet-member-title-link" href="{{ site.basepath }}{{ $url }}"><i class="bi bi-box-seam api-dotnet-kind-icon" aria-hidden="true"></i><code class="api-dotnet-member-name">{{ $package.name }}</code></a><span class="api-dotnet-member-summary">{{ $package.summary }}</span></div>
+{{~ end ~}}
+</div>
+{{ api_dotnet_members_render api "namespaces" "Namespaces" $members_class }}

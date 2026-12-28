@@ -24,11 +24,37 @@ layout_type = site.api.dotnet.layout_type ?? "api-dotnet-base"
 </div>
 {{~ end ~}}
 
-{{ api_dotnet_members_render namespace "classes" "Classes" $members_class }}
-{{ api_dotnet_members_render namespace "structs" "Structs" $members_class }}
-{{ api_dotnet_members_render namespace "interfaces" "Interfaces" $members_class }}
-{{ api_dotnet_members_render namespace "enums" "Enums" $members_class }}
-{{ api_dotnet_members_render namespace "delegates" "Delegates" $members_class }}
+{{~
+  $kinds = [["classes", "Classes"], ["structs", "Structs"], ["interfaces", "Interfaces"], ["enums", "Enums"], ["delegates", "Delegates"]]
+  $assemblies = namespace.assemblies | array.uniq
+~}}
+{{~ if $assemblies.size > 1 ~}}
+{{~ # Packages that share a namespace: the types of each one under its name ~}}
+{{~ for $package in site.api.dotnet.projects ~}}
+{{~ if $assemblies | array.contains $package.name ~}}
+<h2 id="{{ api_dotnet_handleize $package.name }}">{{ $package.name }}</h2>
+
+{{ $package.summary }}
+
+{{~ for $kind in $kinds ~}}
+{{~
+  $part = { types: [] }
+  for $type in namespace[$kind[0]]
+    if $type.assemblies[0] == $package.name
+      $part.types = $part.types | array.add $type
+    end
+  end
+  $id = api_dotnet_handleize $kind[1]
+~}}
+{{ api_dotnet_members_render $part "types" $kind[1] $members_class | string.replace ('<h2 id="' + $id + '"') ('<h3 id="' + (api_dotnet_handleize $package.name) + "-" + $id + '"') | string.replace "</h2>" "</h3>" }}
+{{~ end ~}}
+{{~ end ~}}
+{{~ end ~}}
+{{~ else ~}}
+{{~ for $kind in $kinds ~}}
+{{ api_dotnet_members_render namespace $kind[0] $kind[1] $members_class }}
+{{~ end ~}}
+{{~ end ~}}
 {{~ if namespace.example && namespace.example.size > 0 ~}}
 
 ## Examples
