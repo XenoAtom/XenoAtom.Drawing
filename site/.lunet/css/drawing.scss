@@ -291,7 +291,9 @@ h1, h2, h3, h4, h5, h6 {
         }
     }
 
+    // Bootstrap puts the list at the left of its field. This one is wider than the field, which is near the right edge of the page.
     .dropdown-menu {
+        left: auto;
         right: 0;
         width: min(34rem, 90vw);
         margin-top: 0.5rem;
@@ -349,6 +351,10 @@ h1, h2, h3, h4, h5, h6 {
     #lunet .lunet-search {
         margin: 0.75rem 0;
         width: 100%;
+
+        .dropdown-menu {
+            width: 100%;
+        }
     }
 }
 

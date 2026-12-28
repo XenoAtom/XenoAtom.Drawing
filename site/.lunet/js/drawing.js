@@ -22,6 +22,16 @@
     }
   });
 
+  // Lunet answers "No results found" until its index is loaded. Ask again then.
+  if (typeof DefaultLunetSearchPromise !== 'undefined') {
+    DefaultLunetSearchPromise.then(() => {
+      const search = document.getElementById('search-input');
+      if (search?.value) {
+        search.dispatchEvent(new Event('input'));
+      }
+    });
+  }
+
   // Each column has its pictures twice, so it can start again without a jump
   function moveWall(hero) {
     const pixelsPerSecond = 16;
