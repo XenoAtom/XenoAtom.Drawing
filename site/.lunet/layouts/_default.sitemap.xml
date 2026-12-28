@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+{{~
+  # In place of the layout of lunet, because lunet 1.1.4 writes the base path twice: /drawing/drawing/docs. Remove this file and robots.txt
+  # when it writes it once. Pages end with a slash, as GitHub Pages serves them.
+~}}
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  {{~ for url in urls ~}}
+  <url>
+    <loc>{{ url.loc | string.replace (site.basepath + site.basepath) site.basepath | regex.replace `([^/])$` "$1/" }}</loc>
+    {{~ if url.lastmod ~}}
+    <lastmod>{{ url.lastmod }}</lastmod>
+    {{~ end ~}}
+  </url>
+  {{~ end ~}}
+</urlset>
