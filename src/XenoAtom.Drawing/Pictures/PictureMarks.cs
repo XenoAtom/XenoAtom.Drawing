@@ -24,6 +24,11 @@ internal sealed class PictureMarks
     public long RecordedBytes => (long)Unsafe.SizeOf<PictureMark>() * _items.Count + (long)Unsafe.SizeOf<OpenMark>() * _open.Count
         + (long)Unsafe.SizeOf<(int, int)>() * _layers.Count + (long)Unsafe.SizeOf<Placement>() * _places.Count;
 
+    public bool IsEmpty => _items.Count == 0;
+
+    /// <summary>Whether a mark has not ended yet.</summary>
+    public bool HasOpen => _open.Count > 0;
+
     public void Clear()
     {
         _items.Clear();
@@ -36,14 +41,19 @@ internal sealed class PictureMarks
 
     private int CurrentPlace => _layers.Count == 0 ? 0 : _layers[_layers.Count - 1].Place;
 
-    public (long Serial, int Index) Begin(int id, int depth, int command, int clip)
+    // Only layers that contain marks need an entry. Their parents always come first.
+    private void AddLayers(int depth)
     {
-        // Only layers that contain marks need an entry. Their parents always come first.
         while (_layers.Count < depth)
         {
             _places.Add(default);
             _layers.Add((_items.Count, _places.Count));
         }
+    }
+
+    public (long Serial, int Index) Begin(int id, int depth, int command, int clip)
+    {
+        AddLayers(depth);
         var index = _open.Count;
         _open.Add(new(++_serial, depth, _items.Count));
         _items.Add(new(id, CurrentPlace, command, clip, false));
@@ -131,6 +141,46 @@ internal sealed class PictureMarks
         _places[place - 1] = placement;
     }
 
+    /// <summary>Copies the marks of another recorder, also the open ones. No scope ends them here.</summary>
+    public void Set(PictureMarks other)
+    {
+        Clear();
+        PictureLayers.Append(ref _items, other._items.AsSpan());
+        PictureLayers.Append(ref _open, other._open.AsSpan());
+        PictureLayers.Append(ref _layers, other._layers.AsSpan());
+        PictureLayers.Append(ref _places, other._places.AsSpan());
+    }
+
+    /// <summary>Adds the marks of a recorder whose content was added to the innermost open layer.</summary>
+    /// <param name="other">The marks. None of them is open, and no layer.</param>
+    /// <param name="depth">How many layers are open here.</param>
+    /// <param name="firstCommand">Where the commands of the other recorder begin.</param>
+    /// <param name="clip">The clip around them.</param>
+    /// <param name="addedClips">What was added to the indices of its clips.</param>
+    /// <param name="addedLayers">What was added to the indices of its layers.</param>
+    public void Append(PictureMarks other, int depth, int firstCommand, int clip, int addedClips, int addedLayers)
+    {
+        AddLayers(depth);
+        other.ComposePlaces();
+        var (outerPlace, last, place) = (CurrentPlace, 0, 0);
+        foreach (ref readonly var item in other._items.AsSpan())
+        {
+            var mark = other.GetFinished(item);
+            if (mark.Layer == 0)
+            {
+                _items.Add(mark with { Layer = outerPlace, Command = mark.Command + firstCommand, Clip = mark.Clip == 0 ? clip : mark.Clip + addedClips });
+                continue;
+            }
+            if (mark.Layer != last)
+            {
+                // The layer has ended, so this place is final. A layer can have more than one.
+                _places.Add(new(mark.Layer + addedLayers, 0, 0, 0));
+                (last, place) = (mark.Layer, _places.Count);
+            }
+            _items.Add(mark with { Layer = place });
+        }
+    }
+
     public PictureMark[]? Finish(ReadOnlySpan<PictureCommand> commands)
     {
         End(0, commands);
@@ -138,7 +188,18 @@ internal sealed class PictureMarks
         {
             return null;
         }
-        // Compose folded layers in opening order. Each layer and each boundary moves only once.
+        ComposePlaces();
+        var items = _items.ToArray();
+        foreach (ref var item in items.AsSpan())
+        {
+            item = GetFinished(item);
+        }
+        return items;
+    }
+
+    // Composes folded layers in opening order, when no layer is open. Each layer and each boundary moves only once, also if this is called again.
+    private void ComposePlaces()
+    {
         foreach (ref var place in _places.AsSpan())
         {
             if (place.Layer < 0)
@@ -148,16 +209,17 @@ internal sealed class PictureMarks
                 place = new(parent.Layer, place.Skip + parent.Skip, parent.GetClip(place.OuterClip), offset);
             }
         }
-        var items = _items.ToArray();
-        foreach (ref var item in items.AsSpan())
+    }
+
+    // Gets a mark with the layer, the command and the clip of the finished picture.
+    private PictureMark GetFinished(in PictureMark item)
+    {
+        if (item.Layer == 0)
         {
-            if (item.Layer != 0)
-            {
-                var place = _places[item.Layer - 1];
-                item = item with { Layer = place.Layer, Command = item.Command - place.Skip, Clip = place.GetClip(item.Clip) };
-            }
+            return item;
         }
-        return items;
+        var place = _places[item.Layer - 1];
+        return item with { Layer = place.Layer, Command = item.Command - place.Skip, Clip = place.GetClip(item.Clip) };
     }
 
     private readonly record struct OpenMark(long Serial, int Depth, int First);

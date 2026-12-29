@@ -72,12 +72,20 @@ internal sealed class PicturePaths
         }
     }
 
-    /// <summary>Adds all paths of another recorder. There must be none yet.</summary>
+    /// <summary>Adds all paths of another recorder after the ones that are here.</summary>
     public void Append(PicturePaths other)
     {
+        var (count, verbs, points) = (_entries.Count, _verbs.Count, _points.Count);
         PictureLayers.Append(ref _entries, other._entries.AsSpan());
         PictureLayers.Append(ref _verbs, other._verbs.AsSpan());
         PictureLayers.Append(ref _points, other._points.AsSpan());
+        if (count > 0)
+        {
+            foreach (ref var entry in _entries.AsSpan()[count..])
+            {
+                entry = entry with { FirstVerb = entry.FirstVerb + verbs, FirstPoint = entry.FirstPoint + points };
+            }
+        }
     }
 
     /// <summary>Returns whether two paths have the same verbs, and points with the same bits.</summary>

@@ -116,6 +116,17 @@ The machine had other work: a second run gave up to twice as much for the first 
 
 A shape takes 10 ns to record on this Mac, and about 84 bytes. Skia takes 25 ns for the same 5,000 shapes. Recording again after `Clear` allocates nothing, and `Finish` only the arrays of the picture. The recorder has no threads and no pools, so there is no other thread to measure. A path that is a rectangle, a rounded rectangle, an ellipse or a line is recorded as such.
 
+**A recorder draws another recorder** (2026-12-29). A GUI records a group of controls again when one of them changes, and the arrays of its picture were the only thing it still allocated. `Draw(PictureRecorder, matrix)` copies the content behind what is there and moves its indices, as if the calls had been made there. So the renderers, the comparison of frames, the reader and the messages between processes know nothing of it.
+
+- **Not a picture whose arrays are used again:** a picture never changes. Another thread can still draw it, and `RedrawHistory` compares pictures by reference.
+- **Two differences from a picture:** a scope of `SharpEdges` also counts for what comes from a recorder. And content that switches between a picture and a recorder is drawn again once.
+- **Times** on this Mac, to record the group and draw it (`GroupBenchmarks`):
+
+| Buttons with 4 commands | As a picture | From its recorder |
+|---|---|---|
+| 1 | 130 ns, 672 bytes | 113 ns, 0 bytes |
+| 40 | 2.36 µs, 14,400 bytes | 2.48 µs, 0 bytes |
+
 ### Tiles
 
 `PathTiler` takes a path or a stroke, a matrix and a view, and fills a `TileList`; `TileBuilder` sorts the lines, and `TileCoverage` computes the bytes of a tile. None of them knows Vulkan.

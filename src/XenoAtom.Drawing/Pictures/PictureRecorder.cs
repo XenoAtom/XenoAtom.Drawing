@@ -15,9 +15,9 @@ namespace XenoAtom.Drawing;
 /// over what came before.
 /// </para>
 /// <para>
-/// Use a recorder again after <see cref="Finish"/>: it keeps its memory, so the only thing to allocate is the picture. A renderer also draws
-/// what is in a recorder without a picture, and then there is nothing to allocate. A layer that is still open is drawn as if it ended there.
-/// One thread at a time can use a recorder.
+/// Use a recorder again after <see cref="Finish"/>: it keeps its memory, so the only thing to allocate is the picture. A renderer and another
+/// recorder also draw what is in a recorder without a picture, and then there is nothing to allocate. A layer that is still open is drawn as if
+/// it ended there. One thread at a time can use a recorder.
 /// </para>
 /// <para>
 /// Nothing throws because of what is drawn. A shape draws nothing if a point, its paint, its matrix or the width of its stroke has a number

@@ -31,6 +31,7 @@ public abstract class Surroundings
     protected Picture list = null!;
     protected Picture mask = null!;
     protected double scroll;
+    protected bool isHovered;
     protected RectF64 card;
     protected RectF64 field;
     protected RectF64 circle;

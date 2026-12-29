@@ -187,7 +187,7 @@ internal sealed partial class PictureLayers
         if (other.Planes is { } planes && (planes.Count > 0 || planes.SpacesCount > 0))
         {
             Planes ??= new();
-            Planes.Append(planes);
+            Planes.Append(planes, 0);
         }
         if (other.Paths is { } paths)
         {
@@ -196,6 +196,37 @@ internal sealed partial class PictureLayers
         if (other.Runs is { } runs)
         {
             Runs!.Append(runs);
+        }
+    }
+
+    /// <summary>Adds all layers, planes and spaces of another recorder after the ones that are here.</summary>
+    /// <param name="other">The ones to add.</param>
+    /// <param name="offsets">Where the data of the other recorder begins in this one.</param>
+    public void Append(PictureLayers other, in PictureOffsets offsets)
+    {
+        var (layers, commands, clips) = (Layers.Count, Commands.Count, Clips.Count);
+        Append(ref Layers, other.Layers.AsSpan());
+        Append(ref Commands, other.Commands.AsSpan());
+        Append(ref Clips, other.Clips.AsSpan());
+        foreach (ref var layer in Layers.AsSpan()[layers..])
+        {
+            var filter = layer.Style.Filter;
+            layer = new(
+                layer.Bounds, layer.FirstCommand + commands, layer.CommandCount, layer.FirstClip + clips, layer.ClipCount, layer.ClipReach,
+                layer.Style with { Filter = filter with { Matrix = offsets.MoveMatrix(filter.Matrix) } });
+        }
+        foreach (ref var command in Commands.AsSpan()[commands..])
+        {
+            command = offsets.Move(command, offsets.MoveTransform(command.Transform), command.Clip);
+        }
+        foreach (ref var clip in Clips.AsSpan()[clips..])
+        {
+            clip = offsets.Move(clip, offsets.MoveTransform(clip.Transform), clip.Parent, clip.Bounds);
+        }
+        if (other.Planes is { } planes && (planes.Count > 0 || planes.SpacesCount > 0))
+        {
+            Planes ??= new();
+            Planes.Append(planes, layers);
         }
     }
 

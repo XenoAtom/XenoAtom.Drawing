@@ -17,6 +17,7 @@
     <!-- What the shader does, in C#. -->
     <Compile Include="..\XenoAtom.Drawing.Tests\Tiles\TileShader.cs" Link="TileShader.cs" />
     <Compile Include="..\XenoAtom.Drawing.Tests\TestImages.cs" Link="TestImages.cs" />
+    <Compile Include="..\XenoAtom.Drawing.Tests\Pictures\PictureEquality.cs" Link="PictureEquality.cs" />
     <Compile Include="..\..\samples\ReadPicture\PictureReplay.cs" Link="PictureReplay.cs" />
     <Compile Include="..\XenoAtom.Drawing.Tests\Colors\ColorReference.cs" Link="ColorReference.cs" />
     <Compile Include="..\XenoAtom.Drawing.Tests\Colors\OutputColorReference.cs" Link="OutputColorReference.cs" />

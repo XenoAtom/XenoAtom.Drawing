@@ -701,7 +701,7 @@ public sealed class PictureReplayTests
         }
     }
 
-    private static void CompareEdges(ReadOnlySpan<byte> original, ReadOnlySpan<byte> replay, string name)
+    internal static void CompareEdges(ReadOnlySpan<byte> original, ReadOnlySpan<byte> replay, string name)
     {
         var count = 0;
         var largest = 0;

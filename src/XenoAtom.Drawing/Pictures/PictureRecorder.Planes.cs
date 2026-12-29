@@ -23,7 +23,8 @@ public sealed partial class PictureRecorder
     /// <remarks>
     /// <para>
     /// Only <see cref="Plane(in Matrix4x4F64)"/> calls recorded directly inside this space (including inside its clips) are planes of the space.
-    /// Everything else — shapes, text, images, <see cref="Layer(in LayerOptions)"/>, <see cref="Draw(Picture)"/>, and a nested <see cref="Space()"/> —
+    /// Everything else — shapes, text, images, <see cref="Layer(in LayerOptions)"/>, <see cref="Draw(Picture)"/>,
+    /// <see cref="Draw(PictureRecorder)"/>, and a nested <see cref="Space()"/> —
     /// is flattened into an implicit flat plane at <c>z = 0</c>.
     /// </para>
     /// <para>

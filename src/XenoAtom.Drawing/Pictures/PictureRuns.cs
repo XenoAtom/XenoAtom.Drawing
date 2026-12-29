@@ -67,13 +67,21 @@ internal sealed class PictureRuns
         }
     }
 
-    /// <summary>Adds all glyphs of another recorder. There must be none yet.</summary>
+    /// <summary>Adds all glyphs of another recorder after the ones that are here.</summary>
     public void Append(PictureRuns other)
     {
+        var (count, glyphs, rotations) = (_entries.Count, _glyphs.Count, _rotations.Count);
         PictureLayers.Append(ref _entries, other._entries.AsSpan());
         PictureLayers.Append(ref _glyphs, other._glyphs.AsSpan());
         PictureLayers.Append(ref _positions, other._positions.AsSpan());
         PictureLayers.Append(ref _rotations, other._rotations.AsSpan());
+        if (count > 0)
+        {
+            foreach (ref var entry in _entries.AsSpan()[count..])
+            {
+                entry = entry with { First = entry.First + glyphs, FirstRotation = entry.FirstRotation + rotations };
+            }
+        }
     }
 
     private readonly record struct Entry(

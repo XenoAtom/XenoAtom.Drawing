@@ -65,6 +65,21 @@ DrawFrame(recorder);
 
 The recorder keeps its memory for the next frame. Only one thread at a time can use a recorder. To record on several threads, use one recorder for each, and draw their pictures into the frame.
 
+A part that changes often, such as a button under the pointer, can have its own recorder. Draw that recorder into the frame:
+
+```csharp
+var button = new PictureRecorder(); // keep it for all frames
+
+button.Clear();
+button.FillRoundedRect(
+    new RoundedRectF64(new RectF64(0, 0, 80, 24), 4),
+    isHovered ? Colors.SkyBlue : Colors.SteelBlue);
+
+recorder.Draw(button, Matrix3x2F64.CreateTranslation(20, 40));
+```
+
+This copies the content, so you can change `button` again at once. After the first few frames, it allocates nothing. For a part that stays the same, use a `Picture`: drawing it copies nothing.
+
 ## Clips
 
 Inside a `Clip`, you only see what is in its shape. The clip ends with its `using`:

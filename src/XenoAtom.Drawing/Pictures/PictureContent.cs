@@ -183,6 +183,17 @@ internal readonly struct PictureCommand
     private PictureCommand(in PictureCommand command, uint kind, int shape)
         : this(command, kind) => Shape = shape;
 
+    private PictureCommand(in PictureCommand command, int shape, int stroke, int objects, int transform, int clip)
+        : this(command, command._color.W, transform, clip)
+    {
+        Shape = shape;
+        Stroke = stroke;
+        if (command.HasSource)
+        {
+            _color.X = BitConverter.Int32BitsToSingle(command.Source + objects);
+        }
+    }
+
     public PictureCommandKind Kind => (PictureCommandKind)(_kind & 0x1F);
 
     /// <summary>Whether this draws glyphs, from an object or from a copy: see <see cref="PictureContent.GetRun"/>.</summary>
@@ -268,6 +279,14 @@ internal readonly struct PictureCommand
     /// <summary>Gets the same command with another clip.</summary>
     /// <param name="clip">The index of the clip, starting with 1, or 0 for none.</param>
     public PictureCommand WithClip(int clip) => new(this, _color.W, Transform, clip);
+
+    /// <summary>Gets the same command for the lists of another recorder.</summary>
+    /// <param name="shape">The new <see cref="Shape"/>.</param>
+    /// <param name="stroke">The new <see cref="Stroke"/>.</param>
+    /// <param name="objects">What to add to the index of its source, if it has one.</param>
+    /// <param name="transform">The index of the matrix, starting with 1, or 0 for the identity.</param>
+    /// <param name="clip">The index of the clip, starting with 1, or 0 for none.</param>
+    public PictureCommand WithIndices(int shape, int stroke, int objects, int transform, int clip) => new(this, shape, stroke, objects, transform, clip);
 
     /// <summary>Gets the same command with another matrix.</summary>
     /// <param name="transform">The index of the matrix, starting with 1, or 0 for the identity.</param>

@@ -486,12 +486,20 @@ public sealed partial class PictureRecorder
     }
 
     // What was recorded if all layers ended here. They stay open: they only end in a copy, and by the same code. So the pixels are the same as later.
-    private PictureContent GetContentWithOpenLayers()
+    private PictureContent GetContentWithOpenLayers() => GetEnded(withMarks: false).Content;
+
+    // Renderers need no marks.
+    private PictureRecorder GetEnded(bool withMarks)
     {
         _ended ??= new();
         _ended.Set(this);
+        if (withMarks && _marks is { IsEmpty: false } marks)
+        {
+            (_ended._marks ??= new()).Set(marks);
+        }
         _ended.EndLayers(0);
-        return _ended.Content;
+        _ended._marks?.End(0, _ended._commands.AsSpan());
+        return _ended;
     }
 
     private void Set(PictureRecorder other)

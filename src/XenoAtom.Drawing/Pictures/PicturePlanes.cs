@@ -2,7 +2,6 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Diagnostics;
 using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing;
@@ -70,12 +69,26 @@ internal sealed class PicturePlanes
         }
     }
 
-    public void Append(PicturePlanes other)
+    /// <summary>Adds all planes and spaces of another picture after the ones that are here.</summary>
+    /// <param name="other">The ones to add.</param>
+    /// <param name="layers">How many layers were there before the ones of the other picture.</param>
+    public void Append(PicturePlanes other, int layers)
     {
-        Debug.Assert(Planes.Count == 0 && Spaces.Count == 0);
+        var (planes, spaces, children) = (Planes.Count, Spaces.Count, SpaceChildren.Count);
         PictureLayers.Append(ref Planes, other.Planes.AsSpan());
         PictureLayers.Append(ref Spaces, other.Spaces.AsSpan());
-        PictureLayers.Append(ref SpaceChildren, other.SpaceChildren.AsSpan());
+        PictureLayers.Append(ref SpaceChildren, other.SpaceChildren.AsSpan()); // These count from their layer
+        if (layers > 0)
+        {
+            foreach (ref var plane in Planes.AsSpan()[planes..])
+            {
+                plane = plane with { LayerIndex = plane.LayerIndex + layers };
+            }
+            foreach (ref var space in Spaces.AsSpan()[spaces..])
+            {
+                space = space with { LayerIndex = space.LayerIndex + layers, FirstChild = space.FirstChild + children };
+            }
+        }
     }
 
     public PicturePlanes Copy() => new()
