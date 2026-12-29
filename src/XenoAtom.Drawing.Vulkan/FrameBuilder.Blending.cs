@@ -15,6 +15,9 @@ internal sealed partial class FrameBuilder
     private readonly DrawnCells?[] _drawnCells = new DrawnCells?[LayerPlan.MaxDepth + 1];
     private UnsafeList<DrawRange> _newDraws = new();
 
+    // Where the next draw begins in both lists, because the plan asks for the pixels of one draw after the other.
+    private (int Draw, int Instance, int Solid) _nextPixels;
+
     /// <summary>Gets or sets whether the GPU can blend with two colors of a shader.</summary>
     public bool HasSecondColor { get; set; } = true;
 
@@ -183,12 +186,51 @@ internal sealed partial class FrameBuilder
             {
                 foreach (ref readonly var instance in instances[ImageBatches.Find(range.First, instances)..ImageBatches.Find(range.End, instances)])
                 {
-                    ref readonly var draw = ref Draws[instance.DrawIndex];
-                    cells.Add(instance.Bounds.Offset(new Size32(draw.X, draw.Y)));
+                    cells.Add(GetPixels(instance));
                 }
             }
         }
         return cells.Contains(pixels);
+    }
+
+    // The ones that it changes, in the page or the target where it goes.
+    private Rect32 GetPixels(in GpuInstance instance)
+    {
+        ref readonly var draw = ref Draws[instance.DrawIndex];
+        return instance.Bounds.Offset(new Size32(draw.X, draw.Y));
+    }
+
+    /// <inheritdoc />
+    int IDrawnPixels.GetPixels(int draw, ref UnsafeList<Rect32> pixels)
+    {
+        SortSolids();
+
+        // The instances of the two draws in a clip with tiles are mixed. And glyphs, or the inside and the edges of a large shape, have one paint for several
+        // draws. Only the first of these binds its texture for the pass.
+        ref readonly var first = ref Draws[draw];
+        var end = draw + (HasTiles((int)first.Clip) ? 2 : 1);
+        if (first.Color.W < 0)
+        {
+            while (end < Draws.Count && Draws[end].Color is { W: < 0 } color && color.X == first.Color.X)
+            {
+                end++;
+            }
+        }
+        if (_nextPixels.Draw != draw)
+        {
+            _nextPixels = (draw, ImageBatches.Find(draw, Instances.AsSpan()), ImageBatches.Find(draw, Solids.AsSpan()));
+        }
+        _nextPixels = (end, AddInstances(Instances.AsSpan(), _nextPixels.Instance, ref pixels), AddInstances(Solids.AsSpan(), _nextPixels.Solid, ref pixels));
+        return end;
+
+        int AddInstances(ReadOnlySpan<GpuInstance> instances, int index, ref UnsafeList<Rect32> pixels)
+        {
+            for (; index < instances.Length && instances[index].DrawIndex < end; index++)
+            {
+                pixels.Add(GetPixels(instances[index]));
+            }
+            return index;
+        }
     }
 
     private int FindWaiting(int draw)

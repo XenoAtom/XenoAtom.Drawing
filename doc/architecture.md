@@ -60,7 +60,7 @@ A pass needs few draw calls, because one call draws many instances. Colors, grad
 
 ## Layers, filters and planes
 
-A layer starts transparent. Its parent draws the result as an image, applying the layer opacity once. On the GPU, `LayerPlan` packs layers into texture pages. Each piece of a pass must wait for the results it reads. Independent pieces for the same page can share a pass.
+A layer starts transparent. Its parent draws the result as an image, applying the layer opacity once. On the GPU, `LayerPlan` packs layers into texture pages. Each piece of a pass must wait for the results it reads. Independent pieces for the same page can share a pass. A blend mode that reads what is below it needs a new pass. When the frame is complete, `LayerPlan` moves each draw into the first of these passes that is not before anything it touches. So cards beside each other share their passes.
 
 A backdrop or blend mode that reads the destination ends a pass. The next step can then read those pixels. A pass never samples the page it is writing. In a seamless layer, `CellLists` tells the shader which shapes can touch each cell. It tracks the light left through each sample so neighboring shapes can share an edge.
 

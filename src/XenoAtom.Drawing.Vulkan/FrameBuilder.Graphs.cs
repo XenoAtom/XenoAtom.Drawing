@@ -253,11 +253,11 @@ internal sealed partial class FrameBuilder
     {
         if (pass.Result < 0)
         {
-            Layers.ReadBelow(~pass.Result);
+            Layers.ReadBelow(~pass.Result, Draws.Count);
         }
         else
         {
-            Layers.Read(pass.Result);
+            Layers.Read(pass.Result, Draws.Count);
         }
     }
 

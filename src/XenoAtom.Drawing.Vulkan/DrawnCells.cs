@@ -26,7 +26,7 @@ internal sealed class DrawnCells
     public void Clear(Size32 size)
     {
         _numbersPerRow = ((size.Width - 1) >> (CellShift + 6)) + 1;
-        _rows = ((size.Height - 1) >> CellShift) + 1;
+        _rows = GetCount(size.Height);
         if (_bits.Length < _numbersPerRow * _rows)
         {
             _bits = new ulong[_numbersPerRow * _rows];
@@ -40,7 +40,7 @@ internal sealed class DrawnCells
     /// <summary>Adds the cells of some pixels.</summary>
     public void Add(Rect32 pixels)
     {
-        var (left, top, right, bottom) = GetCells(pixels);
+        var (left, top, right, bottom) = GetCells(pixels, _numbersPerRow << 6, _rows);
         for (var y = top; y < bottom; y++)
         {
             for (var i = left >> 6; i << 6 < right; i++)
@@ -53,7 +53,7 @@ internal sealed class DrawnCells
     /// <summary>Gets whether one of the cells of some pixels was added.</summary>
     public bool Contains(Rect32 pixels)
     {
-        var (left, top, right, bottom) = GetCells(pixels);
+        var (left, top, right, bottom) = GetCells(pixels, _numbersPerRow << 6, _rows);
         for (var y = top; y < bottom; y++)
         {
             for (var i = left >> 6; i << 6 < right; i++)
@@ -67,12 +67,19 @@ internal sealed class DrawnCells
         return false;
     }
 
-    private (int Left, int Top, int Right, int Bottom) GetCells(Rect32 pixels)
+    /// <summary>Gets how many cells some pixels in a row need.</summary>
+    public static int GetCount(int length) => ((length - 1) >> CellShift) + 1;
+
+    /// <summary>Gets the cells of some pixels.</summary>
+    /// <param name="pixels">The pixels.</param>
+    /// <param name="columns">How many cells a row has.</param>
+    /// <param name="rows">The number of rows.</param>
+    public static (int Left, int Top, int Right, int Bottom) GetCells(Rect32 pixels, int columns, int rows)
     {
         const int roundUp = (1 << CellShift) - 1;
         var (left, top) = (Math.Max(pixels.Left, 0) >> CellShift, Math.Max(pixels.Top, 0) >> CellShift);
-        var (right, bottom) = (Math.Min((pixels.Right + roundUp) >> CellShift, _numbersPerRow << 6), Math.Min((pixels.Bottom + roundUp) >> CellShift, _rows));
-        return pixels.IsEmpty || right <= left ? default : (left, top, right, bottom);
+        var (right, bottom) = (Math.Min((pixels.Right + roundUp) >> CellShift, columns), Math.Min((pixels.Bottom + roundUp) >> CellShift, rows));
+        return pixels.IsEmpty || right <= left || bottom <= top ? default : (left, top, right, bottom);
     }
 
     // The bits of a number that are from the left cell to the one before the right cell.

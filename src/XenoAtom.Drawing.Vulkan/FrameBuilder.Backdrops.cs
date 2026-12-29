@@ -140,7 +140,7 @@ internal sealed partial class FrameBuilder
         SetPlace(step, topLeft, ref copy.Place);
         if (Layers.HasDrawsBefore(below.Level))
         {
-            Layers.ReadBelow(below.Level);
+            Layers.ReadBelow(below.Level, Draws.Count);
             AddStep(step with { Kind = FilterStepKind.Copy }, copy.Place, step, new() { Page = Layers.GetPage(below.Level), Way = below.Way }, group);
         }
         var isWhole = TryAddOpenLayers(below.FirstOpen, below.EndOpen, step.Pixels, copy.Place.Way);
@@ -190,7 +190,7 @@ internal sealed partial class FrameBuilder
             {
                 return false;
             }
-            Layers.ReadBelow(layer.Level);
+            Layers.ReadBelow(layer.Level, Draws.Count);
             var move = way - layer.WayBelow;
             AddPixelsOfPage(Layers.GetPage(layer.Level), layer.Way - way, drawn.Offset(move), MoveClip(layer.Clip, move, drawn.Offset(move)));
         }
@@ -218,7 +218,7 @@ internal sealed partial class FrameBuilder
         var wayOfLayer = new Size32(topLeft.X - drawn.Left, topLeft.Y - drawn.Top) + layer.WayBelow;
         if (Layers.HasDrawsBefore(layer.Level))
         {
-            Layers.ReadBelow(layer.Level);
+            Layers.ReadBelow(layer.Level, Draws.Count);
             AddPixelsOfPage(Layers.GetPage(layer.Level), layer.Way - wayOfLayer, place, AddClipOfLayer(place, place));
         }
         var isWhole = TryAddOpenLayers(index + 1, end, drawn.Offset(-layer.WayBelow), wayOfLayer);

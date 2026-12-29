@@ -412,7 +412,7 @@ With the steps so far, one repeated image or one clip by a path gave the shader 
 
 #### How many draw calls a frame has
 
-Counted on 2026-12-28 for a still frame of each scene with a depth. With the change below, 15 of 28 scenes have 1 to 3 calls, such as `Map` with 55,064 instances in 2. The web pages have 14 to 45. `Blended cards` has 218 in 73 passes, because its modes read what is below them.
+Counted on 2026-12-28 for a still frame of each scene with a depth. With the change below, 15 of 28 scenes have 1 to 3 calls, such as `Map` with 55,064 instances in 2. The web pages have 14 to 45. `Blended cards` had 218 in 73 passes, because its modes read what is below them. Since cards beside each other share their passes, it has 149 in 4 passes, and all other scenes have the same calls as before.
 
 `Shadows` and `Soft icons` had many more than they need. The rule for small shapes between two rare ones did not count for shadows and layers with a filter (`BlendWay.Effect`), so they took turns with the shapes between them. Now it counts for them too, with the same limits: more than 16 effects in a pass, and fewer than 512 × 512 pixels between two. Times in ms on the Apple M4 Pro, for a still frame with a depth. The ones of the processor are the median of 1,000 frames, and the ones of the GPU the median of 3 runs in turns:
 

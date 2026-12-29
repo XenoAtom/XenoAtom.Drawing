@@ -721,7 +721,7 @@ public sealed partial class VulkanRenderer : IDisposable
             failures = newFailures;
             Build(content, options.Transform, hasDepth: depthScale > 0);
         }
-        _frame.Layers.Complete(_frame.Draws.Count);
+        _frame.Layers.Complete(_frame.Draws.Count, _frame);
         if (!_layerTargets.TryTakeAll(_frame.Layers, new(view.Width, view.Height)))
         {
             _frame.RemoveLayersWithoutTarget();

@@ -885,6 +885,160 @@ public sealed class BlendModeRenderingTests
     }
 
     [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void CardsWithModes_ShareTheirPasses(PainterKind kind)
+    {
+        // Each card has its own ground, then a mode that reads it, a layer above this, and another mode. No card touches another one, so all grounds can be drawn
+        // first, although they come after the modes of the cards before them.
+        using var painter = new TestPainter(kind, Width, Height);
+        const int size = 32; // The cells that remember what was drawn
+        var (ground, first, second, third, last) = (Color.FromLinear(0.2f, 0.5f, 0.8f), Color.FromLinear(0.9f, 0.3f, 0.6f), Color.FromLinear(0.1f, 0.8f, 0.2f, 0.7f), Color.FromLinear(1, 0.5f, 0.1f), Color.FromLinear(0, 0, 1, 0.5f));
+        var pixels = painter.Draw(recorder =>
+        {
+            for (var y = 0; y + size <= Height; y += size)
+            {
+                for (var x = 0; x + size <= Width; x += size)
+                {
+                    recorder.FillRect(new(x, y, x + 30, y + 30), ground);
+                    Blend(BlendMode.Difference, x, y, 20, first);
+                    using (recorder.Layer(0.5f))
+                    {
+                        recorder.FillRect(new(x, y, x + 10, y + 10), second);
+                        recorder.FillRect(new(x, y + 5, x + 10, y + 25), second);
+                    }
+                    Blend(BlendMode.Exclusion, x, y, 8, third);
+                    Blend(BlendMode.HardLight, x, y, 8, third);
+                }
+            }
+            recorder.FillRect(new(0, 0, Width, 4), last); // Above all of them
+
+            void Blend(BlendMode mode, int x, int y, int length, Color color)
+            {
+                // Two shapes, so that they need a page
+                using var layer = recorder.Layer(new LayerOptions { BlendMode = mode });
+                recorder.FillRect(new(x, y, x + length, y + 2), color);
+                recorder.FillRect(new(x, y + 2, x + length, y + length), color);
+            }
+        });
+        if (painter.Renderer is { } renderer)
+        {
+            // All grounds, all first modes, and all last ones. The layers of the two modes come before them, and each page can have some of both.
+            var pages = renderer.Layers.Passes.ToArray().Select(pass => pass.Page).ToArray();
+            Assert.AreEqual(3, pages.Count(page => page is null));
+            Assert.IsLessThanOrEqualTo(3 + 2 * pages.Distinct().Count(page => page is not null), pages.Length);
+        }
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            var (column, row) = (i % Width, i / Width);
+            var (x, y, expected) = (column % size, row % size, default(Vector4D));
+            if (row < Height / size * size && column < Width / size * size && Math.Max(x, y) < 30)
+            {
+                expected = (Vector4D)ground.ToPremultiplied();
+                expected = Math.Max(x, y) < 20 ? Mix(expected, (Vector4D)first.ToPremultiplied(), BlendMode.Difference, 1, isClipped: true) : expected;
+                var count = x < 10 ? (y < 10 ? 1 : 0) + (y is >= 5 and < 25 ? 1 : 0) : 0;
+                if (count > 0)
+                {
+                    var layer = (Vector4D)second.ToPremultiplied();
+                    layer = count == 2 ? Mix(layer, layer, BlendMode.SourceOver, 1, isClipped: true) : layer;
+                    expected = Mix(expected, layer * 0.5, BlendMode.SourceOver, 1, isClipped: true);
+                }
+                foreach (var mode in (ReadOnlySpan<BlendMode>)[BlendMode.Exclusion, BlendMode.HardLight])
+                {
+                    expected = Math.Max(x, y) < 8 ? Mix(expected, (Vector4D)third.ToPremultiplied(), mode, 1, isClipped: true) : expected;
+                }
+            }
+            expected = row < 4 ? Mix(expected, (Vector4D)last.ToPremultiplied(), BlendMode.SourceOver, 1, isClipped: true) : expected;
+            Check(expected, pixels[i], 0.003, $"Pixel {column}, {row}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ABackdropInABlendedLayer_ReadsTheContinuedTargetBeforeLaterCards(bool hollow)
+    {
+        using var target = new GpuTarget(640, 320, hasDepth: true, LayerTargets.Format);
+        using var rented = RendererPool.Rent(out var renderer);
+        var recorder = new PictureRecorder();
+        // All of these shapes share the first segment, even though the tiles of the paths reach into the next cell
+        // or the rectangles around the strokes contain the ones that follow them.
+        if (hollow)
+        {
+            for (var inset = 8; inset <= 136; inset += 64)
+            {
+                using var layer = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Difference });
+                recorder.StrokeRect(new(inset, inset, 320 - inset, 320 - inset), new Stroke(2), Colors.Teal);
+            }
+        }
+        else
+        {
+            recorder.FillRect(new(68, 4, 76, 24), Colors.Blue);
+            for (var x = 54; x >= 22; x -= 32)
+            {
+                using var layer = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Difference });
+                recorder.Fill(new PathBuilder().AddPolygon(new(x, 6), new(x + 7, 6), new(x + 7, 17)).Build(), Colors.Teal);
+            }
+        }
+        using (recorder.Clip(new RectF64(0, 0, 320, 320)))
+        using (recorder.Layer(new LayerOptions
+        {
+            BlendMode = BlendMode.Difference,
+            BackdropFilter = new OffsetFilter(new(-320, 0)),
+            BackdropArea = new RectF64(0, 0, 640, 320),
+        }))
+        {
+            recorder.FillRect(new(24, 6, 40, 18), Colors.White);
+        }
+        for (var x = 332; x < 630; x += 64)
+        {
+            recorder.FillRect(new(x, 4, x + 16, 24), Colors.Red);
+            using var layer = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Difference });
+            recorder.FillRect(new(x, 4, x + 16, 24), Colors.White);
+        }
+        var options = new RenderOptions { ContinuesTarget = true, BlendSpace = BlendSpace.Linear };
+        var pixels = target.Draw<(Half, Half, Half, Half)>(commands => renderer.Render(commands, target.Framebuffer, recorder, options), new(0, 0, 0, 1));
+        // The offset takes pixel (336, 16) before the card at 332 turns it red.
+        Assert.AreEqual(((Half)0, (Half)0, (Half)0, (Half)1), pixels[16 * 640 + 16]);
+        Assert.AreEqual(2, renderer.Layers.Passes.ToArray().Count(pass => pass.Page is null));
+    }
+
+    [TestMethod]
+    public void FramesOfCardsWithModes_AllocateNothing()
+    {
+        // The cards move, and each frame has another number of them.
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var (recorder, commands, mostPasses) = (new PictureRecorder(), target.Commands, 0);
+        Cycle();
+        Assert.AreEqual(0L, AllocatedBytes.Count(Cycle, Cycle));
+        Assert.AreEqual(3, mostPasses); // All grounds, the page of the layers, and all modes
+        GpuDevice.CheckMessages();
+
+        void Cycle()
+        {
+            for (var frame = 0; frame < 60; frame++)
+            {
+                recorder.Clear();
+                for (var i = 0; i < 1 + frame % 6; i++)
+                {
+                    var (x, y) = (i % 3 * 32 + frame % 5, i / 3 * 32);
+                    recorder.FillRect(new(x, y, x + 25, y + 25), Colors.Teal);
+                    using var layer = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Difference });
+                    recorder.FillRect(new(x, y, x + 10, y + 10), Colors.Red);
+                    recorder.FillRect(new(x, y + 10, x + 10, y + 20), Colors.White);
+                }
+                commands.Begin(CommandBufferBeginFlags.OneTime);
+                renderer.Render(commands, target.Framebuffer, recorder, default);
+                commands.End();
+                GpuTarget.Device.Submit(commands).Wait();
+                mostPasses = Math.Max(mostPasses, renderer.Layers.Passes.Length);
+            }
+        }
+    }
+
+    [TestMethod]
     public void CopiesOfAPictureWithModes_HaveALimit()
     {
         // 4^12 copies that all need what is below them. The frame ends, and what comes too late is not drawn.

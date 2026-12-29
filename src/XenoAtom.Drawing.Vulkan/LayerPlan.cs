@@ -54,7 +54,8 @@ internal struct LayerPass
 /// </para>
 /// <para>
 /// A blend mode whose shader reads what is below it ends the segment, because a copy is only made between two passes. In a seamless layer, each
-/// mode does so and has a segment of its own that is not seamless: it mixes the colors of whole pixels.
+/// mode does so and has a segment of its own that is not seamless: it mixes the colors of whole pixels. If a layer has several of these segments in a row,
+/// each draw goes into the first one that is not before anything it touches. So things beside each other share their passes.
 /// </para>
 /// <para>
 /// A backdrop ends it too. The first step of its filter is a layer that reads the page of the segment that has ended, so this one must be finished
@@ -73,7 +74,7 @@ internal struct LayerPass
 /// No place in a page is used twice. The first pass clears it, and the later ones keep what is there.
 /// </para>
 /// </remarks>
-internal sealed class LayerPlan
+internal sealed partial class LayerPlan
 {
     /// <summary>How deep layers can be in each other. What is deeper is not drawn.</summary>
     public const int MaxDepth = 64;
@@ -98,8 +99,9 @@ internal sealed class LayerPlan
     // The segments that are open: the one of the frame, and one for each layer in the other.
     private UnsafeList<int> _open = new();
 
-    // What the segments read besides the layers that they show once. The ones of a segment are linked, and the last one was added first.
-    private UnsafeList<(int Source, int Next)> _reads = new();
+    // What the segments read besides the layers that they show once, and the draw that does it. The ones of a segment are linked, and the last one was added
+    // first.
+    private UnsafeList<(int Source, int Draw, int Next)> _reads = new();
 
     // With ChecksSources, each result with one of its sources: the first segment of the result, and what stands for the source.
     private UnsafeList<(int Result, int Source)> _sources = new();
@@ -126,6 +128,9 @@ internal sealed class LayerPlan
     private UnsafeList<BlendUse> _uses = new();
     private int _groupCount;
     private UnsafeList<BlendUse> _usesOfPasses = new();
+
+    // How many segments have ended because something reads them.
+    private int _interruptCount;
 
     /// <summary>
     /// Gets or sets whether <see cref="Read"/> finds each caller that did not name a source, and not only one whose result has the same page by chance. The
@@ -167,6 +172,9 @@ internal sealed class LayerPlan
     /// <summary>Gets the passes after <see cref="Complete"/>, in their order. The last one has the target of the frame.</summary>
     public Span<LayerPass> Passes => _passes.AsSpan();
 
+    /// <summary>Gets how many passes follow each other after <see cref="Complete"/>, because each one needs the one before it.</summary>
+    public int LongestRow { get; private set; }
+
     /// <summary>Gets whether a pass starts its target, without earlier pixels to copy.</summary>
     /// <param name="pass">The index of the pass.</param>
     public bool IsFirst(int pass) => _passes[pass].Page is { } page ? page.FirstPass == pass : pass == _firstPassOfFrame && !ContinuesTarget;
@@ -190,7 +198,7 @@ internal sealed class LayerPlan
         _sources.Clear();
         _ended.Clear();
         _uses.Clear();
-        _groupCount = 0;
+        (_groupCount, _interruptCount) = (0, 0);
         _usesOfPasses.Clear();
         (_interruptsLeft, _longestChain, _endedChain, _chainOfEndedPages) = (MaxInterrupts, 0, 0, 0);
         Array.Clear(_levels);
@@ -313,12 +321,15 @@ internal sealed class LayerPlan
     /// Says that the last layer that has begun reads what was drawn at a level before its segment began. <see cref="HasDrawsBefore"/> is true for it.
     /// </summary>
     /// <param name="level">How many layers are around it: less than <see cref="Level"/>.</param>
-    public void ReadBelow(int level)
+    /// <param name="draw">The number of draws until now.</param>
+    public void ReadBelow(int level, int draw)
     {
         // The old target is already there before any segment.
+        GetSegment(Level).ReadsBelow = true;
         if (GetSegment(level).Previous is >= 0 and var previous)
         {
-            AddRead(previous);
+            _segments[previous].IsRead = true;
+            AddRead(previous, draw);
         }
     }
 
@@ -328,8 +339,9 @@ internal sealed class LayerPlan
     /// frame, such as a file, may lead to it.
     /// </remarks>
     /// <param name="result">What <see cref="EndResult"/> gave for it. <see cref="HasDraws"/> was true before it ended.</param>
+    /// <param name="draw">The number of draws until now.</param>
     /// <exception cref="InvalidOperationException">It has no draws, or its reader did not name it. The latter is always found if both have the same page.</exception>
-    public void Read(int result)
+    public void Read(int result, int draw)
     {
         ref readonly var source = ref _segments[result];
         if (source.End != SegmentEnd.Result || !(source.HasDraws || source.HasDrawsBefore))
@@ -340,7 +352,7 @@ internal sealed class LayerPlan
         {
             throw new InvalidOperationException("A result reads another one that is no source of it.");
         }
-        AddRead(result);
+        AddRead(result, draw);
     }
 
     /// <summary>Goes on with a seamless layer, after a segment that is not seamless.</summary>
@@ -437,7 +449,7 @@ internal sealed class LayerPlan
         _segments[segment].Reader = reader;
         End(segment);
         _segments[reader].Chain = Math.Max(_segments[reader].Chain, _segments[segment].Chain + 1);
-        AddRun(draw, reader);
+        AddRun(draw, reader, segment);
     }
 
     /// <summary>
@@ -456,10 +468,12 @@ internal sealed class LayerPlan
 
     /// <summary>Finds the passes, when all layers have ended.</summary>
     /// <param name="drawCount">The number of draws in the frame.</param>
-    public void Complete(int drawCount)
+    /// <param name="drawn">What knows the pixels of the draws. With null, each one stays in its segment, and there can be more passes.</param>
+    public void Complete(int drawCount, IDrawnPixels? drawn = null)
     {
         if (!HasLayers)
         {
+            LongestRow = 1;
             _passes.Add(new() { RangeCount = 1 });
             _ranges.Add(new(0, drawCount));
             _segments[0].Pass = 0;
@@ -469,6 +483,10 @@ internal sealed class LayerPlan
         }
         End(_open.RemoveLast());
         EndRun(drawCount);
+        if (drawn is not null && _interruptCount > 1)
+        {
+            MoveDraws(drawCount, drawn);
+        }
         SetTimes();
         AddPasses();
         AddRanges(drawCount);
@@ -597,10 +615,10 @@ internal sealed class LayerPlan
         return _segments[first].Page is not { Number: > 0 } || result > first || _sources.AsSpan().Contains((first, result));
     }
 
-    private void AddRead(int source)
+    private void AddRead(int source, int draw)
     {
         ref var segment = ref GetSegment(Level);
-        _reads.Add((source, segment.FirstRead));
+        _reads.Add((source, draw, segment.FirstRead));
         segment.FirstRead = _reads.Count - 1;
         segment.Chain = Math.Max(segment.Chain, _segments[source].Chain + 1);
         _longestChain = Math.Max(_longestChain, segment.Chain + Level);
@@ -615,14 +633,19 @@ internal sealed class LayerPlan
     private void AddSegment(LayerPage? page, int draw, bool isSeamless, bool isPlaneSeamless, int chain, int level)
     {
         _longestChain = Math.Max(_longestChain, chain + level);
-        _segments.Add(new() { Page = page, IsSeamless = isSeamless, IsPlaneSeamless = isPlaneSeamless, Chain = chain, FirstRun = _runs.Count, Reader = -1, Previous = -1, FirstRead = -1, Pass = -1 });
+        _segments.Add(new()
+        {
+            Page = page, IsSeamless = isSeamless, IsPlaneSeamless = isPlaneSeamless, Chain = chain, FirstChain = chain, FirstRun = _runs.Count,
+            Reader = -1, Previous = -1, FirstRead = -1, Pass = -1,
+        });
         AddRun(draw, _segments.Count - 1);
     }
 
-    private void AddRun(int draw, int segment)
+    // The inner layer is one that has just ended. The first draw can show it.
+    private void AddRun(int draw, int segment, int inner = -1)
     {
         EndRun(draw);
-        _runs.Add(new() { FirstDraw = draw, Segment = segment });
+        _runs.Add(new() { FirstDraw = draw, Segment = segment, Inner = inner });
     }
 
     // Only the last run can still get draws.
@@ -636,6 +659,7 @@ internal sealed class LayerPlan
 
     private void End(int segment)
     {
+        _segments[segment].EndRun = _runs.Count;
         _ended.Add(segment);
         _endedChain = Math.Max(_endedChain, _segments[segment].Chain);
     }
@@ -651,11 +675,16 @@ internal sealed class LayerPlan
         {
             _chainOfEndedPages = _endedChain;
         }
+        else
+        {
+            _interruptCount++;
+        }
         var last = _open[level];
         _open[level] = _segments.Count;
         AddSegment(segment.Page, draw, isSeamless, isPlaneSeamless: false, (endsPages ? _endedChain : segment.Chain) + 1, level);
         GetSegment(level).Previous = last;
         GetSegment(level).HasDrawsBefore = _segments[last].HasDraws || _segments[last].HasDrawsBefore;
+        GetSegment(level).ReadsBelow = _segments[last].ReadsBelow; // A move can put an earlier read into the last segment of the layer
         if (level < Level)
         {
             AddRun(draw, _open[Level]); // The layers in it go on
@@ -682,6 +711,7 @@ internal sealed class LayerPlan
                 source.Time = Math.Max(source.Time, segment.Time + 1);
             }
         }
+        LongestRow = max + 1;
     }
 
     private void AddPasses()
@@ -852,6 +882,9 @@ internal sealed class LayerPlan
     {
         public int FirstDraw;
         public int Segment;
+
+        /// <summary>The segment of a layer that ended when it began, or -1 for none.</summary>
+        public int Inner;
     }
 
     /// <summary>What has ended a segment.</summary>
@@ -879,8 +912,12 @@ internal sealed class LayerPlan
         /// <summary>How many segments follow each other until this one, with it. It grows with each layer that is shown.</summary>
         public int Chain;
 
-        /// <summary>The index of its first run.</summary>
+        /// <summary>The chain when it began, without the layers that it shows.</summary>
+        public int FirstChain;
+
+        /// <summary>The index of its first run, and the one after its last run.</summary>
         public int FirstRun;
+        public int EndRun;
 
         /// <summary>
         /// The segment that needs it: the one that shows it or goes on with it, or the one around a result. It is -1 for the last one of the frame.
@@ -894,6 +931,15 @@ internal sealed class LayerPlan
         public int FirstRead;
 
         public SegmentEnd End;
+
+        /// <summary>Whether something reads its page when it has ended, such as a backdrop.</summary>
+        public bool IsRead;
+
+        /// <summary>Whether it, or an earlier segment of the same layer, reads what was below a backdrop.</summary>
+        public bool ReadsBelow;
+
+        /// <summary>The number of its group in <see cref="MoveDraws"/>, or 0 for none.</summary>
+        public int Group;
 
         public bool HasDraws;
 

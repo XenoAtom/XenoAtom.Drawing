@@ -1,3 +1,4 @@
+using XenoAtom.Collections;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
@@ -374,7 +375,7 @@ public sealed class LayerPlanTests
         {
             Assert.IsTrue(plan.TryBeginLayer(new(20, 20), draw, isSeamless: false, out _, out _));
             Assert.IsTrue(plan.TryBeginLayer(new(10, 10), draw, isSeamless: false, out _, out _));
-            plan.ReadBelow(0);
+            plan.ReadBelow(0, draw);
             plan.EndLayer(++draw);
             plan.EndLayer(++draw);
             draw++;
@@ -393,8 +394,8 @@ public sealed class LayerPlanTests
         {
             last = AddResult(plan, step, [last]);
         }
-        plan.Read(content);
-        plan.Read(last);
+        plan.Read(content, 6);
+        plan.Read(last, 6);
         plan.Complete(7);
 
         Assert.AreEqual(7, plan.Passes.Length);
@@ -409,7 +410,7 @@ public sealed class LayerPlanTests
         var content = AddResult(plan, 0, []);
         AddResult(plan, 1, [content]);
         AddResult(plan, 2, []); // Nothing reads it, and nothing reads the one before it
-        plan.Read(content);
+        plan.Read(content, 3);
         plan.Complete(4);
         CollectionAssert.AreEqual(new[] { "", "", "1", "0" }, GetLastPages(plan)); // The first one and the last one have the same page
     }
@@ -423,11 +424,11 @@ public sealed class LayerPlanTests
         var plan = new LayerPlan();
         plan.Begin(s_target);
         var result = AddResult(plan, 0, []);
-        plan.Read(result);
+        plan.Read(result, 1);
         Assert.IsTrue(plan.TryInterrupt(0, 2));
         if (readsAgain)
         {
-            plan.Read(result);
+            plan.Read(result, 2);
         }
         plan.Complete(3);
         CollectionAssert.AreEqual(readsAgain ? ["", "", "0"] : new[] { "", "0", "" }, GetLastPages(plan));
@@ -442,12 +443,12 @@ public sealed class LayerPlanTests
         Assert.IsTrue(plan.TryBeginResult(new(50, 50), 0, isSeamless: false, [], out var page, out _));
         Assert.IsTrue(plan.TryInterrupt(1, 1));
         Assert.IsTrue(plan.TryBeginLayer(new(20, 20), 1, isSeamless: false, out var stepPage, out _));
-        plan.ReadBelow(1);
+        plan.ReadBelow(1, 1);
         plan.EndLayer(2);
         var result = plan.EndResult(3);
         var step = AddResult(plan, 3, [result]);
-        plan.Read(result);
-        plan.Read(step);
+        plan.Read(result, 4);
+        plan.Read(step, 4);
         plan.Complete(5);
 
         LayerPage?[] expected = [page, stepPage, page, plan.Passes[3].Page, null];
@@ -468,7 +469,7 @@ public sealed class LayerPlanTests
             Assert.IsTrue(plan.TryBeginLayer(s_target, draw++, isSeamless: false, out _, out _));
             plan.EndLayer(draw++);
         }
-        plan.Read(result);
+        plan.Read(result, draw);
         plan.Complete(draw + 1);
 
         // Each layer comes after the target has shown the one before it.
@@ -489,7 +490,7 @@ public sealed class LayerPlanTests
             {
                 results.Add(AddResult(plan, draw++, step == 3 ? [.. results] : [.. results.TakeLast(1)], new(10, 10)));
             }
-            plan.Read(results[^1]);
+            plan.Read(results[^1], draw);
             draw++;
         }
         plan.Complete(draw);
@@ -508,7 +509,7 @@ public sealed class LayerPlanTests
         {
             last = AddResult(plan, step, [last], new(10, 10));
         }
-        plan.Read(last);
+        plan.Read(last, 200);
         plan.Complete(201);
         Assert.AreEqual(RenderLimitKinds.None, plan.OmittedBy);
         Assert.AreEqual(201, plan.Passes.Length);
@@ -536,14 +537,14 @@ public sealed class LayerPlanTests
         plan.Begin(s_target);
         var content = AddResult(plan, 0, [], new(10, 10));
         Assert.IsTrue(plan.TryBeginResult(new(10, 10), 1, isSeamless: false, [content], out var outer, out _));
-        plan.Read(content);
+        plan.Read(content, 1);
         var innerContent = AddResult(plan, 2, [], new(10, 10));
         Assert.IsTrue(plan.TryBeginResult(new(10, 10), 3, isSeamless: false, [innerContent], out var inner, out _));
-        plan.Read(innerContent);
+        plan.Read(innerContent, 3);
         var step = plan.EndResult(4);
         Assert.AreNotSame(outer, inner);
-        plan.Read(step);
-        plan.Read(plan.EndResult(5));
+        plan.Read(step, 4);
+        plan.Read(plan.EndResult(5), 5);
         plan.Complete(6);
         CollectionAssert.AreEqual(new[] { 0, 0, 2, 1, -1 }, plan.Passes.ToArray().Select(pass => pass.Page?.Index ?? -1).ToArray());
     }
@@ -555,14 +556,14 @@ public sealed class LayerPlanTests
         plan.Begin(s_target);
         var result = AddResult(plan, 0, []);
         Assert.IsTrue(plan.TryBeginResult(new(50, 50), 1, isSeamless: false, [], out _, out _));
-        Assert.ThrowsExactly<InvalidOperationException>(() => plan.Read(result)); // It is no source of this one, so both have the same page
+        Assert.ThrowsExactly<InvalidOperationException>(() => plan.Read(result, 1)); // It is no source of this one, so both have the same page
 
         // A layer in it has another page. It is no result, and has no draws.
         Assert.IsTrue(plan.TryBeginLayer(new(50, 50), 1, isSeamless: false, out _, out _));
-        plan.Read(result);
+        plan.Read(result, 1);
         plan.EndLayer(2);
         var empty = plan.EndResult(2);
-        Assert.ThrowsExactly<InvalidOperationException>(() => plan.Read(empty));
+        Assert.ThrowsExactly<InvalidOperationException>(() => plan.Read(empty, 2));
     }
 
     [TestMethod]
@@ -574,19 +575,19 @@ public sealed class LayerPlanTests
         var first = AddResult(plan, 0, []);
         var second = AddResult(plan, 1, [first]);
         Assert.IsTrue(plan.TryBeginResult(new(50, 50), 2, isSeamless: false, [second], out _, out _));
-        plan.Read(second);
+        plan.Read(second, 2);
         Assert.IsTrue(LayerPlan.ChecksSources);
-        Assert.ThrowsExactly<InvalidOperationException>(() => plan.Read(first));
+        Assert.ThrowsExactly<InvalidOperationException>(() => plan.Read(first, 2));
 
         // Something interrupts it. It still knows its source, and what began in it before and after.
         var inner = AddResult(plan, 3, []);
         Assert.IsTrue(plan.TryInterrupt(1, 4));
-        plan.Read(inner);
-        plan.Read(second);
-        plan.Read(AddResult(plan, 5, [inner]));
-        Assert.ThrowsExactly<InvalidOperationException>(() => plan.Read(first));
+        plan.Read(inner, 4);
+        plan.Read(second, 4);
+        plan.Read(AddResult(plan, 5, [inner]), 6);
+        Assert.ThrowsExactly<InvalidOperationException>(() => plan.Read(first, 6));
         plan.EndResult(7);
-        plan.Read(first); // The target can read all
+        plan.Read(first, 7); // The target can read all
     }
 
     [TestMethod]
@@ -601,7 +602,7 @@ public sealed class LayerPlanTests
         var result = plan.EndResult(2);
         Assert.IsTrue(plan.TryBeginLayer(new(50, 50), 2, isSeamless: false, out var around, out _));
         Assert.IsTrue(plan.TryBeginLayer(new(10, 10), 2, isSeamless: false, out var b, out var placeOfB));
-        plan.Read(result);
+        plan.Read(result, 2);
         plan.EndLayer(3);
         plan.EndLayer(4);
         plan.Complete(5);
@@ -624,9 +625,9 @@ public sealed class LayerPlanTests
         var first = AddResult(plan, 0, [], new(10, 10));
         var last = AddResult(plan, 2, [AddResult(plan, 1, [first], new(10, 10))], new(10, 10));
         var second = AddResult(plan, 3, [], new(10, 10));
-        plan.Read(last);
-        plan.Read(first);
-        plan.Read(second);
+        plan.Read(last, 4);
+        plan.Read(first, 4);
+        plan.Read(second, 4);
         plan.Complete(5);
         CollectionAssert.AreEqual(new[] { 0, 1, 0, 2, -1 }, plan.Passes.ToArray().Select(pass => pass.Page?.Index ?? -1).ToArray());
         Assert.IsFalse(plan.IsFirst(2)); // So it is not cleared
@@ -650,7 +651,7 @@ public sealed class LayerPlanTests
             {
                 last = AddResult(plan, draw++, [last], new(10, 10));
             }
-            plan.Read(last);
+            plan.Read(last, draw);
             draw++;
             for (var i = 0; i < depth; i++)
             {
@@ -667,7 +668,7 @@ public sealed class LayerPlanTests
         Assert.IsTrue(plan.TryBeginResult(size ?? new(50, 50), draw, isSeamless: false, sources, out _, out _));
         foreach (var input in sources)
         {
-            plan.Read(input);
+            plan.Read(input, draw);
         }
         return plan.EndResult(draw + 1);
     }
@@ -689,15 +690,148 @@ public sealed class LayerPlanTests
     }
 
     [TestMethod]
+    public void AMode_WaitsForTheSolidTilesOfANewPath()
+    {
+        // The middle of this path is opaque. Its tiles become ready after the rectangle of the other card.
+        var recorder = new PictureRecorder();
+        recorder.Fill(new PathBuilder().AddPolygon(new(0, 0), new(240, 2), new(240, 240), new(2, 240)).Build(), Colors.Teal);
+        using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Difference }))
+        {
+            recorder.FillRect(new(100, 100, 120, 120), Colors.Red);
+        }
+        recorder.FillRect(new(300, 100, 320, 120), Colors.Teal);
+        using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Difference }))
+        {
+            recorder.FillRect(new(300, 100, 320, 120), Colors.Red);
+        }
+        var frame = new FrameBuilder(new TileCache(new()));
+        frame.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, 400, 300), hasDepth: true);
+        var plan = frame.Layers;
+        plan.Complete(frame.Draws.Count, frame);
+        Assert.AreEqual(2, plan.Passes.Length);
+        Assert.AreEqual(2, plan.Passes[1].UseCount);
+        Assert.IsFalse(plan.SplitsLayer(0));
+        Assert.IsFalse(plan.SplitsLayer(1));
+        Assert.IsTrue(plan.SplitsLayer(2));
+        Assert.IsTrue(plan.SplitsLayer(3));
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void DrawsWithOnePaint_StayInThePassWithTheirTexture(bool tiledClip)
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(100, 100, 120, 120), Colors.Teal);
+        using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Difference }))
+        {
+            recorder.FillRect(new(100, 100, 120, 120), Colors.Red);
+        }
+        // Only the second draw touches the first card. The first draw binds the texture, even if it has no pixels.
+        if (tiledClip)
+        {
+            using var clip = recorder.Clip(new PathBuilder().AddPolygon(new(0, 0), new(240, 2), new(240, 240), new(2, 240)).Build());
+            using var layer = recorder.Layer(0.5f);
+            recorder.FillRect(new(100, 100, 120, 120), Colors.Red);
+            recorder.FillRect(new(100, 100, 120, 120), Colors.Blue);
+        }
+        else
+        {
+            var image = Bitmap.Create(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, 0, static (pixels, _) => pixels.Fill(90));
+            recorder.FillRoundedRect(new(new RectF64(0, 0, 240, 240), 12), new ImagePattern(image));
+        }
+        recorder.FillRect(new(300, 100, 320, 120), Colors.Teal);
+        using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Difference }))
+        {
+            recorder.FillRect(new(300, 100, 320, 120), Colors.Red);
+        }
+        var frame = new FrameBuilder(new TileCache(new())) { MinAreaPixels = 1 };
+        frame.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, 400, 300), hasDepth: true);
+        var plan = frame.Layers;
+        plan.Complete(frame.Draws.Count, frame);
+        Assert.AreEqual(tiledClip ? 3 : 2, plan.Passes.Length);
+        var draw = frame.Images.Uses[0].Draw;
+        Assert.IsTrue(plan.GetRanges(plan.Passes[^1]).ToArray().Any(range => range.First <= draw && draw + 1 < range.End));
+        if (!tiledClip)
+        {
+            var area = plan.GetUses(plan.Passes[^1])[1];
+            Assert.AreEqual(BlendWay.Area, area.Way);
+            Assert.AreEqual(draw + 1, area.FirstDraw);
+        }
+    }
+
+    [TestMethod]
+    public void WhenBothGroupsMove_ABackdropStillReadsBeforeTheNextCard()
+    {
+        var plan = new LayerPlan { ContinuesTarget = true };
+        var drawn = new DrawnPixels();
+        var left = new Rect32(0, 0, 16, 16);
+        var right = new Rect32(64, 0, 80, 16);
+        plan.Begin(s_target);
+        drawn.Pixels.Add(0, left);
+        Assert.IsTrue(plan.TryBeginLayer(s_target, 1, isSeamless: false, out var page, out _));
+        drawn.Pixels.Add(1, left);
+        Assert.IsTrue(plan.TryInterrupt(1, 2));
+        AddMode(2, left);
+        plan.ReadBelow(0, 3); // Reads the right side of the continued target into the left of the layer.
+        drawn.Pixels.Add(3, left);
+        drawn.Pixels.Add(4, right);
+        Assert.IsTrue(plan.TryInterrupt(1, 5));
+        AddMode(5, right);
+        Assert.IsTrue(plan.TryInterrupt(0, 6));
+        plan.EndLayer(6);
+        AddMode(6, left);
+        drawn.Pixels.Add(7, right);
+        Assert.IsTrue(plan.TryInterrupt(0, 8));
+        AddMode(8, right);
+        plan.Complete(9, drawn);
+
+        Assert.AreEqual(4, plan.Passes.Length);
+        Assert.AreSame(page, plan.Passes[0].Page);
+        Assert.AreSame(page, plan.Passes[1].Page);
+        Assert.AreEqual(3, page.LastPass);
+
+        void AddMode(int draw, Rect32 pixels)
+        {
+            drawn.Pixels.Add(draw, pixels);
+            plan.AddUse(new() { Mode = BlendMode.Difference, Way = BlendWay.Copy, FirstDraw = draw, EndDraw = draw + 1, Pixels = pixels });
+        }
+    }
+
+    [TestMethod]
     [DataRow(1, 16158138396403798133ul)]
     [DataRow(2, 4769076078892903163ul)]
     [DataRow(4, 12177199066619518352ul)]
     public void RandomLayers_AreCompleteWhenTheyAreRead(int maxPages, ulong expectedHash)
     {
         // The hash is the one of the plan before it knew results: layers without them still have the same pages and passes.
-        var (mostPasses, hash) = CheckRandomFrames(maxPages, hasResults: false, isFull: false);
-        Assert.IsGreaterThan(maxPages == 1 ? 20 : 10, mostPasses);
+        var (passes, _, _, hash) = CheckRandomFrames(maxPages, hasResults: false, isFull: false);
+        Assert.IsGreaterThan(maxPages == 1 ? 20 : 10, passes.Max());
         Assert.AreEqual(expectedHash, hash);
+    }
+
+    [TestMethod]
+    [DataRow(1, false, false)]
+    [DataRow(4, false, false)]
+    [DataRow(1, true, false)]
+    [DataRow(2, true, false)]
+    [DataRow(4, true, false)]
+    [DataRow(2, true, true)]
+    public void RandomModes_ReadWhatIsBelowThem(int maxPages, bool hasResults, bool isFull)
+    {
+        // The same frames, without and with draws that go into an earlier segment
+        var before = CheckRandomFrames(maxPages, hasResults, isFull, hasModes: true);
+        var after = CheckRandomFrames(maxPages, hasResults, isFull, hasModes: true, movesDraws: true);
+        Assert.IsGreaterThan(isFull ? 5 : 250, CountLess(after.Passes, before.Passes));
+
+        // The pages of the layers can be drawn at other times than before, so a few frames need more passes or textures
+        Assert.IsLessThan(5, CountLess(before.Passes, after.Passes));
+        Assert.IsLessThan(20, CountLess(before.Textures, after.Textures));
+
+        // The limit for passes in a row was already checked when the segments were made
+        Assert.AreEqual(0, CountLess(before.Rows, after.Rows));
+
+        static int CountLess(List<int> left, List<int> right) => left.Zip(right).Count(frame => frame.First < frame.Second);
     }
 
     [TestMethod]
@@ -708,43 +842,97 @@ public sealed class LayerPlanTests
     [DataRow(2, true)]
     public void RandomResults_AreCompleteForAllTheirReaders(int maxPages, bool isFull)
     {
-        var (mostPasses, _) = CheckRandomFrames(maxPages, hasResults: true, isFull);
-        Assert.IsGreaterThan(20, mostPasses);
+        var (passes, _, _, _) = CheckRandomFrames(maxPages, hasResults: true, isFull);
+        Assert.IsGreaterThan(20, passes.Max());
     }
 
     // Runs the passes of random frames as a GPU would, and looks at each place when it is read: it must have all draws of its layer, and nothing else. If it is
-    // full, a page only has place for one layer.
-    private static (int MostPasses, ulong Hash) CheckRandomFrames(int maxPages, bool hasResults, bool isFull)
+    // full, a page only has place for one layer. With modes, some draws read what is below their own pixels, and backdrops read a part of what is below them.
+    private static (List<int> Passes, List<int> Rows, List<int> Textures, ulong Hash) CheckRandomFrames(int maxPages, bool hasResults, bool isFull, bool hasModes = false, bool movesDraws = false)
     {
+        var (target, scale) = hasModes ? (new(1000, 600), 5) : (s_target, 1); // Enough for some cells beside each other
         var random = new RandomNumbers(maxPages);
         var plan = new LayerPlan { MaxPagesPerLevel = maxPages };
-        var (mostPasses, hash) = (0, 14695981039346656037);
+        var (passes, rows, textures, hash) = (new List<int>(), new List<int>(), new List<int>(), 14695981039346656037);
         for (var i = 0; i < 1000; i++)
         {
-            plan.Begin(s_target);
-            var layers = new List<Layer> { new() };
+            plan.Begin(target);
+            var layers = new List<Layer> { new() { Place = Rect32.FromSize(0, 0, target.Width, target.Height) } };
+            var drawn = new DrawnPixels();
+            var modes = new HashSet<int>();
             var open = new Stack<Layer>(layers);
             var readers = new Dictionary<int, Layer[]>();
             var results = new List<Layer>();
-            var backdrops = new Dictionary<int, (Layer Layer, int Count)>();
+            var backdrops = new Dictionary<int, List<(Layer Layer, int Count, Rect32 Pixels)>>();
             var isLarge = random.NextInt(2) == 0;
-            var (draw, left) = (0, random.NextInt(isFull ? 20 : 80)); // All layers together have a limit for their pixels
+            var (draw, left) = (0, random.NextInt(isFull ? 20 : hasModes ? 160 : 80)); // All layers together have a limit for their pixels
             AddLayers(layers[0], 0);
             ReadResult(layers[0]);
-            plan.Complete(draw);
+            if (movesDraws)
+            {
+                plan.Complete(draw, drawn);
+            }
+            else
+            {
+                plan.Complete(draw);
+            }
             Assert.AreEqual(RenderLimitKinds.None, plan.OmittedBy);
-            CheckPasses(plan, layers, readers, backdrops, draw, $"Frame {i}");
-            mostPasses = Math.Max(mostPasses, plan.Passes.Length);
+            textures.Add(CheckPasses(plan, layers, readers, backdrops, modes, hasModes ? drawn : null, draw, target, $"Frame {i}"));
+            passes.Add(plan.Passes.Length);
+            rows.Add(plan.LongestRow);
             hash = AddToHash(plan, hash);
+
+            // The next draw goes into a layer. Some have a mode that reads what is below, so it must be in a segment that has ended.
+            void AddDraw(Layer layer, int level)
+            {
+                if (hasModes)
+                {
+                    var pixels = CreatePixels(layer.Place);
+                    if (random.NextInt(2) == 0 && !plan.IsSeamless(level))
+                    {
+                        FinishBelow(layer, level, pixels);
+                        modes.Add(draw);
+                    }
+                    drawn.Pixels.Add(draw, pixels);
+                }
+                layer.Draws.Add(draw);
+            }
+
+            // Draws it, when all layers that it shows have ended.
+            void Draw()
+            {
+                if (modes.Contains(draw))
+                {
+                    plan.AddUse(new() { Mode = BlendMode.Difference, Way = BlendWay.Copy, FirstDraw = draw, EndDraw = draw + 1, Pixels = drawn.Pixels[draw] });
+                }
+                draw++;
+            }
+
+            // As in the renderer, only what is drawn in the cells of the pixels counts.
+            void FinishBelow(Layer layer, int level, Rect32 pixels)
+            {
+                if (layer.Draws.Skip(layer.FinishedCount).Any(inner => TouchesCells(drawn.Pixels[inner], pixels)))
+                {
+                    Assert.IsTrue(plan.TryInterrupt(level, draw));
+                    layer.FinishedCount = layer.Draws.Count;
+                }
+            }
+
+            Rect32 CreatePixels(Rect32 place)
+            {
+                var (left, top) = (place.Left + random.NextInt(place.Width), place.Top + random.NextInt(place.Height));
+                return new(left, top, left + 1 + random.NextInt(Math.Min(place.Right - left, 200)), top + 1 + random.NextInt(Math.Min(place.Bottom - top, 200)));
+            }
 
             void AddLayers(Layer layer, int depth)
             {
-                for (var count = random.NextInt(8); count > 0 && left > 0; count--)
+                for (var count = random.NextInt(hasModes ? 24 : 8); count > 0 && left > 0; count--)
                 {
                     left--;
-                    if (depth == 6 || random.NextInt(3) == 0)
+                    if (depth == 6 || random.NextInt(3) == 0 == !hasModes)
                     {
-                        layer.Draws.Add(draw++);
+                        AddDraw(layer, plan.Level);
+                        Draw();
                         continue;
                     }
                     if (layer.Draws.Count > 0 && !plan.IsSeamless(plan.Level) && random.NextInt(4) == 0)
@@ -770,12 +958,17 @@ public sealed class LayerPlanTests
                     }
                     var inner = BeginLayer(sources: null);
                     AddLayers(inner, depth + 1);
+                    var isShown = inner.Draws.Count > 0 && random.NextInt(10) > 0;
+                    if (isShown)
+                    {
+                        AddDraw(layer, plan.Level - 1);
+                    }
                     plan.EndLayer(draw);
                     open.Pop();
-                    if (inner.Draws.Count > 0 && random.NextInt(10) > 0)
+                    if (isShown)
                     {
                         readers.Add(draw, [inner]);
-                        layer.Draws.Add(draw++);
+                        Draw();
                     }
                 }
             }
@@ -785,7 +978,7 @@ public sealed class LayerPlanTests
             {
                 var isSeamless = random.NextInt(4) == 0;
                 var size = isLarge ? new Size32(100 + random.NextInt(101), 50 + random.NextInt(51)) : new(1 + random.NextInt(60), 1 + random.NextInt(40));
-                size = isFull ? s_target : size;
+                size = isFull ? target : new(size.Width * scale, size.Height * scale);
                 LayerPage page;
                 Point32 place;
                 Assert.IsTrue(sources is null
@@ -841,12 +1034,13 @@ public sealed class LayerPlanTests
             // The same one twice is no error.
             void Read(Layer layer, params Layer[] inputs)
             {
+                AddDraw(layer, plan.Level);
                 foreach (var input in inputs)
                 {
-                    plan.Read(input.Result);
+                    plan.Read(input.Result, draw);
                 }
                 readers.Add(draw, inputs);
-                layer.Draws.Add(draw++);
+                Draw();
             }
 
             // Steps beside each other. Each one reads one or two of those before it, and can have layers and graphs of its own. The layer around them shows the
@@ -864,7 +1058,8 @@ public sealed class LayerPlanTests
                     }
                     else
                     {
-                        step.Draws.Add(draw++);
+                        AddDraw(step, plan.Level);
+                        Draw();
                     }
                     if (random.NextInt(3) == 0)
                     {
@@ -880,38 +1075,80 @@ public sealed class LayerPlanTests
                 }
             }
 
-            // Each step is a layer in the one after it, and the first one reads all that the layer around them has.
+            // Each step is a layer in the one after it, and the first one reads all that the layer around them has. With modes, it reads some pixels of it, and
+            // maybe also of the layers around that one.
             void AddBackdrop(Layer layer)
             {
-                var level = plan.Level;
-                if (layer.Draws.Count > layer.FinishedCount)
+                var (level, below) = (plan.Level, new List<(Layer Layer, int Count, Rect32 Pixels)>());
+                var (around, levels) = (open.ToArray(), new List<int>());
+                if (hasModes)
                 {
-                    Assert.IsTrue(plan.TryInterrupt(level, draw));
-                    layer.FinishedCount = layer.Draws.Count;
+                    var lowest = level;
+                    while (lowest > 0 && !plan.IsSeamless(lowest - 1) && random.NextInt(3) > 0)
+                    {
+                        lowest--;
+                    }
+                    for (; lowest <= level; lowest++)
+                    {
+                        var other = around[level - lowest];
+                        var pixels = CreatePixels(other.Place);
+                        FinishBelow(other, lowest, pixels);
+                        if (plan.HasDrawsBefore(lowest))
+                        {
+                            levels.Add(lowest);
+                            below.Add((other, other.Draws.Count, pixels));
+                        }
+                    }
+                    if (levels.Count == 0)
+                    {
+                        return;
+                    }
                 }
-                Assert.IsTrue(plan.HasDrawsBefore(level));
+                else
+                {
+                    if (layer.Draws.Count > layer.FinishedCount)
+                    {
+                        Assert.IsTrue(plan.TryInterrupt(level, draw));
+                        layer.FinishedCount = layer.Draws.Count;
+                    }
+                    Assert.IsTrue(plan.HasDrawsBefore(level));
+                    levels.Add(level);
+                    below.Add((layer, layer.Draws.Count, layer.Place));
+                }
                 var steps = new Layer[1 + random.NextInt(3)];
                 foreach (ref var step in steps.AsSpan())
                 {
                     var size = new Size32(1 + random.NextInt(60), 1 + random.NextInt(40));
-                    size = isFull ? s_target : size;
+                    size = isFull ? target : size;
                     Assert.IsTrue(plan.TryBeginLayer(size, draw, isSeamless: false, out var page, out var place));
                     step = new() { Page = page, Place = Rect32.FromSize(place.X, place.Y, size.Width, size.Height) };
                     layers.Add(step);
                 }
-                plan.ReadBelow(level);
-                backdrops.Add(draw, (layer, layer.Draws.Count));
+                foreach (var other in levels)
+                {
+                    plan.ReadBelow(other, draw);
+                }
+                backdrops.Add(draw, below);
                 for (var i = steps.Length - 1; i >= 0; i--)
                 {
-                    steps[i].Draws.Add(draw++);
+                    AddDraw(steps[i], plan.Level);
+                    Draw();
+                    if (i == 0)
+                    {
+                        AddDraw(layer, level); // Its mode can end the segment before the last step ends
+                    }
                     plan.EndLayer(draw);
                     readers.Add(draw, [steps[i]]);
                 }
-                layer.Draws.Add(draw++);
+                Draw();
             }
         }
-        return (mostPasses, hash);
+        return (passes, rows, textures, hash);
     }
+
+    private static bool TouchesCells(Rect32 left, Rect32 right) => GetCells(left).IntersectsWith(GetCells(right));
+
+    private static Rect32 GetCells(Rect32 pixels) => new(pixels.Left >> 5, pixels.Top >> 5, (pixels.Right + 31) >> 5, (pixels.Bottom + 31) >> 5);
 
     // The pages, the draws and the end of the pages of all passes.
     private static ulong AddToHash(LayerPlan plan, ulong hash)
@@ -936,7 +1173,9 @@ public sealed class LayerPlanTests
         void Add(int value) => hash = (hash ^ (uint)value) * 1099511628211;
     }
 
-    private static void CheckPasses(LayerPlan plan, List<Layer> layers, Dictionary<int, Layer[]> readers, Dictionary<int, (Layer Layer, int Count)> backdrops, int drawCount, string message)
+    // The pixels are null if a draw changes all of its layer. Returns how many textures the pages need.
+    private static int CheckPasses(LayerPlan plan, List<Layer> layers, Dictionary<int, Layer[]> readers, Dictionary<int, List<(Layer Layer, int Count, Rect32 Pixels)>> backdrops, HashSet<int> modes,
+        DrawnPixels? drawn, int drawCount, Size32 target, string message)
     {
         var done = new int[drawCount];
         Array.Fill(done, -1);
@@ -945,6 +1184,7 @@ public sealed class LayerPlanTests
         // The draws that the texture of a page has. As in LayerTargets, a page gets the texture of another one after its last pass.
         var alive = new Dictionary<LayerPage, HashSet<int>>();
         var free = new Stack<HashSet<int>>();
+        var textureCount = 0;
         var passes = plan.Passes;
         for (var i = 0; i < passes.Length; i++)
         {
@@ -956,8 +1196,12 @@ public sealed class LayerPlanTests
                 Assert.AreEqual(page.FirstPass == i, plan.IsFirst(i), message);
                 if (page.FirstPass == i)
                 {
-                    alive.Add(page, free.TryPop(out var texture) ? texture : []);
-                    alive[page].Clear();
+                    if (!free.TryPop(out var texture))
+                    {
+                        (texture, textureCount) = ([], textureCount + 1);
+                    }
+                    texture.Clear();
+                    alive.Add(page, texture);
                 }
                 Assert.IsTrue(alive.ContainsKey(page), message); // Nothing is drawn after its last pass
             }
@@ -980,14 +1224,18 @@ public sealed class LayerPlanTests
                         Assert.IsTrue(alive.TryGetValue(layer.Page!, out var texture), message);
                         Assert.IsTrue(layer.Draws.TrueForAll(inner => done[inner] >= 0 && done[inner] < i && texture!.Contains(inner)), message);
                     }
-                    if (backdrops.TryGetValue(draw, out var below))
+                    foreach (var below in backdrops.GetValueOrDefault(draw, []))
                     {
                         // What was drawn before it is there, and nothing of what comes later.
                         Assert.AreNotSame(page, below.Layer.Page, message);
                         Assert.IsTrue(below.Layer.Page is null || alive.ContainsKey(below.Layer.Page), message);
                         for (var j = 0; j < below.Layer.Draws.Count; j++)
                         {
-                            Assert.AreEqual(j < below.Count, done[below.Layer.Draws[j]] >= 0, message);
+                            var other = below.Layer.Draws[j];
+                            if (drawn is null || drawn.Pixels[other].IntersectsWith(below.Pixels))
+                            {
+                                Assert.AreEqual(j < below.Count, done[other] >= 0, message);
+                            }
                         }
                     }
                 }
@@ -1004,12 +1252,19 @@ public sealed class LayerPlanTests
         // Each draw is in the target of its layer, in the right order, and no two layers have the same pixels.
         foreach (var layer in layers)
         {
-            var last = -1;
-            foreach (var draw in layer.Draws)
+            for (var i = 0; i < layer.Draws.Count; i++)
             {
+                var draw = layer.Draws[i];
                 Assert.AreSame(layer.Page, passes[done[draw]].Page, message);
-                Assert.IsGreaterThanOrEqualTo(last, done[draw], message);
-                last = done[draw];
+                for (var j = 0; j < i; j++)
+                {
+                    var before = layer.Draws[j];
+                    if (drawn is null || drawn.Pixels[before].IntersectsWith(drawn.Pixels[draw]))
+                    {
+                        // A mode reads a copy that is made before its pass.
+                        Assert.IsGreaterThanOrEqualTo(modes.Contains(draw) ? done[before] + 1 : done[before], done[draw], message);
+                    }
+                }
             }
         }
         foreach (var page in layers.Skip(1).GroupBy(layer => layer.Page))
@@ -1017,12 +1272,24 @@ public sealed class LayerPlanTests
             var places = page.Select(layer => layer.Place).ToArray();
             for (var i = 0; i < places.Length; i++)
             {
-                Assert.IsTrue(places[i].Right <= page.Key!.Size.Width && places[i].Bottom <= page.Key.Size.Height && places[i].Right <= s_target.Width && places[i].Bottom <= s_target.Height, message);
+                Assert.IsTrue(places[i].Right <= page.Key!.Size.Width && places[i].Bottom <= page.Key.Size.Height && places[i].Right <= target.Width && places[i].Bottom <= target.Height, message);
                 for (var j = 0; j < i; j++)
                 {
                     Assert.IsTrue(Rect32.Intersect(places[i], places[j]).IsEmpty, message);
                 }
             }
+        }
+        return textureCount;
+    }
+
+    private sealed class DrawnPixels : IDrawnPixels
+    {
+        public Dictionary<int, Rect32> Pixels { get; } = [];
+
+        public int GetPixels(int draw, ref UnsafeList<Rect32> pixels)
+        {
+            pixels.Add(Pixels[draw]);
+            return draw + 1;
         }
     }
 

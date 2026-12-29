@@ -61,14 +61,23 @@ internal sealed partial class FrameBuilder
                 _clipDraws.Clear();
             }
         }
-        if (_waiting.Count > 0 && (Images.Batches.Length > 1 || _rareDraws.Count + _clipDraws.Count > 0))
+        if (Images.Batches.Length > 1 || _rareDraws.Count + _clipDraws.Count > 0)
         {
-            // The ones of tiles that were not ready came last.
-            Solids.AsSpan().Sort(static (left, right) => left.Draw.CompareTo(right.Draw));
+            SortSolids();
         }
         foreach (var draw in _divided.AsSpan())
         {
             PutInnerPartsLast(draw);
+        }
+    }
+
+    // The solids of tiles that were not ready came last. They are sorted once, before something looks for the ones of a draw.
+    private void SortSolids()
+    {
+        if (_waiting.Count > 0)
+        {
+            Solids.AsSpan().Sort(static (left, right) => left.Draw.CompareTo(right.Draw));
+            _waiting.Clear();
         }
     }
 

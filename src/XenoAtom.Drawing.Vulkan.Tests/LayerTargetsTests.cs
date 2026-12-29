@@ -322,12 +322,12 @@ public sealed class LayerTargetsTests
         var result = plan.EndResult(1);
         Assert.IsTrue(plan.TryBeginResult(new(16, 16), 1, isSeamless: false, [result], out var stepPage, out _));
         Show(1, resultPage, filter);
-        plan.Read(result);
+        plan.Read(result, 1);
         var step = plan.EndResult(2);
         Show(2, stepPage, filter);
-        plan.Read(step);
+        plan.Read(step, 2);
         Show(3, resultPage, shown);
-        plan.Read(result);
+        plan.Read(result, 3);
         Assert.IsTrue(plan.TryBeginLayer(new(16, 16), 4, isSeamless: false, out var otherPage, out _));
         plan.EndLayer(5);
         Show(5, otherPage, other);

@@ -17,7 +17,7 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <param name="images">What has the places of the images, or null for a frame builder without a renderer.</param>
 /// <param name="maxTextures">How many textures a shader can read.</param>
 /// <param name="device">Whose textures the application can draw, or null for none.</param>
-internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBuilder.MinBufferSize, ImageCache? images = null, int maxTextures = 1, GraphicsDevice? device = null)
+internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBuilder.MinBufferSize, ImageCache? images = null, int maxTextures = 1, GraphicsDevice? device = null) : IDrawnPixels
 {
     /// <summary>What every device offers at least for <c>maxBufferSize</c>.</summary>
     public const uint MinBufferSize = 1 << 27;
@@ -94,6 +94,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _frame++;
         Solids.Clear();
         Instances.Clear();
+        _nextPixels = default;
         Draws.Clear();
         Clips.Clear();
         Shapes.Clear();
