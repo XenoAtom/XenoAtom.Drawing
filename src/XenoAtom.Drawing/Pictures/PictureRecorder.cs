@@ -537,11 +537,15 @@ public sealed partial class PictureRecorder : ITextTarget
 
     void ITextTarget.DrawGlyphs(GlyphRun glyphs, Color color, in Matrix3x2F64 transform) => DrawGlyphs(glyphs, color, transform);
 
+    void ITextTarget.DrawGlyphs(GlyphSpan glyphs, Color color, in Matrix3x2F64 transform) => DrawGlyphs(glyphs, color, transform);
+
     void ITextTarget.FillRect(RectF64 rect, Color color, in Matrix3x2F64 transform) => FillRect(rect, color, transform);
 
     private sealed class PaintTarget(PictureRecorder recorder, Paint paint) : ITextTarget
     {
         public void DrawGlyphs(GlyphRun glyphs, Color color, in Matrix3x2F64 transform) => recorder.DrawGlyphs(glyphs, paint, transform);
+
+        public void DrawGlyphs(GlyphSpan glyphs, Color color, in Matrix3x2F64 transform) => recorder.DrawGlyphs(glyphs, paint, transform);
 
         public void FillRect(RectF64 rect, Color color, in Matrix3x2F64 transform) => recorder.FillRect(rect, paint, transform);
     }

@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
+
 namespace XenoAtom.Drawing;
 
 /// <summary>What a whole text can be drawn to. A library for text calls it, and the <c>PictureRecorder</c> of <c>XenoAtom.Drawing</c> is one.</summary>
@@ -15,7 +17,18 @@ public interface ITextTarget
     /// <param name="glyphs">The glyphs with their places.</param>
     /// <param name="color">The color. Glyphs that have colors of their own keep them.</param>
     /// <param name="transform">The matrix from the space of the places to the one of the target.</param>
+    [OverloadResolutionPriority(1)] // So DrawGlyphs(new(…), …) makes a run
     void DrawGlyphs(GlyphRun glyphs, Color color, in Matrix3x2F64 transform);
+
+    /// <summary>Draws glyphs whose memory the caller uses again after the call, such as those of a text that changes in each frame.</summary>
+    /// <remarks>
+    /// A target that keeps the glyphs must copy them. Without a method of its own, a target gets a new <see cref="GlyphRun"/> each time.
+    /// </remarks>
+    /// <param name="glyphs">The glyphs with their places.</param>
+    /// <param name="color">The color. Glyphs that have colors of their own keep them.</param>
+    /// <param name="transform">The matrix from the space of the places to the one of the target.</param>
+    void DrawGlyphs(GlyphSpan glyphs, Color color, in Matrix3x2F64 transform) =>
+        DrawGlyphs(new GlyphRun(glyphs.Source, glyphs.Size, glyphs.Glyphs, glyphs.Positions, glyphs.Rotations) { IsVertical = glyphs.IsVertical }, color, transform);
 
     /// <summary>Fills a rectangle, such as a line below the text.</summary>
     /// <param name="rect">The rectangle.</param>
