@@ -517,7 +517,7 @@ A target with 8 bits cannot be nearer than half a step. The first version rounde
 | Moving shapes | 9,299,420 → 9,307,730 → 9,307,782 | 8,585,805 → 8,587,974 → 8,586,095 |
 | Board | 5,268,053 → 5,382,165 → 5,278,802 | 4,807,243 → 4,857,168 → 4,817,410 |
 
-**`Blended cards`**, a scene with many small modes that read what is below them, 3072 × 2048 pixels, in ms until the GPU is done, for a frame in which nothing changes: 3.86. The frame has 73 passes. Skia Ganesh takes 2.75 and Skia Graphite 1.30, when they know the bounds of the layers. An earlier comparison did not give them, and showed 13.11 and 11.16.
+**`Blended cards`**, a scene with many small modes that read what is below them, 3072 × 2048 pixels, in ms until the GPU is done, for a frame in which nothing changes: 0.84, and 0.38 for the processor. The frame has 4 passes. Before cards beside each other shared them, it had 73, and took 3.67 and 1.01. Skia Ganesh takes 2.79 and Skia Graphite 1.30, when they know the bounds of the layers. An earlier comparison did not give them, and showed 13.11 and 11.16.
 
 ### Pipelines
 

@@ -45,7 +45,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
   - [x] The public API of all packages is read once more as a whole, because no name can change after it. Since then, only budgets for caches were added: `CacheBudgets` for the renderers, and `cacheBudget` for shaped text.
   - [ ] [The known issues](../../site/docs/known-issues.md) are read again: what has arrived since, such as HarfBuzz 15.1 on NuGet, is taken, and the rest stays in the list.
   - [ ] All benchmarks have run on Windows with the code of all plans, and it is optimized there ("Ready for x64"). Then the long run and the last comparison with Skia use the final code.
-  - [x] The comparison gives Skia the bounds of its layers in all scenes that have small ones. They used `SaveLayer` without bounds. On the Mac, our lead fell from 51 to 7 times in `Small groups` and from 89 to 23 times in `Soft icons`, and `Blended cards` is slower than with Skia. [The benchmarks](../../site/docs/benchmarks.md) are corrected.
+  - [x] The comparison gives Skia the bounds of its layers in all scenes that have small ones. They used `SaveLayer` without bounds. On the Mac, our lead fell from 51 to 7 times in `Small groups` and from 89 to 23 times in `Soft icons`, and `Blended cards` was slower than with Skia until its cards [shared their passes](2026-12-25-drawing-08-paints.md). [The benchmarks](../../site/docs/benchmarks.md) are corrected.
   - [x] Tried with packages of a local folder, on this Mac: `HelloDrawing` draws the same picture with the JIT and as a native program of 6.4 MB, without a warning. A package needs exactly its own version of the others, because they use internals of each other. A program that mixes versions gets the warning NU1608.
 
 ## The review of the API
