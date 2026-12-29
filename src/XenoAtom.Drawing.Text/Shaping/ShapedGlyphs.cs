@@ -57,6 +57,9 @@ internal sealed class ShapedGlyphs
     /// <summary>Gets the next object in a list of <see cref="ShapedGlyphsPool"/>.</summary>
     internal ShapedGlyphs? Next { get; set; }
 
+    /// <summary>Gets or sets whether the paragraph of a builder has these glyphs, so that they stay while it is cut into other lines.</summary>
+    internal bool IsInParagraph { get; set; }
+
     /// <summary>Begins with a text. Nothing of an earlier one remains.</summary>
     /// <param name="length">The length of the text.</param>
     /// <param name="glyphCount">The number of glyphs.</param>

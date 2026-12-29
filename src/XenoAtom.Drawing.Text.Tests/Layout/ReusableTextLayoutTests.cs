@@ -119,6 +119,57 @@ public sealed class ReusableTextLayoutTests
         }
     }
 
+    // As when a window changes its size: only the lines are made again. The pieces at their ends are shaped, and this text has never left the builder.
+    [TestMethod]
+    [DataRow(0L)]
+    [DataRow(9000L)]
+    public void Build_AllocatesNothing_WithOtherWidths(long budget)
+    {
+        using var builder = new TextLayoutBuilder(s_fonts, budget);
+        using var other = new TextLayoutBuilder(s_fonts);
+        var options = Enumerable.Range(0, 60).Select(i => new TextLayoutOptions { MaxWidth = 10 + 3 * i, Ellipsis = i % 2 == 0 ? "\u2026" : null, MaxLines = i % 3 == 0 ? 2 : 100 }).ToArray();
+        foreach (var target in new[] { builder, other })
+        {
+            target.Append("office a\tb co\u00ADoperation \u0633\u0644\u0627\u0645\u0639\u0644\u064A\u0643\u0645 ", s_latin).Append("affine \u05E9\u05DC\u05D5\u05DD", s_wide);
+        }
+        var layout = new ReusableTextLayout();
+        AssertAllocatesNothing(() =>
+        {
+            foreach (var item in options)
+            {
+                builder.Measure(item);
+                builder.Build(item, layout);
+            }
+        });
+        for (var i = 0; i < 3 * options.Length; i++)
+        {
+            builder.Build(options[i % options.Length], layout);
+            AssertSame(other.Build(options[i % options.Length]), layout, $"Width {options[i % options.Length].MaxWidth}");
+        }
+    }
+
+    [TestMethod]
+    public void Draw_Throws_WhenTheTargetFillsTheLayout()
+    {
+        using var builder = new TextLayoutBuilder(s_fonts);
+        var layout = new ReusableTextLayout();
+        builder.Append("a", s_latin).Append("c", s_latin with { Color = Colors.Red }).Build(TextLayoutOptions.Default, layout);
+        var target = new FillingTarget(() => builder.Clear().Append("b", s_latin).Append("d", s_arabic).Build(TextLayoutOptions.Default, layout));
+        Assert.ThrowsExactly<InvalidOperationException>(() => layout.Draw(target, default(PointF64)));
+        Assert.AreEqual(1, target.Count);
+        Assert.AreEqual("bd", layout.Text.ToString());
+    }
+
+    [TestMethod]
+    public void AnEmptySpan_DrawsNothing()
+    {
+        ITextTarget target = new OldTarget(), recorder = new PictureRecorder();
+        target.DrawGlyphs(default(GlyphSpan), Colors.Black, Matrix3x2F64.Identity);
+        recorder.DrawGlyphs(default(GlyphSpan), Colors.Black, Matrix3x2F64.Identity);
+        Assert.IsEmpty(((OldTarget)target).Runs);
+        Assert.IsTrue(((PictureRecorder)recorder).Finish().Bounds.IsEmpty);
+    }
+
     [TestMethod]
     public void QuestionsAndDrawing_AllocateNothing()
     {
@@ -392,6 +443,21 @@ public sealed class ReusableTextLayoutTests
         public List<GlyphRun> Runs { get; } = [];
 
         public void DrawGlyphs(GlyphRun glyphs, Color color, in Matrix3x2F64 transform) => Runs.Add(glyphs);
+
+        public void FillRect(RectF64 rect, Color color, in Matrix3x2F64 transform)
+        {
+        }
+    }
+
+    private sealed class FillingTarget(Action fill) : ITextTarget
+    {
+        public int Count { get; private set; }
+
+        public void DrawGlyphs(GlyphRun glyphs, Color color, in Matrix3x2F64 transform)
+        {
+            Count++;
+            fill();
+        }
 
         public void FillRect(RectF64 rect, Color color, in Matrix3x2F64 transform)
         {

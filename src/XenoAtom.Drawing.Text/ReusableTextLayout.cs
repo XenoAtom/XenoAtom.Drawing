@@ -56,6 +56,7 @@ public sealed class ReusableTextLayout
     private int _boxCount;
     private int _decorationCount;
     private bool _hasWords;
+    private int _version;
 
     /// <summary>Creates a layout without a text. It has no lines until a builder fills it.</summary>
     public ReusableTextLayout()
@@ -91,15 +92,19 @@ public sealed class ReusableTextLayout
         : throw new InvalidOperationException("The layout has no text yet. Fill it with TextLayoutBuilder.Build.");
 
     /// <inheritdoc cref="TextLayout.Draw(ITextTarget, PointF64)"/>
+    /// <exception cref="InvalidOperationException">The target has filled the layout with another text.</exception>
     public void Draw(ITextTarget target, PointF64 position) => Draw(target, Matrix3x2F64.CreateTranslation(position.X, position.Y));
 
     /// <inheritdoc cref="TextLayout.Draw(ITextTarget, in Matrix3x2F64)"/>
+    /// <exception cref="InvalidOperationException">The target has filled the layout with another text.</exception>
     public void Draw(ITextTarget target, in Matrix3x2F64 transform) => Draw(target, transform, null);
 
     /// <inheritdoc cref="TextLayout.Draw(ITextTarget, PointF64, Color)"/>
+    /// <exception cref="InvalidOperationException">The target has filled the layout with another text.</exception>
     public void Draw(ITextTarget target, PointF64 position, Color color) => Draw(target, Matrix3x2F64.CreateTranslation(position.X, position.Y), color);
 
     /// <inheritdoc cref="TextLayout.Draw(ITextTarget, in Matrix3x2F64, Color)"/>
+    /// <exception cref="InvalidOperationException">The target has filled the layout with another text.</exception>
     public void Draw(ITextTarget target, in Matrix3x2F64 transform, Color color) => Draw(target, transform, (Color?)color);
 
     /// <inheritdoc cref="TextLayout.HitTest(PointF64)"/>
@@ -181,6 +186,7 @@ public sealed class ReusableTextLayout
         Reserve(ref _boxes, content.Boxes.Length, _boxCount);
         Reserve(ref _decorations, content.Decorations.Length, _decorationCount);
 
+        _version++;
         content.Text.CopyTo(_text);
         content.Boundaries.CopyTo(_boundaries);
         content.Advances.CopyTo(_advances);
@@ -216,16 +222,28 @@ public sealed class ReusableTextLayout
     private void Draw(ITextTarget target, in Matrix3x2F64 transform, Color? color)
     {
         ArgumentNullException.ThrowIfNull(target);
+        var version = _version;
         for (var i = 0; i < _runCount; i++)
         {
             if (_runGlyphs[i].Count > 0)
             {
                 target.DrawGlyphs(GetGlyphs(i), color ?? _runs[i].Style.Color, transform);
+                ThrowIfFilledSince(version);
             }
         }
-        foreach (ref readonly var line in Decorations)
+        for (var i = 0; i < _decorationCount; i++)
         {
-            target.FillRect(line.Bounds, color ?? line.Color, transform);
+            target.FillRect(_decorations[i].Bounds, color ?? _decorations[i].Color, transform);
+            ThrowIfFilledSince(version);
+        }
+    }
+
+    /// <summary>The target is code of others. If it fills the layout, the rest would come from another text.</summary>
+    private void ThrowIfFilledSince(int version)
+    {
+        if (_version != version)
+        {
+            throw new InvalidOperationException("The layout was filled again while it was drawn.");
         }
     }
 

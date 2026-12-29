@@ -234,7 +234,12 @@ public sealed class TextLayoutBuilder : IDisposable
             _analysis.ForgetGlyphs();
             _glyphsPool?.Reclaim();
             _analysis.Analyze(options.Direction, options.Segmenter);
+            _analysis.HoldGlyphs();
             (_analyzedDirection, _analyzedSegmenter) = (options.Direction, options.Segmenter);
         }
+
+        // Only the paragraph remains of the last lines.
+        _composer.ForgetGlyphs();
+        _glyphsPool?.Reclaim();
     }
 }

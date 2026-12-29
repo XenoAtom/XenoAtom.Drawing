@@ -2,14 +2,15 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Diagnostics;
 using System.Numerics;
 
 namespace XenoAtom.Drawing.Text.Shaping;
 
 /// <summary>Uses the memory of shaped texts again that nobody needs any more, for a <see cref="TextLayoutBuilder"/>.</summary>
 /// <remarks>
-/// A text that leaves the cache can still be a part of the paragraph that the builder works on. So it waits, until <see cref="Reclaim"/> says that the builder
-/// has let go of all of them. This is only right for a shaper whose texts do not leave its owner: a <see cref="ShapedText"/> of a caller stays valid forever.
+/// A text that leaves the cache can still be a part of the paragraph that the builder works on, or of the line that it makes. So it waits, until
+/// <see cref="Reclaim"/> says that the builder has let go of it. This is only right for a shaper whose texts do not leave its owner: a <see cref="ShapedText"/> of a caller stays valid forever.
 /// </remarks>
 internal sealed class ShapedGlyphsPool
 {
@@ -52,6 +53,7 @@ internal sealed class ShapedGlyphsPool
         {
             return;
         }
+        Debug.Assert(length == glyphCount && BitOperations.IsPow2(length) && length >= 1 << SmallestBits, "Only memory of Rent has the room that its place in the pool promises.");
         glyphs.Next = _waiting;
         _waiting = glyphs;
         Size += glyphs.MemorySize;
@@ -64,7 +66,9 @@ internal sealed class ShapedGlyphsPool
         }
     }
 
-    /// <summary>Makes the texts free that wait. The caller has none of them any more.</summary>
+    /// <summary>
+    /// Makes the texts free that wait, except those that are <see cref="ShapedGlyphs.IsInParagraph"/>. The caller has none of the others any more.
+    /// </summary>
     public void Reclaim()
     {
         if (_waiting is null)
@@ -75,9 +79,17 @@ internal sealed class ShapedGlyphsPool
         {
             _free = new ShapedGlyphs?[LargestBits - SmallestBits + 1];
         }
-        while (_waiting is { } glyphs)
+        var next = _waiting;
+        _waiting = null;
+        while (next is { } glyphs)
         {
-            _waiting = glyphs.Next;
+            next = glyphs.Next;
+            if (glyphs.IsInParagraph)
+            {
+                glyphs.Next = _waiting;
+                _waiting = glyphs;
+                continue;
+            }
             glyphs.Forget();
             ref var first = ref _free[GetBits(glyphs.Capacity.Length) - SmallestBits];
             glyphs.Next = first;

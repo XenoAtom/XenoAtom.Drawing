@@ -27,8 +27,13 @@ public interface ITextTarget
     /// <param name="glyphs">The glyphs with their places.</param>
     /// <param name="color">The color. Glyphs that have colors of their own keep them.</param>
     /// <param name="transform">The matrix from the space of the places to the one of the target.</param>
-    void DrawGlyphs(GlyphSpan glyphs, Color color, in Matrix3x2F64 transform) =>
-        DrawGlyphs(new GlyphRun(glyphs.Source, glyphs.Size, glyphs.Glyphs, glyphs.Positions, glyphs.Rotations) { IsVertical = glyphs.IsVertical }, color, transform);
+    void DrawGlyphs(GlyphSpan glyphs, Color color, in Matrix3x2F64 transform)
+    {
+        if (!glyphs.Glyphs.IsEmpty) // The default value has no source either.
+        {
+            DrawGlyphs(new GlyphRun(glyphs.Source, glyphs.Size, glyphs.Glyphs, glyphs.Positions, glyphs.Rotations) { IsVertical = glyphs.IsVertical }, color, transform);
+        }
+    }
 
     /// <summary>Fills a rectangle, such as a line below the text.</summary>
     /// <param name="rect">The rectangle.</param>
