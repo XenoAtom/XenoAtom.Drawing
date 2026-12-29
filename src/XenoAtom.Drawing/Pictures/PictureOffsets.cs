@@ -5,14 +5,11 @@
 namespace XenoAtom.Drawing;
 
 /// <summary>
-/// Where the lists of one recorder begin in those of another one that gets its content. Each index in a command, in a clip or among the numbers moves by one of
-/// these.
+/// Where the lists of one recorder begin in another. Matrices are added as needed, since a layer and the picture around it
+/// can use the same matrix in different spaces.
 /// </summary>
-internal readonly record struct PictureOffsets(int Numbers, int Transforms, int Strokes, int Objects, int Paths, int Runs, int Layers, int Planes, int Spaces)
+internal readonly record struct PictureOffsets(int Numbers, int Strokes, int Objects, int Paths, int Runs, int Layers, int Planes, int Spaces)
 {
-    /// <summary>Moves the index of a matrix, which starts with 1. The identity stays 0.</summary>
-    public int MoveTransform(int transform) => transform == 0 ? 0 : transform + Transforms;
-
     /// <summary>Moves a <see cref="PictureLayerFilter.Matrix"/>.</summary>
     public int MoveMatrix(int matrix) => matrix == 0 ? 0 : matrix > 0 ? matrix + Numbers : matrix - Numbers; // A graph has the complement of its index
 

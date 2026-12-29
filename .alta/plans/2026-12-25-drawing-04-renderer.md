@@ -119,13 +119,14 @@ A shape takes 10 ns to record on this Mac, and about 84 bytes. Skia takes 25 ns 
 **A recorder draws another recorder** (2026-12-29). A GUI records a group of controls again when one of them changes, and the arrays of its picture were the only thing it still allocated. `Draw(PictureRecorder, matrix)` copies the content behind what is there and moves its indices, as if the calls had been made there. So the renderers, the comparison of frames, the reader and the messages between processes know nothing of it.
 
 - **Not a picture whose arrays are used again:** a picture never changes. Another thread can still draw it, and `RedrawHistory` compares pictures by reference.
-- **Two differences from a picture:** a scope of `SharpEdges` also counts for what comes from a recorder. And content that switches between a picture and a recorder is drawn again once.
+- **Matrices are copied when something uses them.** The first version copied the whole list twice if there was a layer. After ten copies into each other, a rectangle in a layer had 2,047 matrices instead of 2.
+- **Three differences from a picture:** a scope of `SharpEdges` also counts for what comes from a recorder. A single shape can take the opacity of the layer around it, which changes its edge where a clip of the layer cuts it. And content that switches between a picture and a recorder is drawn again once.
 - **Times** on this Mac, to record the group and draw it (`GroupBenchmarks`):
 
 | Buttons with 4 commands | As a picture | From its recorder |
 |---|---|---|
-| 1 | 130 ns, 672 bytes | 113 ns, 0 bytes |
-| 40 | 2.36 µs, 14,400 bytes | 2.48 µs, 0 bytes |
+| 1 | 132 ns, 672 bytes | 129 ns, 0 bytes |
+| 40 | 2.36 µs, 14,400 bytes | 2.52 µs, 0 bytes |
 
 ### Tiles
 

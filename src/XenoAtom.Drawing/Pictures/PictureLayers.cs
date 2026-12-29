@@ -178,16 +178,19 @@ internal sealed partial class PictureLayers
         Planes?.RemoveFrom(planesCount, spacesCount);
     }
 
-    /// <summary>Adds all layers, all planes, all spaces, all copied paths and all copied glyphs of another picture. There must be none yet.</summary>
+    /// <summary>
+    /// Adds the layers, planes, spaces, copied paths and copied glyphs of another picture. The caller moves the indices in the copied layers, clips and commands.
+    /// </summary>
     public void Append(PictureLayers other)
     {
+        var layers = Layers.Count;
         Append(ref Layers, other.Layers.AsSpan());
         Append(ref Commands, other.Commands.AsSpan());
         Append(ref Clips, other.Clips.AsSpan());
         if (other.Planes is { } planes && (planes.Count > 0 || planes.SpacesCount > 0))
         {
             Planes ??= new();
-            Planes.Append(planes, 0);
+            Planes.Append(planes, layers);
         }
         if (other.Paths is { } paths)
         {
@@ -196,37 +199,6 @@ internal sealed partial class PictureLayers
         if (other.Runs is { } runs)
         {
             Runs!.Append(runs);
-        }
-    }
-
-    /// <summary>Adds all layers, planes and spaces of another recorder after the ones that are here.</summary>
-    /// <param name="other">The ones to add.</param>
-    /// <param name="offsets">Where the data of the other recorder begins in this one.</param>
-    public void Append(PictureLayers other, in PictureOffsets offsets)
-    {
-        var (layers, commands, clips) = (Layers.Count, Commands.Count, Clips.Count);
-        Append(ref Layers, other.Layers.AsSpan());
-        Append(ref Commands, other.Commands.AsSpan());
-        Append(ref Clips, other.Clips.AsSpan());
-        foreach (ref var layer in Layers.AsSpan()[layers..])
-        {
-            var filter = layer.Style.Filter;
-            layer = new(
-                layer.Bounds, layer.FirstCommand + commands, layer.CommandCount, layer.FirstClip + clips, layer.ClipCount, layer.ClipReach,
-                layer.Style with { Filter = filter with { Matrix = offsets.MoveMatrix(filter.Matrix) } });
-        }
-        foreach (ref var command in Commands.AsSpan()[commands..])
-        {
-            command = offsets.Move(command, offsets.MoveTransform(command.Transform), command.Clip);
-        }
-        foreach (ref var clip in Clips.AsSpan()[clips..])
-        {
-            clip = offsets.Move(clip, offsets.MoveTransform(clip.Transform), clip.Parent, clip.Bounds);
-        }
-        if (other.Planes is { } planes && (planes.Count > 0 || planes.SpacesCount > 0))
-        {
-            Planes ??= new();
-            Planes.Append(planes, layers);
         }
     }
 

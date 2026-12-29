@@ -354,6 +354,110 @@ public sealed class RecorderInRecorderTests
     }
 
     [TestMethod]
+    public void RepeatedMoves_KeepOnlyTheMatricesOfTheDrawing()
+    {
+        PictureRecorder other = new(), recorder = new();
+        using (other.Layer(new LayerOptions { Blur = 2 }))
+        {
+            other.FillRect(s_rect, Colors.Red, s_turn);
+        }
+        for (var i = 0; i < 10; i++)
+        {
+            recorder.Draw(other, s_move);
+            other.Clear();
+            (recorder, other) = (other, recorder);
+        }
+
+        var expected = Record(r =>
+        {
+            using (r.Layer(new LayerOptions { Blur = 2 }, Matrix3x2F64.CreateTranslation(30, 50)))
+            {
+                r.FillRect(s_rect, Colors.Red, s_turn);
+            }
+        });
+        var actual = other.Finish();
+        PictureEquality.AssertSameItems(expected, actual, "Repeated moves");
+        Assert.AreEqual(expected.Content.Transforms.Length, actual.Content.Transforms.Length);
+    }
+
+    [TestMethod]
+    public void FlatRuns_ShareTheMatricesOfTheirClip()
+    {
+        PictureRecorder other = new(), recorder = new();
+        using (other.Space())
+        using (other.Clip([new(s_triangle) { Transform = s_move }, new(s_star) { Transform = s_turn }]))
+        {
+            for (var i = 0; i < 10; i++)
+            {
+                other.FillRect(s_rect, Colors.Blue);
+                using (other.Plane(Matrix4x4F64.Identity))
+                {
+                    other.FillEllipse(s_rect, Colors.Red);
+                }
+            }
+        }
+        recorder.Draw(other, s_move);
+        Assert.IsLessThanOrEqualTo(other.Content.Transforms.Length + 1, recorder.Content.Transforms.Length);
+    }
+
+    [TestMethod]
+    public void OppositeMoves_LeaveTheSameFrame()
+    {
+        PictureRecorder other = new(), recorder = new();
+        var history = new RedrawHistory();
+        var size = new Size32(200, 200);
+        recorder.FillRect(s_rect, Colors.Red);
+        history.Update(recorder, default);
+        Assert.IsTrue(history.HasChanges(size));
+        history.EndFrame(default);
+        recorder.Clear();
+        other.FillRect(s_rect, Colors.Red, s_move);
+        recorder.Draw(other, Matrix3x2F64.CreateTranslation(-3, -5));
+        history.Update(recorder, default);
+        Assert.IsFalse(history.HasChanges(size));
+    }
+
+    [TestMethod]
+    public void Marks_StayInPlaceWhenRecordingResumesAfterEachCopy()
+    {
+        PictureRecorder other = new(), recorder = new(), expected = new();
+        for (var i = 1; i <= 6; i++)
+        {
+            AddPart(other, i);
+            AddPart(expected, i);
+            recorder.Draw(other);
+            recorder.Draw(other);
+            var copies = Record(r =>
+            {
+                for (var copy = 0; copy < 2; copy++)
+                {
+                    for (var part = 1; part <= i; part++)
+                    {
+                        AddPart(r, part);
+                    }
+                }
+            });
+            PictureEquality.AssertSame(copies, recorder.Finish(), $"Copies after part {i}");
+        }
+        PictureEquality.AssertSame(expected.Finish(), other.Finish(), "Marks after several copies");
+
+        static void AddPart(PictureRecorder r, int id)
+        {
+            using (r.Clip(s_card))
+            using (r.Layer(id % 3 * 0.5))
+            using (r.Mark(id))
+            using (r.Layer(1))
+            using (r.Clip(s_star))
+            using (r.Layer(1))
+            using (r.Mark(-id))
+            {
+                r.FillRect(s_rect, Colors.Gold);
+                r.FillEllipse(s_rect, Colors.Blue);
+            }
+        }
+    }
+
+    [TestMethod]
     public void TheOtherRecorder_StaysAsItWas()
     {
         PictureRecorder other = new(), recorder = new();
@@ -468,6 +572,8 @@ public sealed class RecorderInRecorderTests
     {
         PictureRecorder recorder = new(), other = new();
         recorder.FillRect(s_rect, Colors.Red);
+        Assert.AreEqual("picture", Assert.ThrowsExactly<ArgumentNullException>(() => recorder.Draw(null!)).ParamName);
+        Assert.AreEqual("picture", Assert.ThrowsExactly<ArgumentNullException>(() => recorder.Draw(null!, s_move)).ParamName);
         Assert.AreEqual("recorder", Assert.ThrowsExactly<ArgumentNullException>(() => recorder.Draw((PictureRecorder)null!)).ParamName);
         Assert.AreEqual("recorder", Assert.ThrowsExactly<ArgumentNullException>(() => recorder.Draw((PictureRecorder)null!, s_move)).ParamName);
         Assert.AreEqual("recorder", Assert.ThrowsExactly<ArgumentException>(() => recorder.Draw(recorder)).ParamName);
@@ -502,6 +608,10 @@ public sealed class RecorderInRecorderTests
         var picture = recorder.Finish();
         Assert.IsTrue(picture.IsComplete);
         Assert.AreEqual(Picture.MaxDepth, picture.Depth);
+        recorder.Draw(other.Finish());
+        var nested = recorder.Finish();
+        Assert.IsFalse(nested.IsComplete);
+        Assert.IsTrue(nested.IsEmpty);
     }
 
     [TestMethod]
