@@ -164,7 +164,8 @@ public sealed class TextLayoutBuilder : IDisposable
     /// </para>
     /// <para>These still allocate:</para>
     /// <list type="bullet">
-    /// <item><description>A font, a size or a language that the builder has not seen lately, and the first characters that need another font.</description></item>
+    /// <item><description>A <see cref="TextStyle"/> object, a font, a size or a language that the builder has not seen lately, and the first characters that need
+    /// another font. So keep the styles.</description></item>
     /// <item><description>A new text, until the cache of the builder is full. A builder with a small <c>cacheBudget</c> is full soon, and with 0 at once.</description></item>
     /// <item><description>A text of more than 65,536 UTF-16 units, one with more than 1,024 changes of its style, and one with more than eight kinds of characters
     /// from other fonts.</description></item>
