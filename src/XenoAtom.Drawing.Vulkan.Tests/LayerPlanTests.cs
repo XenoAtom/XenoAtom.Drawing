@@ -761,6 +761,37 @@ public sealed class LayerPlanTests
     }
 
     [TestMethod]
+    public void AColorInATiledClip_ComesAfterTheModeBelowIt()
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(100, 100, 220, 120), Colors.Teal);
+        using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Difference }))
+        {
+            recorder.FillRect(new(100, 100, 220, 120), Colors.Red);
+        }
+
+        // The clip cuts the right end of the rectangle, and its left end is inside. Not all of it is opaque, so its two draws have their instances in one list, and
+        // the ones of the second draw come first.
+        using (recorder.Clip(new PathBuilder().AddPolygon(new(0, 0), new(160, 0), new(170, 240), new(0, 240)).Build()))
+        {
+            recorder.FillRect(new(100, 100, 220, 120), Colors.Blue.WithAlpha(0.5f));
+        }
+        recorder.FillRect(new(300, 100, 320, 120), Colors.Teal);
+        using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Difference }))
+        {
+            recorder.FillRect(new(300, 100, 320, 120), Colors.Red);
+        }
+        var frame = new FrameBuilder(new TileCache(new()));
+        frame.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, 400, 300), hasDepth: true);
+        var plan = frame.Layers;
+        plan.Complete(frame.Draws.Count, frame);
+        Assert.AreEqual(6, frame.Draws.Count);
+        Assert.AreEqual(2, plan.Passes.Length);
+        Assert.AreSequenceEqual(new DrawRange[] { new(0, 1), new(4, 5) }, plan.GetRanges(plan.Passes[0]).ToArray());
+        Assert.AreSequenceEqual(new DrawRange[] { new(1, 4), new(5, 6) }, plan.GetRanges(plan.Passes[1]).ToArray());
+    }
+
+    [TestMethod]
     public void WhenBothGroupsMove_ABackdropStillReadsBeforeTheNextCard()
     {
         var plan = new LayerPlan { ContinuesTarget = true };
