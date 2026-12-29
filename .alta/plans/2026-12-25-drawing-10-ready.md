@@ -12,7 +12,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
 ## Steps
 
 - [x] **Partial redraws.** A `RedrawHistory` compares each frame with the one before, and gives the area that an image of the window lacks. `Render` takes this area and only changes its pixels, to those of a full redraw. [Steps and decisions](#partial-redraws).
-- [ ] **The last comparison with Skia** over all scenes: CPU time, GPU time, memory, first frame. The numbers go into the readme and the page of the design, with the machine and the versions. What is slower than Skia gets a reason or a fix.
+- [ ] **The last comparison with Skia** over all scenes: CPU time, GPU time, memory, first frame. The numbers go into the readme and the page of the design, with the machine and the versions. What is slower than Skia gets a reason or a fix. [The Mac is done](#the-last-run-on-the-mac), and Windows is still missing.
 - [ ] **The GPU on Windows.** One command, `gpu`, measures our renderer and Skia, and writes one file ([how to run and read it](../../doc/benchmarks.md)). On Windows and Linux, both draw on the same Vulkan device. On a Mac, our renderer goes through a driver that translates Vulkan to Metal, and Skia uses Metal itself. Two runs on Windows are done. The second one, with the code of all plans, says that our shaders are no longer the limit there, and finds what is left to repair: [the numbers, and what is still open](#the-gpu-on-windows).
 - [x] **Speed without a profile.** NativeAOT has no profile of the JIT, so small methods stayed calls in hot loops: with `DOTNET_TieredPGO=0`, text took 1.8 times as long to flatten and dashes 1.2 to 1.6 times. Paths, tiles and colors now take about as long without a profile and with NativeAOT as before with one: 0.94 and 0.92 times on ARM64 in the geometric mean. A test reads the machine code and finds calls of small methods that come back. Bitmaps, the rows of colors and the codecs were measured too and need nothing. The numbers for ARM64 and x64, what is still slower, and the way to measure are in [plan 2](2026-12-25-drawing-02-paths.md).
 - [ ] **The shader as a whole.** When all features are in it, measure once, on the Mac and on Windows, what each of them costs a frame that does not use it: the weight of text (1 to 5 %, plan 6), clips, images and layers. Then arrange the shader anew as a whole, and not for one of them. Gradients and images come first, because transparent ones took 3 to 9 times as long as with Skia Ganesh on the Mac, and up to 10.6 times on an RX 7600 XT. [The study](#the-paints-in-the-shader) says why, and what is built in which order.
@@ -270,6 +270,22 @@ Photos with their own size over each other, with alpha 0.5. Each further layer t
 | The depth | Without one, the time is the same |
 
 In a target of 768 × 512 pixels, where all fits into the cache of 32 MiB, a layer of a photo takes only 0.010 to 0.014 ns. A frame with a single layer of images takes about as long as with Skia.
+
+### The last run on the Mac
+
+Commit `010a7ced`, on 29 December 2026, with an Apple M4 Pro. Other programs used 0.5 cores and 0.2 % of the GPU. [The benchmark page](../../site/docs/benchmarks.md) has all scenes, and the branch [`benchmark-reports`](https://github.com/XenoAtom/XenoAtom.Drawing/tree/benchmark-reports) the full reports.
+
+| Against | Faster, still frame | Median | Faster, all changes | Median |
+| :--- | --: | --: | --: | --: |
+| The fastest Skia | 15 of 23 | 1.62 times | 13 of 23 | 1.14 times |
+| Skia Graphite, exact edges | 19 of 23 | 2.36 times | 20 of 23 | 2.79 times |
+| SkiaSharp without a GPU, one thread | 10 of 23 | | 11 of 23 | |
+| SkiaSharp without a GPU, ours with 14 threads | 23 of 23 | | 23 of 23 | |
+
+- **Against the run of 27 December,** our scenes take 6 % less time on the GPU and 13 % less on the processor, as geometric means.
+- **`Blended cards` is 1.79 times as fast as Skia,** after 0.46 times, because its cards share their passes. `Shadows` went from 0.45 to 0.57 times.
+- **The first frame takes a little longer** on the processor for `Page` (0.57 → 0.64 ms) and `Small groups` (0.17 → 0.20 ms).
+- **Slower than the fastest Skia** in a still frame: `Slanted blur` (0.37 times), `Web animations` (0.54), `Shadows` (0.57), `Web feed` (0.70), `Web shop` (0.78), `Nested layers` (0.85), `Blurred window` (0.88) and `Web game` (0.92). With exact edges, Skia is only faster for `Shadows`, `Web animations`, `Nested layers` and `Web feed`.
 
 ## The paints in the shader
 
