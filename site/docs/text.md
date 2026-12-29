@@ -125,6 +125,29 @@ var stroke = new Stroke(2) { Join = LineJoin.Round };
 recorder.Stroke(path.Build(), stroke, Colors.Black, Matrix3x2F64.CreateTranslation(20, 40));
 ```
 
+## Text that changes often
+
+A counter or a live value needs new lines each time. Fill the same `ReusableTextLayout` instead of making a `TextLayout`.
+
+```csharp
+using var builder = new TextLayoutBuilder(cacheBudget: 64 * 1024);
+var style = new TextStyle(font);
+var label = new ReusableTextLayout();
+
+void ShowClicks(int clicks)
+{
+    Span<char> text = stackalloc char[32];
+    text.TryWrite($"Clicked {clicks} times", out var length);
+    builder.Clear().Append(text[..length], style).Build(TextLayoutOptions.Default, label);
+    label.Draw(recorder, new PointF64(20, 40));
+}
+```
+
+- **It allocates nothing** once the builder and the layout have had texts of this length. The cache of the builder has to fill up first, so give it a small `cacheBudget`.
+- **A recorder copies the glyphs.** You can fill the layout again at once, also while another thread draws the last recording.
+- **It answers the same questions** about the mouse, carets and selections. It has no `Runs`, because their glyphs would change.
+- **Use it on one thread at a time**, and keep a `TextLayout` for text that stays: a renderer draws it faster.
+
 ## An editor
 
 Subtract the position of the text from the mouse position. Add it back when you draw the selection, the text and the caret.

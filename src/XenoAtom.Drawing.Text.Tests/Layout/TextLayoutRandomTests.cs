@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Text.Tests.Layout;
 [TestClass]
 public sealed class TextLayoutRandomTests
 {
-    private static readonly FontCollection s_fonts = FontCollection.FromFaces([.. TestFonts.All.Select(ShapingCase.GetFace)]);
+    internal static readonly FontCollection s_fonts = FontCollection.FromFaces([.. TestFonts.All.Select(ShapingCase.GetFace)]);
 
     private static readonly string[] s_pieces =
     [
@@ -138,7 +138,7 @@ public sealed class TextLayoutRandomTests
 
     /// <summary>Gives the builder a random text.</summary>
     /// <returns>A description of the text.</returns>
-    private static string AddText(TextLayoutBuilder builder, Random random)
+    internal static string AddText(TextLayoutBuilder builder, Random random)
     {
         var latin = new Font(ShapingCase.GetFace(TestFonts.NotoSans), 16);
         TextStyle[] styles =
@@ -177,7 +177,7 @@ public sealed class TextLayoutRandomTests
         return description.ToString();
     }
 
-    private static TextLayoutOptions CreateOptions(Random random) => new()
+    internal static TextLayoutOptions CreateOptions(Random random) => new()
     {
         MaxWidth = random.Next(4) switch { 0 => double.PositiveInfinity, 1 => random.Next(30), _ => random.NextDouble() * 300 },
         Alignment = (TextAlignment)random.Next(6),

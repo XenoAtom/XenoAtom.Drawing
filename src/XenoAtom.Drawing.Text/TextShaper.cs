@@ -57,6 +57,7 @@ public sealed unsafe class TextShaper : IDisposable
         SearchValues.Create("-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
 
     private readonly long _cacheBudget;
+    private readonly ShapedGlyphsPool? _pool;
     private ShapingCache _cache;
     private hb_buffer_t _buffer;
     private bool _isDisposed;
@@ -76,10 +77,17 @@ public sealed unsafe class TextShaper : IDisposable
     /// <param name="cacheBudget">About how many bytes the texts may take that the shaper remembers. With 0, it remembers nothing.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="cacheBudget"/> is negative.</exception>
     public TextShaper(long cacheBudget)
+        : this(cacheBudget, pool: null)
+    {
+    }
+
+    /// <summary>Creates a shaper that uses the memory of its texts again, if there is a pool. Its owner never gives one of them away then.</summary>
+    internal TextShaper(long cacheBudget, ShapedGlyphsPool? pool)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(cacheBudget);
         _cacheBudget = cacheBudget;
-        _cache = new ShapingCache(cacheBudget);
+        _pool = pool;
+        _cache = new ShapingCache(cacheBudget, pool);
     }
 
     /// <summary>Frees the memory of the native library.</summary>
@@ -90,7 +98,7 @@ public sealed unsafe class TextShaper : IDisposable
     internal void ThrowIfDisposed(object owner) => ObjectDisposedException.ThrowIf(_isDisposed, owner);
 
     /// <summary>Forgets all texts. Those that somebody has stay valid.</summary>
-    public void Clear() => _cache = new ShapingCache(_cacheBudget);
+    public void Clear() => _cache = new ShapingCache(_cacheBudget, _pool);
 
     /// <summary>Frees the memory of the native library, and forgets all texts. Those that somebody has stay valid.</summary>
     public void Dispose()
@@ -274,7 +282,9 @@ public sealed unsafe class TextShaper : IDisposable
     {
         if (request.Length == 0)
         {
-            return new ShapedGlyphs(request, [], [], []);
+            var empty = Rent(0, 0);
+            empty.Start(0, 0, out _, out _, out _);
+            return empty.Complete(request);
         }
 
         if (_buffer == default)
@@ -301,7 +311,8 @@ public sealed unsafe class TextShaper : IDisposable
 
         // The last value of a feature counts, so the ones for parts come after the ones for the whole text.
         var featureCount = request.Features.Length + request.PartFeatures.Length;
-        var features = featureCount <= 32 ? stackalloc hb_feature_t[featureCount] : new hb_feature_t[featureCount];
+        using var featureBuffer = featureCount <= 32 ? default : new PooledBuffer<hb_feature_t>(featureCount);
+        var features = featureCount <= 32 ? stackalloc hb_feature_t[featureCount] : featureBuffer.Span;
         for (var i = 0; i < request.Features.Length; i++)
         {
             var feature = request.Features[i];
@@ -450,13 +461,14 @@ public sealed unsafe class TextShaper : IDisposable
             HB_UNICODE_GENERAL_CATEGORY_NON_SPACING_MARK or HB_UNICODE_GENERAL_CATEGORY_SPACING_MARK or HB_UNICODE_GENERAL_CATEGORY_ENCLOSING_MARK;
     }
 
+    private ShapedGlyphs Rent(int length, int glyphCount) => _pool?.Rent(length, glyphCount) ?? new ShapedGlyphs(length, glyphCount);
+
     private ShapedGlyphs ReadBuffer(in ShapingRequest request, bool isReversed)
     {
         var infos = hb_buffer_get_glyph_infos(_buffer);
         var positions = hb_buffer_get_glyph_positions(_buffer);
-        var glyphs = new ShapedGlyph[infos.Length];
-        var advances = new long[request.Length];
-        var flags = new CharacterFlags[request.Length];
+        var result = Rent(request.Length, infos.Length);
+        result.Start(request.Length, infos.Length, out var glyphs, out var advances, out var flags);
         var glyphCount = (uint)request.Instance.Face.GlyphCount;
         var clusterCount = 0;
         var hasMissing = false;
@@ -492,6 +504,7 @@ public sealed unsafe class TextShaper : IDisposable
 
         if (mostGlyphs > MaximumGlyphsPerCharacter && HasTooManyGlyphs(request.Text, glyphs, flags))
         {
+            _pool?.Add(result);
             return CreateMissing(request);
         }
         if (HasWrongFlags(request, isReversed, glyphs))
@@ -502,7 +515,7 @@ public sealed unsafe class TextShaper : IDisposable
         {
             ReadCharacters(request, glyphs, advances, flags, hasMissing);
         }
-        return new ShapedGlyphs(request, glyphs, advances, flags);
+        return result.Complete(request);
     }
 
     /// <summary>
@@ -750,7 +763,7 @@ public sealed unsafe class TextShaper : IDisposable
     }
 
     /// <summary>Creates a text of which the font has nothing.</summary>
-    private static ShapedGlyphs CreateMissing(in ShapingRequest request)
+    private ShapedGlyphs CreateMissing(in ShapingRequest request)
     {
         var glyphCount = 0;
         foreach (var _ in request.Text.EnumerateRunes())
@@ -758,9 +771,8 @@ public sealed unsafe class TextShaper : IDisposable
             glyphCount++;
         }
 
-        var glyphs = new ShapedGlyph[glyphCount];
-        var advances = new long[request.Length];
-        var flags = new CharacterFlags[request.Length];
+        var result = Rent(request.Length, glyphCount);
+        result.Start(request.Length, glyphCount, out var glyphs, out var advances, out var flags);
         var place = 0;
         for (var i = 0; i < glyphCount; i++)
         {
@@ -774,11 +786,11 @@ public sealed unsafe class TextShaper : IDisposable
         }
 
         // A shorter piece may be shaped successfully, so neither side of a cut can have these glyphs.
-        foreach (ref var flag in flags.AsSpan())
+        foreach (ref var flag in flags)
         {
             flag |= CharacterFlags.UnsafeToCut | CharacterFlags.Missing;
         }
-        return new ShapedGlyphs(request, glyphs, advances, flags);
+        return result.Complete(request);
     }
 
     private static hb_direction_t GetDirection(in ShapingRequest request) =>

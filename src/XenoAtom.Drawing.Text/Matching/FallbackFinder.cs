@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Text.Shaping;
 using XenoAtom.Drawing.Text.Unicode;
 using static XenoAtom.Interop.harfbuzz;
@@ -111,8 +112,10 @@ internal sealed class FallbackFinder(Lazy<FontSet>[] sets, FallbackFonts fonts, 
         {
             return null;
         }
-        var properties = text.Length <= 64 ? stackalloc CharacterProperties[text.Length] : new CharacterProperties[text.Length];
-        var boundaries = text.Length <= 64 ? stackalloc TextBoundaries[text.Length + 1] : new TextBoundaries[text.Length + 1];
+        using var propertiesBuffer = text.Length <= 64 ? default : new PooledBuffer<CharacterProperties>(text.Length);
+        using var boundariesBuffer = text.Length <= 64 ? default : new PooledBuffer<TextBoundaries>(text.Length + 1);
+        var properties = text.Length <= 64 ? stackalloc CharacterProperties[text.Length] : propertiesBuffer.Span;
+        var boundaries = text.Length <= 64 ? stackalloc TextBoundaries[text.Length + 1] : boundariesBuffer.Span;
         boundaries.Clear();
         UnicodeData.GetProperties(text, properties);
         ClusterBreaker.Find(properties, boundaries);
@@ -159,7 +162,8 @@ internal sealed class FallbackFinder(Lazy<FontSet>[] sets, FallbackFonts fonts, 
             return null;
         }
 
-        var characters = text.Length <= 64 ? stackalloc int[text.Length] : new int[text.Length];
+        using var charactersBuffer = text.Length <= 64 ? default : new PooledBuffer<int>(text.Length);
+        var characters = text.Length <= 64 ? stackalloc int[text.Length] : charactersBuffer.Span;
         var script = UnicodeScript.Common;
         var characterCount = 0;
         var visibleCount = 0;

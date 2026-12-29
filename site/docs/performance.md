@@ -93,7 +93,7 @@ long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
 
 Once lists grow to size and caches warm up, recording and rendering allocate **zero managed bytes**. Measure several frames. The counter sees only the calling thread, but your own code counts too.
 
-If you still see allocations, look for objects you create in `DrawFrame`. Keep gradients and strokes with dash arrays. When a path changes in every frame, clear and fill the same `PathBuilder` and give it to the recorder. For a frame you draw only once, pass the recorder straight to `Render`. `Finish` makes a new picture, so [draw the recorder](drawing.md#pictures) of a part that changes often.
+If you still see allocations, look for objects you create in `DrawFrame`. Keep gradients and strokes with dash arrays. When a path changes in every frame, clear and fill the same `PathBuilder` and give it to the recorder. For a text that changes, [fill the same layout](text.md#text-that-changes-often). For a frame you draw only once, pass the recorder straight to `Render`. `Finish` makes a new picture, so [draw the recorder](drawing.md#pictures) of a part that changes often.
 
 ## How much memory stays
 

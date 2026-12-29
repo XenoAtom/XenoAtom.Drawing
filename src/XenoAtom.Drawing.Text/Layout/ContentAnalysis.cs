@@ -205,6 +205,9 @@ internal sealed class ContentAnalysis(TextContent content, FontCollection fallba
         return low;
     }
 
+    /// <summary>Lets go of the glyphs of the last text, before the shaper uses their memory again.</summary>
+    public void ForgetGlyphs() => Items.Clear();
+
     /// <summary>Gives back the buffers of a long text.</summary>
     public void Trim()
     {

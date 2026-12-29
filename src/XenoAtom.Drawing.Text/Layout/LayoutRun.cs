@@ -35,4 +35,16 @@ internal struct LayoutRun
 
     /// <summary>Gets whether the run is an ellipsis or a hyphen that is not in the text.</summary>
     public readonly bool IsAdded => Start == End;
+
+    /// <summary>Gets the run of a layout.</summary>
+    public readonly TextRun ToTextRun(GlyphRun? glyphs) => new()
+    {
+        Range = new TextRange(Start, End),
+        Glyphs = glyphs,
+        Style = Style.Style,
+        Font = Font,
+        Left = X,
+        Width = Width,
+        IsRightToLeft = IsRightToLeft,
+    };
 }

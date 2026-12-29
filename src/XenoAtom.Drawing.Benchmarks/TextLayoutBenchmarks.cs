@@ -1,3 +1,4 @@
+using System.Globalization;
 using BenchmarkDotNet.Attributes;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text;
@@ -12,9 +13,12 @@ public class TextLayoutBenchmarks
     private readonly TextLayoutOptions[] _widths = [new() { MaxWidth = 300 }, new() { MaxWidth = 400 }, new() { MaxWidth = 500 }];
     private TextLayoutBuilder _builder = null!;
     private TextLayoutBuilder _paragraph = null!;
+    private readonly ReusableTextLayout _reusedLayout = new();
     private TextLayout _layout = null!;
     private TextStyle _style = null!;
     private string _text = "";
+    private char[] _units = [];
+    private int _number;
 
     /// <summary>A label of 20 units in one line, and paragraphs of 1000 units.</summary>
     [Params("Label", "English", "Arabic", "Fallback")]
@@ -44,11 +48,35 @@ public class TextLayoutBenchmarks
         _paragraph = new TextLayoutBuilder(fonts);
         _paragraph.Append(_text, _style);
         _layout = Build();
+        _units = new char[_text.Length];
     }
 
     /// <summary>A text from the start, as an interface does that keeps nothing.</summary>
     [Benchmark]
     public TextLayout Build() => _builder.Clear().Append(_text, _style).Build(_options);
+
+    /// <summary>A single text without a builder.</summary>
+    [Benchmark]
+    public TextLayout Create() => TextLayout.Create(_text, _style, _options);
+
+    /// <summary>A text that is new each time, such as a counter: its number comes first.</summary>
+    [Benchmark]
+    public TextLayout BuildNewText() => _builder.Clear().Append(ChangeText(), _style).Build(_options);
+
+    /// <summary>The same in a layout that is filled again.</summary>
+    [Benchmark]
+    public double RefillNewText()
+    {
+        _builder.Clear().Append(ChangeText(), _style).Build(_options, _reusedLayout);
+        return _reusedLayout.Height;
+    }
+
+    private ReadOnlySpan<char> ChangeText()
+    {
+        _text.CopyTo(_units);
+        (++_number).TryFormat(_units, out _, provider: CultureInfo.InvariantCulture);
+        return _units;
+    }
 
     /// <summary>The same text with three widths, as when a window changes its size.</summary>
     [Benchmark(OperationsPerInvoke = 3)]

@@ -19,6 +19,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. This is the larges
 | `TextShaper` | Text with what stands around it, font, direction, script, language, features → `ShapedText`. The only place that knows HarfBuzz |
 | `ShapedText` | The `GlyphRun` to draw, and what a paragraph needs beside it: the place in the UTF-16 text of each cluster, advances that are not rounded, where the text may be cut without shaping again, carets inside of ligatures |
 | `TextLayout` | An immutable paragraph: lines, runs, baselines, size. Hit testing, caret positions with both sides of a change of direction, rectangles of a selection |
+| `ReusableTextLayout` | The same lines in memory that a builder fills again, for a text that changes often. It has no `GlyphRun`, so nobody can keep glyphs that change |
 | `TextLayoutBuilder` | Text with styles for ranges: font, size, color, spacing, underline, inline boxes. Width, alignment, wrapping, line height, ellipsis, maximum of lines |
 
 `XenoAtom.Drawing.Text` does not reference `XenoAtom.Drawing`: measuring text works without a renderer. The two meet in `GlyphRun` of the primitives.

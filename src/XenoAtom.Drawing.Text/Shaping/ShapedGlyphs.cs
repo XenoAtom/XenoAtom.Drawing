@@ -10,6 +10,10 @@ namespace XenoAtom.Drawing.Text.Shaping;
 /// The glyphs of a text of one font, direction and script, with the request that they answer. It is immutable. It does not depend on the size of the
 /// font or on the place of the text in its paragraph, so <see cref="ShapingCache"/> has one for all of them. <see cref="ShapedText"/> adds both.
 /// </summary>
+/// <remarks>
+/// It is made in three steps: <see cref="Start"/>, then the caller writes the glyphs, then <see cref="Complete"/>. Only a <see cref="ShapedGlyphsPool"/> does this
+/// a second time with the same object, when nobody has it any more. The arrays can be longer than what is in them then.
+/// </remarks>
 internal sealed class ShapedGlyphs
 {
     private static readonly GlyphRotation s_quarterTurn = new(Math.PI / 2);
@@ -17,27 +21,63 @@ internal sealed class ShapedGlyphs
     private readonly ShapedGlyph[] _glyphs;
     private readonly long[] _advances;
     private readonly CharacterFlags[] _flags;
+    private int _glyphCount;
 
     // Which glyphs are turned by 90 degrees, in a vertical text that has some
-    private readonly bool[]? _turned;
+    private bool[]? _turned;
 
     // The request, for a part that is shaped again
-    private readonly string _text;
-    private readonly int _before;
-    private readonly int _after;
-    private readonly bool _isParagraphStart;
-    private readonly FontFeature[] _features;
-    private readonly TextFeature[] _partFeatures;
-    private readonly UnicodeScript _script;
-    private readonly string _language;
+    private readonly char[] _text;
+    private int _before;
+    private int _after;
+    private bool _isParagraphStart;
+    private FontFeature[] _features = [];
+    private TextFeature[] _partFeatures = [];
+    private UnicodeScript _script;
+    private string _language = "";
 
-    public ShapedGlyphs(in ShapingRequest request, ShapedGlyph[] glyphs, long[] advances, CharacterFlags[] flags, bool[]? turned = null)
+    /// <summary>Creates the memory for a text.</summary>
+    /// <param name="length">The length of the text that it has room for.</param>
+    /// <param name="glyphCount">The number of glyphs that it has room for.</param>
+    public ShapedGlyphs(int length, int glyphCount)
+        : this(new ShapedGlyph[glyphCount], new long[length], new CharacterFlags[length])
     {
-        _turned = turned;
+    }
+
+    private ShapedGlyphs(ShapedGlyph[] glyphs, long[] advances, CharacterFlags[] flags)
+    {
         _glyphs = glyphs;
         _advances = advances;
         _flags = flags;
-        _text = request.Text.ToString();
+        _text = new char[advances.Length];
+        _glyphCount = glyphs.Length;
+        Length = advances.Length;
+    }
+
+    /// <summary>Gets the next object in a list of <see cref="ShapedGlyphsPool"/>.</summary>
+    internal ShapedGlyphs? Next { get; set; }
+
+    /// <summary>Begins with a text. Nothing of an earlier one remains.</summary>
+    /// <param name="length">The length of the text.</param>
+    /// <param name="glyphCount">The number of glyphs.</param>
+    /// <param name="glyphs">What the caller fills. It can have old values.</param>
+    /// <param name="advances">The advances, all 0.</param>
+    /// <param name="flags">The flags, all empty.</param>
+    public void Start(int length, int glyphCount, out Span<ShapedGlyph> glyphs, out Span<long> advances, out Span<CharacterFlags> flags)
+    {
+        (Length, _glyphCount, _turned) = (length, glyphCount, null);
+        glyphs = _glyphs.AsSpan(0, glyphCount);
+        advances = _advances.AsSpan(0, length);
+        flags = _flags.AsSpan(0, length);
+        advances.Clear();
+        flags.Clear();
+    }
+
+    /// <summary>Takes the request, when the glyphs are written.</summary>
+    /// <returns>This object, which does not change any more.</returns>
+    public ShapedGlyphs Complete(in ShapingRequest request)
+    {
+        request.Text.CopyTo(_text);
         _before = request.Before;
         _after = request.After;
         _isParagraphStart = request.IsParagraphStart;
@@ -48,12 +88,18 @@ internal sealed class ShapedGlyphs
         Instance = request.Instance;
         IsRightToLeft = request.IsRightToLeft;
         IsVertical = request.IsVertical;
-        foreach (var advance in advances)
+        var width = 0L;
+        foreach (var advance in Advances)
         {
-            Width += advance;
+            width += advance;
         }
+        Width = width;
         HasMissingGlyphs = FindMissing(0).Length > 0;
+        return this;
     }
+
+    /// <summary>Lets go of the font and of all that is not an array of its own, before it waits for its next text.</summary>
+    public void Forget() => (Instance, _features, _partFeatures, _language, _turned) = (null!, [], [], "", null);
 
     [Flags]
     internal enum CharacterFlags : byte
@@ -73,36 +119,44 @@ internal sealed class ShapedGlyphs
         MissingPrivateUse = 8,
     }
 
-    public FontInstance Instance { get; }
+    public FontInstance Instance { get; private set; } = null!;
 
-    public bool IsRightToLeft { get; }
+    public bool IsRightToLeft { get; private set; }
 
     /// <summary>Gets whether the glyphs stand below each other. What is said about left and right is above and below then.</summary>
-    public bool IsVertical { get; }
+    public bool IsVertical { get; private set; }
 
     /// <summary>Gets the length of the text in UTF-16 units.</summary>
-    public int Length => _advances.Length;
+    public int Length { get; private set; }
 
     /// <summary>Gets the sum of all advances.</summary>
-    public long Width { get; }
+    public long Width { get; private set; }
 
     /// <summary>Gets whether the font does not have a part of the text.</summary>
-    public bool HasMissingGlyphs { get; }
+    public bool HasMissingGlyphs { get; private set; }
 
     /// <summary>Gets the glyphs from left to right, whatever the direction of the text.</summary>
-    public ReadOnlySpan<ShapedGlyph> Glyphs => _glyphs;
+    public ReadOnlySpan<ShapedGlyph> Glyphs => _glyphs.AsSpan(0, _glyphCount);
+
+    private ReadOnlySpan<char> Text => _text.AsSpan(0, Length);
 
     /// <summary>
     /// Gets a part of <see cref="Width"/> for each UTF-16 unit. The sum over a piece of text is the space that it takes, so the sum of
     /// all units before a place is the distance of a caret from the start of the text, also inside of a ligature. A grapheme can span
     /// several clusters of the font; only grapheme boundaries are caret positions.
     /// </summary>
-    public ReadOnlySpan<long> Advances => _advances;
+    public ReadOnlySpan<long> Advances => _advances.AsSpan(0, Length);
+
+    /// <summary>Gets how long a text can be, and how many glyphs it can have.</summary>
+    internal (int Length, int GlyphCount) Capacity => (_advances.Length, _glyphs.Length);
 
     /// <summary>Gets about how many bytes the arrays take.</summary>
     public unsafe long Size =>
         2L * _text.Length + 2L * _language.Length + (long)sizeof(FontFeature) * _features.Length + (long)sizeof(TextFeature) * _partFeatures.Length
         + (long)sizeof(ShapedGlyph) * _glyphs.Length + (sizeof(long) + 1L) * _advances.Length + (_turned?.Length ?? 0);
+
+    /// <summary>Gets about how many bytes the arrays take that a <see cref="ShapedGlyphsPool"/> uses again. It stays the same.</summary>
+    internal unsafe long MemorySize => (long)sizeof(ShapedGlyph) * _glyphs.Length + (sizeof(long) + sizeof(char) + 1L) * _advances.Length;
 
     /// <summary>Tests whether these are the glyphs for a request.</summary>
     public bool Matches(in ShapingRequest request) =>
@@ -113,7 +167,7 @@ internal sealed class ShapedGlyphs
         && IsVertical == request.IsVertical
         && Instance == request.Instance
         && _script == request.Script
-        && request.Text.SequenceEqual(_text)
+        && request.Text.SequenceEqual(Text)
         && _language == request.Language
         && request.Features.AsSpan().SequenceEqual(_features)
         && request.PartFeatures.SequenceEqual(_partFeatures);
@@ -127,7 +181,7 @@ internal sealed class ShapedGlyphs
     /// <param name="partFeatures">The features of <see cref="PartFeatures"/> for the part, with places that count from its start.</param>
     public ShapingRequest CreateRequest(int start, int length, ReadOnlySpan<TextFeature> partFeatures) =>
         ShapingRequest.Create(
-            _text, start, length, _before, _after, _isParagraphStart && start == 0, Instance, _features, partFeatures, IsRightToLeft, IsVertical, _script,
+            Text, start, length, _before, _after, _isParagraphStart && start == 0, Instance, _features, partFeatures, IsRightToLeft, IsVertical, _script,
             _language);
 
     /// <summary>Gets the same text with some glyphs that are turned.</summary>
@@ -136,25 +190,25 @@ internal sealed class ShapedGlyphs
     /// <param name="advances">The advances.</param>
     /// <param name="turned">Which glyphs are turned by 90 degrees.</param>
     public ShapedGlyphs WithTurnedGlyphs(in ShapingRequest request, ShapedGlyph[] glyphs, long[] advances, bool[] turned) =>
-        new(request, glyphs, advances, _flags, turned);
+        new ShapedGlyphs(glyphs, advances, _flags) { _turned = turned }.Complete(request);
 
     /// <summary>Gets the features for parts of the text.</summary>
     public ReadOnlySpan<TextFeature> PartFeatures => _partFeatures;
 
     /// <summary>Tests whether both sides of a place keep their glyphs when the text is cut there. If not, both have to be shaped again.</summary>
     public bool CanCutAt(int index) =>
-        index == 0 || index == _flags.Length || (_flags[index] & (CharacterFlags.ClusterStart | CharacterFlags.UnsafeToCut)) == CharacterFlags.ClusterStart;
+        index == 0 || index == Length || (_flags[index] & (CharacterFlags.ClusterStart | CharacterFlags.UnsafeToCut)) == CharacterFlags.ClusterStart;
 
     /// <summary>Finds the first text that the font does not have and that ends after a place. Private characters and others are never in one piece.</summary>
     /// <returns>The piece, which can start before the place. It is empty if the font has everything from there on.</returns>
     public TextRange FindMissing(int place)
     {
         const CharacterFlags Kinds = CharacterFlags.Missing | CharacterFlags.MissingPrivateUse;
-        while (place < _flags.Length && (_flags[place] & Kinds) == 0)
+        while (place < Length && (_flags[place] & Kinds) == 0)
         {
             place++;
         }
-        if (place == _flags.Length)
+        if (place == Length)
         {
             return default;
         }
@@ -164,7 +218,7 @@ internal sealed class ShapedGlyphs
         {
             start--;
         }
-        while (end < _flags.Length && (_flags[end] & Kinds) == kind)
+        while (end < Length && (_flags[end] & Kinds) == kind)
         {
             end++;
         }
@@ -176,7 +230,7 @@ internal sealed class ShapedGlyphs
     {
         if (start == 0 && end == Length)
         {
-            return (0, _glyphs.Length);
+            return (0, _glyphCount);
         }
         var first = FindFirstGlyph(IsRightToLeft ? end : start);
         return (first, FindFirstGlyph(IsRightToLeft ? start : end) - first);
@@ -316,7 +370,7 @@ internal sealed class ShapedGlyphs
         {
             start++;
         }
-        while (start < _flags.Length && (_flags[start] & CharacterFlags.ClusterStart) == 0);
+        while (start < Length && (_flags[start] & CharacterFlags.ClusterStart) == 0);
         return start;
     }
 
@@ -324,7 +378,7 @@ internal sealed class ShapedGlyphs
     private int FindFirstGlyph(int index)
     {
         var low = 0;
-        var high = _glyphs.Length;
+        var high = _glyphCount;
         while (low < high)
         {
             var middle = (low + high) >>> 1;

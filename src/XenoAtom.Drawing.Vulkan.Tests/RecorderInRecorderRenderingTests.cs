@@ -2,7 +2,9 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using Gallery;
 using XenoAtom.Drawing.Benchmarks.Scenes;
+using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Tests;
+using XenoAtom.Drawing.Text;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
@@ -47,6 +49,41 @@ public sealed class RecorderInRecorderRenderingTests
             }
             PictureEquality.AssertSame(expected.Finish(), actual.Finish(), name);
         }
+    }
+
+    [TestMethod]
+    public void ALayoutThatIsFilledAgain_DoesNotChangeWhatIsRecorded()
+    {
+        var size = new Size32(128, 96);
+        using var target = new GpuTarget(size.Width, size.Height);
+        using var rented = RendererPool.Rent(out var renderer);
+        using var builder = new TextLayoutBuilder(FontCollection.Empty, 0);
+        var style = new TextStyle(new Font(FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans)), 16));
+        var options = new TextLayoutOptions { MaxWidth = 120 };
+        var layout = new ReusableTextLayout();
+        PictureRecorder recorder = new(), expected = new(), next = new();
+        for (var i = 0; i < 40; i++)
+        {
+            recorder.Clear();
+            expected.Clear();
+            next.Clear();
+            builder.Clear().Append($"Clicked {i} times, office", style);
+            builder.Build(options).Draw(expected, new PointF64(4, 4));
+            builder.Build(options, layout);
+            layout.Draw(recorder, new PointF64(4, 4));
+            builder.Clear().Append($"{i} and other glyphs", style).Build(options, layout);
+            layout.Draw(next, new PointF64(4, 4));
+
+            // The renderer keeps images of the glyphs from one frame to the next.
+            var pixels = Draw(expected.Finish());
+            CollectionAssert.AreEqual(pixels, DrawRecorder(recorder), $"Text {i}");
+            CollectionAssert.AreNotEqual(pixels, DrawRecorder(next), $"Text {i}");
+            CollectionAssert.AreEqual(pixels, Draw(recorder.Finish()), $"Text {i} as a picture");
+        }
+
+        Vector4[] Draw(Picture picture) => target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default(RenderOptions)));
+
+        Vector4[] DrawRecorder(PictureRecorder source) => target.Draw(commands => renderer.Render(commands, target.Framebuffer, source, default(RenderOptions)));
     }
 
     [TestMethod]

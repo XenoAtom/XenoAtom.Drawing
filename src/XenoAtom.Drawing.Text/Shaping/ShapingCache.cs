@@ -14,6 +14,7 @@ internal sealed class ShapingCache
     // The one of .NET: with it, a piece of a text is found without a string for the key.
     private readonly HashSet<Entry> _entries = new(EntryComparer.Instance);
     private readonly HashSet<Entry>.AlternateLookup<ShapingRequest> _lookup;
+    private readonly ShapedGlyphsPool? _pool;
 
     /// <summary>Gets the budget in bytes for shaped text.</summary>
     public long Budget { get; }
@@ -25,12 +26,15 @@ internal sealed class ShapingCache
     private UnsafeDictionary<InstanceKey, int> _instances = new();
 
     private readonly Entry _list = new(); // The start and the end of a ring. The entry after it was used last.
+    private readonly Entry _unused = new(); // A ring of entries without a text.
 
     /// <summary>Creates a cache.</summary>
     /// <param name="budget">The number of bytes that all texts together may take, about. With 0, nothing is kept.</param>
-    public ShapingCache(long budget)
+    /// <param name="pool">Gets the texts that do not stay in the cache, or <see langword="null"/> if somebody can still have them.</param>
+    public ShapingCache(long budget, ShapedGlyphsPool? pool = null)
     {
         Budget = budget;
+        _pool = pool;
         _lookup = _entries.GetAlternateLookup<ShapingRequest>();
         _list.Next = _list.Previous = _list;
     }
@@ -64,10 +68,17 @@ internal sealed class ShapingCache
         var size = Entry.FixedSize + result.Size;
         if (size > Budget / 8)
         {
+            _pool?.Add(result);
             return;
         }
 
-        var entry = new Entry(result, request.GetHashCode(), size);
+        var entry = _unused.Next;
+        if (entry == _unused)
+        {
+            entry = new Entry();
+        }
+        entry.Remove();
+        entry.Set(result, request.GetHashCode(), size);
         _entries.Add(entry);
         entry.InsertAfter(_list);
         Size += entry.Size;
@@ -84,6 +95,9 @@ internal sealed class ShapingCache
             oldest.Remove();
             Size -= oldest.Size;
             RemoveInstance(new(oldest.Result.Instance));
+            _pool?.Add(oldest.Result);
+            oldest.Set(null!, 0, 0);
+            oldest.InsertAfter(_unused);
         }
     }
 
@@ -114,29 +128,19 @@ internal sealed class ShapingCache
         /// <summary>What an entry takes beside its arrays: the objects and the place in the table.</summary>
         public const int FixedSize = 320;
 
-        private readonly int _hashCode;
+        private int _hashCode;
 
-        public Entry()
-        {
-            Result = null!;
-            Next = Previous = this;
-        }
+        public Entry() => Next = Previous = this;
 
-        public Entry(ShapedGlyphs result, int hashCode, long size)
-        {
-            Result = result;
-            _hashCode = hashCode;
-            Next = Previous = this;
-            Size = size;
-        }
+        public ShapedGlyphs Result { get; private set; } = null!;
 
-        public ShapedGlyphs Result { get; }
-
-        public long Size { get; }
+        public long Size { get; private set; }
 
         public Entry Next { get; set; }
 
         public Entry Previous { get; set; }
+
+        public void Set(ShapedGlyphs result, int hashCode, long size) => (Result, _hashCode, Size) = (result, hashCode, size);
 
         public void InsertAfter(Entry entry)
         {

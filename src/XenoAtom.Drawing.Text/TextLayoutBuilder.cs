@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using XenoAtom.Drawing.Text.Layout;
+using XenoAtom.Drawing.Text.Shaping;
 
 namespace XenoAtom.Drawing.Text;
 
@@ -12,6 +13,10 @@ namespace XenoAtom.Drawing.Text;
 /// Keep a builder and use it for one text after the other: it remembers the last texts and their fonts, so a text that comes again takes much less time.
 /// The text stays until <see cref="Clear"/>, so that <see cref="Build(TextLayoutOptions)"/> can make lines of another width.
 /// </para>
+/// <para>
+/// For a text that changes often, <see cref="Build(TextLayoutOptions, ReusableTextLayout)"/> fills the same layout again and allocates nothing. The builder
+/// needs its memory first, and the cache of its last texts grows with each new text until it is full. With a small <c>cacheBudget</c>, this is soon.
+/// </para>
 /// <para>One thread at a time can use a builder. The layouts that it made do not depend on it.</para>
 /// </remarks>
 public sealed class TextLayoutBuilder : IDisposable
@@ -19,6 +24,7 @@ public sealed class TextLayoutBuilder : IDisposable
     /// <summary>After a text of more characters, the buffers are given back instead of kept.</summary>
     private const int MaximumKeptLength = 1 << 16;
 
+    private readonly ShapedGlyphsPool? _glyphsPool;
     private readonly TextShaper _shaper;
     private readonly TextContent _content = new();
     private readonly ContentAnalysis _analysis;
@@ -52,9 +58,19 @@ public sealed class TextLayoutBuilder : IDisposable
     /// <exception cref="ArgumentNullException"><paramref name="fallback"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="cacheBudget"/> is negative.</exception>
     public TextLayoutBuilder(FontCollection fallback, long cacheBudget)
+        : this(fallback, cacheBudget, new ShapedGlyphsPool())
+    {
+    }
+
+    /// <summary>Creates a builder.</summary>
+    /// <param name="fallback">The fonts to try for characters missing from a style's font.</param>
+    /// <param name="cacheBudget">About how many bytes of shaped text to cache.</param>
+    /// <param name="glyphsPool">Keeps memory for the next texts, or <see langword="null"/> for a builder of a single text.</param>
+    internal TextLayoutBuilder(FontCollection fallback, long cacheBudget, ShapedGlyphsPool? glyphsPool)
     {
         ArgumentNullException.ThrowIfNull(fallback);
-        _shaper = new(cacheBudget);
+        _glyphsPool = glyphsPool;
+        _shaper = new(cacheBudget, glyphsPool);
         _analysis = new ContentAnalysis(_content, fallback, _shaper);
         _composer = new LineComposer(_analysis);
     }
@@ -140,6 +156,39 @@ public sealed class TextLayoutBuilder : IDisposable
         return _composer.Compose(options);
     }
 
+    /// <summary>Fills a layout that already exists, such as for a label whose text changes. The text of the builder stays.</summary>
+    /// <remarks>
+    /// <para>
+    /// The layout is the same as that of <see cref="Build(TextLayoutOptions)"/>. It uses its memory again, so this allocates nothing when the layout and the
+    /// builder have had a text of this length and this kind before.
+    /// </para>
+    /// <para>These still allocate:</para>
+    /// <list type="bullet">
+    /// <item><description>A font, a size or a language that the builder has not seen lately, and the first characters that need another font.</description></item>
+    /// <item><description>A new text, until the cache of the builder is full. A builder with a small <c>cacheBudget</c> is full soon, and with 0 at once.</description></item>
+    /// <item><description>A text of more than 65,536 UTF-16 units, one with more than 256 changes of its style, and one with more than eight kinds of characters
+    /// from other fonts.</description></item>
+    /// </list>
+    /// <para>If this method throws, the layout keeps what it had.</para>
+    /// </remarks>
+    /// <param name="options">The width of the lines and all that belongs to it.</param>
+    /// <param name="layout">The layout to fill. What was in it is gone. Pictures and recorders in which it was drawn have a copy and do not change.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> or <paramref name="layout"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><see cref="TextLayoutOptions.IncludeTextInGlyphs"/> is set. Only a <see cref="TextLayout"/> can have this text.</exception>
+    /// <exception cref="InvalidOperationException">Nothing was added, so that there is no font.</exception>
+    /// <exception cref="ObjectDisposedException">The builder is disposed.</exception>
+    public void Build(TextLayoutOptions options, ReusableTextLayout layout)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(layout);
+        if (options.IncludeTextInGlyphs)
+        {
+            throw new ArgumentException("The glyphs of a layout that is filled again cannot have their text. Build a TextLayout for this.", nameof(options));
+        }
+        Analyze(options);
+        _composer.Compose(options, layout);
+    }
+
     /// <summary>Gets the size of the text when its lines end only where it has a line break.</summary>
     /// <returns>The <see cref="TextLayout.Width"/> and <see cref="TextLayout.Height"/> of the layout that <see cref="Build()"/> makes.</returns>
     /// <exception cref="InvalidOperationException">Nothing was added, so that there is no font.</exception>
@@ -181,6 +230,9 @@ public sealed class TextLayoutBuilder : IDisposable
         if (_analyzedDirection != options.Direction || !ReferenceEquals(_analyzedSegmenter, options.Segmenter))
         {
             _analyzedDirection = null; // Until it is done.
+            _composer.ForgetGlyphs();
+            _analysis.ForgetGlyphs();
+            _glyphsPool?.Reclaim();
             _analysis.Analyze(options.Direction, options.Segmenter);
             (_analyzedDirection, _analyzedSegmenter) = (options.Direction, options.Segmenter);
         }

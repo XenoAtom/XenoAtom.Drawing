@@ -20,6 +20,12 @@ internal sealed class TextContent
     /// <summary>The boxes, in the order of the text.</summary>
     public UnsafeList<Box> Boxes = new();
 
+    /// <summary>How many styles are kept for the next text.</summary>
+    private const int MaximumSpareStyles = 256;
+
+    // The styles of earlier texts. Each one is only used once in a text, because the composer takes parts with the same object for one part.
+    private UnsafeList<ResolvedStyle> _spareStyles = new();
+
     /// <summary>What a layout needs to know about a box.</summary>
     /// <param name="Index">The place in the text.</param>
     /// <param name="Size">The size.</param>
@@ -28,6 +34,14 @@ internal sealed class TextContent
 
     public void Clear()
     {
+        if (_spareStyles.Count + Styles.Count > MaximumSpareStyles)
+        {
+            _spareStyles.Clear(); // Those of the last text are more likely to come again.
+        }
+        foreach (ref readonly var style in Styles.AsSpan()[..Math.Min(Styles.Count, MaximumSpareStyles)])
+        {
+            _spareStyles.Add(style.Style);
+        }
         Text.Clear();
         Styles.Clear();
         Boxes.Clear();
@@ -39,6 +53,7 @@ internal sealed class TextContent
         Text = new();
         Styles = new();
         Boxes = new();
+        _spareStyles = new();
     }
 
     public void AddText(ReadOnlySpan<char> text)
@@ -61,10 +76,26 @@ internal sealed class TextContent
             }
             if (last.Start == start)
             {
-                last.Style = new ResolvedStyle(style); // Nothing has the last one.
+                last.Style = Resolve(style); // Nothing has the last one.
                 return;
             }
         }
-        Styles.Add((start, new ResolvedStyle(style)));
+        Styles.Add((start, Resolve(style)));
+    }
+
+    private ResolvedStyle Resolve(TextStyle style)
+    {
+        var spares = _spareStyles.AsSpan();
+        for (var i = 0; i < spares.Length; i++)
+        {
+            if (ReferenceEquals(spares[i].Style, style))
+            {
+                var found = spares[i];
+                spares[i] = spares[^1];
+                _spareStyles.RemoveAt(spares.Length - 1);
+                return found;
+            }
+        }
+        return new ResolvedStyle(style);
     }
 }

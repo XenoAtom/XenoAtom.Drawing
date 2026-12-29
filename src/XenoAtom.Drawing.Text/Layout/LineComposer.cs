@@ -56,6 +56,9 @@ internal sealed class LineComposer(ContentAnalysis analysis)
     private UnsafeList<InlineBox> _boxes = new();
     private UnsafeList<TextDecorationLine> _decorations = new();
 
+    // The space of each unit, for a layout that is filled again. It gets everything in one step at the end.
+    private double[] _layoutAdvances = [];
+
     // The hyphen or the ellipsis that was used last, because lines often need the same one again.
     private AddedText _added;
 
@@ -97,18 +100,8 @@ internal sealed class LineComposer(ContentAnalysis analysis)
     /// <summary>Makes the layout of the text.</summary>
     public TextLayout Compose(TextLayoutOptions options)
     {
-        _lines.Clear();
-        _runs.Clear();
-        _glyphIds.Clear();
-        _glyphPlaces.Clear();
-        _glyphClusters.Clear();
-        _boxes.Clear();
-        _decorations.Clear();
-
         var advances = new double[analysis.Text.Length];
-        var isTruncated = AddLines(options, advances);
-        Align();
-        AddBoxesAndDecorations();
+        var isTruncated = ComposeLines(options, advances);
         var text = analysis.Text.ToString();
         var runs = CreateRuns(text);
         return new TextLayout(text, analysis.Boundaries.ToArray(), advances)
@@ -124,7 +117,60 @@ internal sealed class LineComposer(ContentAnalysis analysis)
         };
     }
 
-    /// <summary>Gets the size of the layout that <see cref="Compose"/> makes.</summary>
+    /// <summary>Fills a layout with what <see cref="Compose(TextLayoutOptions)"/> gives. If this throws, the layout still has its old text.</summary>
+    public void Compose(TextLayoutOptions options, ReusableTextLayout layout)
+    {
+        var length = analysis.Text.Length;
+        if (_layoutAdvances.Length < length)
+        {
+            _layoutAdvances = new double[Math.Max(length, 2 * _layoutAdvances.Length)];
+        }
+        _layoutAdvances.AsSpan(0, length).Clear();
+        var isTruncated = ComposeLines(options, _layoutAdvances);
+        layout.Set(new ReusableTextLayout.Content
+        {
+            Text = analysis.Text,
+            Boundaries = analysis.Boundaries,
+            Advances = _layoutAdvances.AsSpan(0, length),
+            Lines = _lines.AsSpan(),
+            Runs = _runs.AsSpan(),
+            GlyphIds = _glyphIds.AsSpan(),
+            GlyphPlaces = _glyphPlaces.AsSpan(),
+            Boxes = _boxes.AsSpan(),
+            Decorations = _decorations.AsSpan(),
+            Size = new SizeF64(_widest, _bottom),
+            IsTruncated = isTruncated,
+            HasWords = analysis.HasWords,
+        });
+    }
+
+    /// <summary>Makes the lines with all that is in them, at their places in the layout.</summary>
+    /// <returns>Whether a part of the text is not shown.</returns>
+    private bool ComposeLines(TextLayoutOptions options, double[] advances)
+    {
+        _lines.Clear();
+        _runs.Clear();
+        _glyphIds.Clear();
+        _glyphPlaces.Clear();
+        _glyphClusters.Clear();
+        _boxes.Clear();
+        _decorations.Clear();
+
+        var isTruncated = AddLines(options, advances);
+        Align();
+        AddBoxesAndDecorations();
+        PlaceGlyphs();
+        return isTruncated;
+    }
+
+    /// <summary>Lets go of the glyphs of the last text, before the shaper uses their memory again.</summary>
+    public void ForgetGlyphs()
+    {
+        _pieces.Clear();
+        (_added, _hasAdded) = (default, false);
+    }
+
+    /// <summary>Gets the size of the layout that <see cref="Compose(TextLayoutOptions)"/> makes.</summary>
     public SizeF64 Measure(TextLayoutOptions options)
     {
         AddLines(options, null);
@@ -147,6 +193,7 @@ internal sealed class LineComposer(ContentAnalysis analysis)
         _glyphClusters = new();
         _boxes = new();
         _decorations = new();
+        _layoutAdvances = [];
         (_added, _hasAdded) = (default, false);
     }
 
@@ -1029,8 +1076,8 @@ internal sealed class LineComposer(ContentAnalysis analysis)
         }
     }
 
-    /// <summary>Makes the runs that the layout gets, with the glyphs at their places in it.</summary>
-    private TextRun[] CreateRuns(string text)
+    /// <summary>Moves the glyphs from their places in the runs to those in the layout.</summary>
+    private void PlaceGlyphs()
     {
         var runs = _runs.AsSpan();
         foreach (ref readonly var line in _lines.AsSpan())
@@ -1044,7 +1091,12 @@ internal sealed class LineComposer(ContentAnalysis analysis)
                 }
             }
         }
+    }
 
+    /// <summary>Makes the runs that the layout gets.</summary>
+    private TextRun[] CreateRuns(string text)
+    {
+        var runs = _runs.AsSpan();
         var result = new TextRun[runs.Length];
         var all = default(GlyphRun); // Of the runs from first to last, which have the same font.
         for (int i = 0, last = -1, start = 0; i < runs.Length; i++)
@@ -1073,16 +1125,7 @@ internal sealed class LineComposer(ContentAnalysis analysis)
                     : new GlyphRun(run.Font.Instance, run.Font.Size, glyphs, places);
             }
 
-            result[i] = new TextRun
-            {
-                Range = new TextRange(run.Start, run.End),
-                Glyphs = run.GlyphCount > 0 ? all!.Slice(run.GlyphStart - start, run.GlyphCount) : null,
-                Style = run.Style.Style,
-                Font = run.Font,
-                Left = run.X,
-                Width = run.Width,
-                IsRightToLeft = run.IsRightToLeft,
-            };
+            result[i] = run.ToTextRun(run.GlyphCount > 0 ? all!.Slice(run.GlyphStart - start, run.GlyphCount) : null);
         }
         return result;
     }
