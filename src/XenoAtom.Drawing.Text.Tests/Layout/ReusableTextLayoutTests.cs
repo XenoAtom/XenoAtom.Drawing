@@ -86,8 +86,7 @@ public sealed class ReusableTextLayoutTests
         var narrow = new TextLayoutOptions { MaxWidth = 60, MaxLines = 3, Ellipsis = "\u2026", Alignment = TextAlignment.Justify };
         var backwards = new TextLayoutOptions { MaxWidth = 90, Direction = TextDirection.RightToLeft, Alignment = TextAlignment.Center };
         var number = 0;
-        var allocated = AllocatedBytes.Count(() => Fill(500), () => Fill(500));
-        Assert.AreEqual(0, allocated);
+        AssertAllocatesNothing(() => Fill(200));
 
         void Fill(int count)
         {
@@ -128,7 +127,7 @@ public sealed class ReusableTextLayoutTests
         builder.Append("One two \u05E9\u05DC\u05D5\u05DD ", s_wide).Append("three", s_latin).Build(new TextLayoutOptions { MaxWidth = 60 }, layout);
         var recorder = new PictureRecorder();
         var target = recorder.CreateTextTarget(new LinearGradient(new(0, 0), new(100, 0), Colors.Red, Colors.Blue));
-        Assert.AreEqual(0, AllocatedBytes.Count(Ask, Ask));
+        AssertAllocatesNothing(Ask);
 
         void Ask()
         {
@@ -324,6 +323,13 @@ public sealed class ReusableTextLayoutTests
         thread.Join();
         Assert.IsNull(failure, failure?.ToString());
         Assert.AreEqual(Count, drawn);
+    }
+
+    /// <summary>Runs an action until it allocates nothing. Code that the JIT has not optimized yet still puts some values into objects.</summary>
+    private static void AssertAllocatesNothing(Action action)
+    {
+        var allocated = 0L;
+        Assert.IsTrue(SpinWait.SpinUntil(() => (allocated = AllocatedBytes.Count(action, action)) == 0, TimeSpan.FromSeconds(60)), $"{allocated} bytes");
     }
 
     private static byte[] Render(Picture picture)

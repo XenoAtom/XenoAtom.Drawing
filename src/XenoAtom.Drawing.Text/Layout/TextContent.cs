@@ -21,7 +21,7 @@ internal sealed class TextContent
     public UnsafeList<Box> Boxes = new();
 
     /// <summary>How many styles are kept for the next text.</summary>
-    private const int MaximumSpareStyles = 256;
+    private const int MaximumSpareStyles = 1024;
 
     // The styles of earlier texts. Each one is only used once in a text, because the composer takes parts with the same object for one part.
     private UnsafeList<ResolvedStyle> _spareStyles = new();
