@@ -109,10 +109,35 @@ SvgPicture unknown = SvgPicture.Load(upload);
 recorder.Draw(unknown.Picture, maxWork: 4000L * 800 * 600);
 ```
 
-## Colors and large sizes
+## The look of a browser
 
-- **SVG mixes colors as a browser does.** For the same half transparent parts, set `BlendSpace.EncodedSrgb` in the [options of the frame](rendering.md). If the frame mixes linear light, a [`PictureImage`](live-images.md) can have a `BlendSpace` of its own.
-- **Only the tiles of a pattern are pixels.** They have two for each unit, which is sharp up to 200 %. If you show a file at up to 300 %, with the scale of the screen, set `PatternScale` to 3.
+A browser mixes transparent colors as sRGB numbers, and SVG files are made for that. A frame of this library mixes linear light unless you choose otherwise. Opaque shapes and gradients then look the same, but transparent parts, soft edges and glows look lighter or stronger than in a browser.
+
+If the whole frame may mix as a browser does, set its [`BlendSpace`](rendering.md):
+
+```csharp
+Bitmap likeABrowser = recorder.ToBitmap(new Size32(640, 360), new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb });
+```
+
+If only the file should, draw it as a [`PictureImage`](live-images.md#a-picture-as-an-image) with as many pixels as it covers on the screen:
+
+```csharp
+SvgPicture file = SvgPicture.Load("card.svg");
+var pixels = new Size32((int)Math.Ceiling(card.Width * scaleOfTheScreen), (int)Math.Ceiling(card.Height * scaleOfTheScreen));
+var image = new PictureImage(file.Picture, new RectF64(PointF64.Zero, file.Size), pixels)
+{
+    BlendSpace = BlendSpace.EncodedSrgb,
+};
+recorder.DrawImage(image, card);
+```
+
+- **Keep the image** while its size on the screen stays the same. The renderer draws it once and keeps its pixels, 8 bytes for each.
+- **Make a new one for another size.** The old one is drawn enlarged until then, and looks soft.
+- **What lies below the file still mixes as the frame does.** So a shadow at the edge of a transparent file is a bit different than in a browser.
+
+## Large sizes
+
+All shapes and texts are sharp at any size. Only the tiles of a pattern are pixels. They have two for each unit, which is sharp up to 200 %. If you show a file at up to 300 %, with the scale of the screen, set `PatternScale` to 3.
 
 ## Size of your program
 

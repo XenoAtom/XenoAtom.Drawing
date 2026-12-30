@@ -23,7 +23,8 @@ namespace XenoAtom.Drawing.Svg;
 /// collector frees the picture, and a renderer frees what it keeps for it. Read a file once and keep the picture. To draw it again then allocates nothing.
 /// </para>
 /// <para>
-/// SVG mixes colors as <see cref="BlendSpace.EncodedSrgb"/>. In a frame that mixes them in linear light, half transparent parts look a bit different than in a browser.
+/// A browser mixes transparent colors as <see cref="BlendSpace.EncodedSrgb"/>, and a frame mixes linear light by default, so transparent parts look different there. For the
+/// look of a browser, set <see cref="RenderOptions.BlendSpace"/>, or draw the picture as a <see cref="PictureImage"/> with a <see cref="PictureImage.BlendSpace"/>.
 /// </para>
 /// </remarks>
 /// <example>

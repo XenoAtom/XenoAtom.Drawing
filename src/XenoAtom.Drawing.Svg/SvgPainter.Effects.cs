@@ -304,7 +304,7 @@ internal sealed partial class SvgPainter
         var (content, viewport) = (key.Content, key.Viewport);
         var (picture, _) = Record(Matrix3x2F64.CreateFromRects(tile, new(0, 0, pixels.Width, pixels.Height)), new(key.Element, _open),
             (painter, tileRecorder) => DrawTile(painter, tileRecorder, tile, source, content, viewport));
-        image = new(picture, tile, pixels);
+        image = new(picture, tile, pixels) { BlendSpace = BlendSpace.EncodedSrgb };
         if (_open is null)
         {
             reader.Tiles.Add(key, image);

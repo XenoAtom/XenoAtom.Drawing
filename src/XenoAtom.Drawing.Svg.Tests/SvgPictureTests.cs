@@ -256,6 +256,20 @@ public sealed class SvgPictureTests
         Assert.AreEqual(isSharp, largest < 32, $"{largest}");
     }
 
+    // What the docs say for a frame that mixes linear light. The tiles of a pattern are images in this image, and do not take its way to mix
+    [TestMethod]
+    [DataRow("""<rect width="100" height="100"/><rect width="100" height="100" fill="#fff" fill-opacity="0.5"/>""")]
+    [DataRow("""<pattern id="p" width="0.1" height="0.1"><rect width="10" height="10"/><rect width="10" height="10" fill="#fff" fill-opacity="0.5"/></pattern><rect width="100" height="100" fill="url(#p)"/>""")]
+    public void PictureImage_MixesAsABrowserInALinearFrame(string content)
+    {
+        var svg = SvgFile.Read(content);
+        var recorder = new PictureRecorder();
+        var bounds = new RectF64(PointF64.Zero, svg.Size);
+        recorder.DrawImage(new PictureImage(svg.Picture, bounds, new Size32(100, 100)) { BlendSpace = BlendSpace.EncodedSrgb }, bounds);
+        var pixels = recorder.ToBitmap(new Size32(100, 100), new RenderOptions { BlendSpace = BlendSpace.Linear }).ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight).Pixels;
+        Assert.AreEqual(128, pixels[(50 * 100 + 50) * 4], 1.0);
+    }
+
     [TestMethod]
     public void Options_AreChecked()
     {
