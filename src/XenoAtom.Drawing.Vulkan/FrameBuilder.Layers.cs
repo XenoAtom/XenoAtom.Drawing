@@ -87,7 +87,7 @@ internal sealed partial class FrameBuilder
         var hasBackdrop = content.TryGetBackdropOfLayer(layer, out _);
         if (hasBackdrop)
         {
-            _below = GetBelow(transform);
+            SetBelow(transform);
         }
         DrawLayer(content, command, layer, transform, clip);
         if (hasBackdrop || layer.Style.IsOpen)
@@ -109,15 +109,42 @@ internal sealed partial class FrameBuilder
         {
             AddFilteredLayer(content, layer, command.Opacity, transform, clip);
         }
-        else if (layer.Style.BlendMode == BlendMode.SourceOver)
-        {
-            AddLayer(content.GetContent(layer), layer.GetContentInPixels(transform), command.Opacity, layer.Style.IsSeamless, transform, clip);
-        }
         else
         {
-            AddBlendedLayer(content.GetContent(layer), layer, command.Opacity, transform, clip);
+            AddLayerWithoutFilter(content.GetContent(layer), layer, command.Opacity, transform, clip);
         }
     }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddLayerWithoutFilter(in PictureContent content, in PictureLayer layer, float opacity, in Matrix3x2F64 transform, int clip)
+    {
+        if (NeedsPage(content, layer, opacity, transform, clip, out var use))
+        {
+            AddLayerWithPage(content, use, transform, clip);
+        }
+    }
+
+    // If a layer needs no page, it is drawn here, or nothing of it can be seen.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool NeedsPage(in PictureContent content, in PictureLayer layer, float opacity, in Matrix3x2F64 transform, int clip, out LayerUse use)
+    {
+        var mode = layer.Style.BlendMode;
+        var pixels = GetPixelsOfLayer(layer.GetContentInPixels(transform), content.Effects, clip);
+        use = new() { Opacity = opacity, IsSeamless = layer.Style.IsSeamless, Mode = mode, Pixels = pixels, Area = mode.ReachesOut() ? _clips[clip].Pixels : pixels };
+        if (mode == BlendMode.SourceOver)
+        {
+            return !pixels.IsEmpty && opacity >= Paint.MinAlpha;
+        }
+        if (TryBlendDirectly(content, use, transform, clip))
+        {
+            return false;
+        }
+        use.Group = Layers.AddGroup();
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void SetBelow(in Matrix3x2F64 transform) => _below = GetBelow(transform);
 
     // The bounds are in pixels.
     private void AddLayer(in PictureContent content, RectF64 bounds, float opacity, bool isSeamless, in Matrix3x2F64 transform, int clip)
@@ -143,6 +170,45 @@ internal sealed partial class FrameBuilder
     // Draws the content into a page, and then the page.
     private void AddLayerWithPage(in PictureContent content, in LayerUse use, in Matrix3x2F64 transform, int clip)
     {
+        if (TryBeginPage(content, use, transform, clip, out var open))
+        {
+            AddContent(content, null, use.IsSeamless, open.IsWhole, open.Transform, open.WayOfContent, _view, open.Clip);
+            EndPage(content, use, open, clip);
+        }
+    }
+
+    // What the end of a layer has to know from its beginning.
+    private struct OpenPage
+    {
+        public LayerPage Page;
+
+        /// <summary>From the pixels around the layer to the ones of its page.</summary>
+        public Size32 Way;
+
+        /// <summary>From the pixels of the target to the ones of its page.</summary>
+        public Size32 WayOfContent;
+
+        /// <summary>The matrix for its content.</summary>
+        public Matrix3x2F64 Transform;
+
+        /// <summary>The pixels that are drawn when it is finished.</summary>
+        public Rect32 Visible;
+
+        /// <summary>The clip for its content.</summary>
+        public int Clip;
+
+        /// <summary>How many open layers are around it.</summary>
+        public int OpenCount;
+
+        /// <summary>Whether its page has all of its pixels.</summary>
+        public bool IsWhole;
+    }
+
+    // Returns false if nothing of the layer is drawn.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryBeginPage(in PictureContent content, in LayerUse use, in Matrix3x2F64 transform, int clip, out OpenPage open)
+    {
+        open = default;
         var (pixels, firstDraw) = (use.Pixels, Draws.Count);
         var visible = GetVisible(pixels);
         if (visible.IsEmpty)
@@ -153,7 +219,7 @@ internal sealed partial class FrameBuilder
                 AddTransparentAround(use.Pixels, use.Area, clip);
                 EndBlending(use.Mode, use.Area, use.Group, firstDraw);
             }
-            return;
+            return false;
         }
 
         var isWhole = content.Effects.InterruptsSamples(use.IsSeamless);
@@ -161,24 +227,31 @@ internal sealed partial class FrameBuilder
         if (_clips.Count >= _maxClips)
         {
             AddLimit(RenderLimitKinds.Shapes);
-            return;
+            return false;
         }
-        if (!Layers.TryBeginLayer(new(drawn.Width, drawn.Height), firstDraw, use.IsSeamless, out var page, out var place))
+        if (!Layers.TryBeginLayer(new(drawn.Width, drawn.Height), firstDraw, use.IsSeamless, out open.Page, out var place))
         {
-            return;
+            return false;
         }
 
         // The clip only cuts the finished layer. In it, all of its pixels count, but the page only has a place for the ones that are drawn.
         var way = new Size32(place.X - drawn.Left, place.Y - drawn.Top);
-        var clipOfLayer = AddClipOfLayer(pixels.Offset(way), drawn.Offset(way));
-        var openCount = _openLayers.Count;
+        open.Clip = AddClipOfLayer(pixels.Offset(way), drawn.Offset(way));
+        open.OpenCount = _openLayers.Count;
         if ((content.Effects & PictureEffects.IsOpen) != 0)
         {
             _openLayers.Add(new() { Level = Layers.Level, Way = _way + way, Pixels = drawn, Clip = clip, WayBelow = _way, DrawnBelow = _cut });
         }
-        AddContent(content, null, use.IsSeamless, isWhole, transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), _way + way, _view, clipOfLayer);
-        _openLayers.UnsafeSetCount(openCount);
+        (open.Way, open.WayOfContent, open.Transform) = (way, _way + way, transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height));
+        (open.Visible, open.IsWhole) = (visible, isWhole);
+        return true;
+    }
 
+    // Draws the finished page.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void EndPage(in PictureContent content, in LayerUse use, in OpenPage open, int clip)
+    {
+        _openLayers.UnsafeSetCount(open.OpenCount);
         var hasContent = Layers.HasDraws(Draws.Count);
         var isVisible = (hasContent || use.Mode.ReachesOut()) && HasPlaceForLayer()
             && (use.Mode == BlendMode.SourceOver || TryBeginBlending(use.Mode, use.Area, Layers.Level - 1));
@@ -197,15 +270,15 @@ internal sealed partial class FrameBuilder
             {
                 paintTarget &= ~GpuPaintTarget.Dithered;
             }
-            var index = Paints.Add(ImagePaints.AsPaint(new() { Offset = new(way.Width, way.Height), Flags = (uint)GpuPaintKind.Layer | (uint)paintTarget << 16 }));
+            var index = Paints.Add(ImagePaints.AsPaint(new() { Offset = new(open.Way.Width, open.Way.Height), Flags = (uint)GpuPaintKind.Layer | (uint)paintTarget << 16 }));
             if (Paints.IsFull)
             {
                 _commandsLeft = 0; // This was the last one that has a place
             }
-            Images.Add(Draws.Count, page, index, 1);
+            Images.Add(Draws.Count, open.Page, index, 1);
             color = new(index, 0, 0, -use.Opacity);
         }
-        AddFinishedLayer(use, visible, color, isEffect: false, clip);
+        AddFinishedLayer(use, open.Visible, color, isEffect: false, clip);
     }
 
     private bool HasPlaceForLayer()

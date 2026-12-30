@@ -2,7 +2,6 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests.Rendering;
@@ -16,9 +15,6 @@ using Colors = XenoAtom.Drawing.Colors; // Other tests have a namespace with thi
 [TestClass]
 public sealed class LayerStackTests
 {
-    // As on Windows
-    private const int StackSize = 1536 * 1024;
-
     // The levels need up to 2.2 KB. Before the methods that call themselves were made small, they needed 3.5 to 16 KB.
     private const int MaxBytesOfLevel = 3 * 1024;
 
@@ -79,26 +75,10 @@ public sealed class LayerStackTests
 
     private static void AddColumn(PictureRecorder recorder, int index) => recorder.FillRect(new(index * 2, 0, index * 2 + 1, 4), Colors.White);
 
-    // How much of the stack can be used before the picture is drawn, so that it is still complete. The size of a stack itself is not exact: Windows rounds it to 64 KB.
-    private static int GetFreeStack(Picture picture) => NewThread.Run(StackSize, () =>
+    private static int GetFreeStack(Picture picture)
     {
         var renderer = new BitmapRenderer { MaxThreads = 1 };
         var target = new WritableBitmap(new(160, 8), BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear);
-        Assert.IsTrue(IsComplete(0), "The whole stack is too small");
-        var (free, used) = (0, StackSize - 64 * 1024);
-        while (used - free > 512)
-        {
-            var middle = (free + used) / 2;
-            (free, used) = IsComplete(middle) ? (middle, used) : (free, middle);
-        }
-        return free;
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        bool IsComplete(int usedBytes)
-        {
-            Span<byte> bytes = stackalloc byte[usedBytes + 1];
-            bytes[usedBytes] = 1;
-            return renderer.Render(target, picture).IsComplete && bytes[usedBytes] == 1;
-        }
-    });
+        return FreeStack.Measure(() => renderer.Render(target, picture).IsComplete);
+    }
 }

@@ -156,11 +156,12 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
     }
 
-    // A frame can have 10,000 shapes, so their way through this loop is inlined, and what is rarer or larger is called. The attributes say so,
-    // because the JIT alone decided it anew with each change of the loop, up to 25 % slower, and NativeAOT has no profile to decide with. The
-    // loop itself is a call too, or it would share its registers with all that begins a frame.
+    // The methods that call themselves, through this one, for what is in a picture or a layer only do what they must: this one, AddNested, and the ones for a layer.
+    // They stay on the stack for each level. All that calculates with rectangles and matrices is in methods that return before the next level: without SIMD, each
+    // such calculation needs much of the stack, and a thread has 1.5 MB. GpuLayerStackTests measures it. The renderer without a GPU does the same.
+    [SkipLocalsInit]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void Add<TFrame>(in PictureContent content, in Matrix3x2F64 matrix, int outerClip, bool skipsFirst) where TFrame : struct
+    private void Add(in PictureContent content, in Matrix3x2F64 matrix, int outerClip, bool skipsFirst = false)
     {
         // Pictures and layers can be 64 deep in each other, and a thread can have too little stack for so many.
         if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
@@ -180,20 +181,48 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             previousMatrix = _clipMatrix;
             _clipMatrix = matrix;
         }
-        var checksImages = content.HasLiveImages || _images.HasFailedImages;
-        var commands = content.Commands;
+        var i = 0;
         if (skipsFirst)
         {
-            SkipFirst(content, commands[0], matrix, GetClip(commands[0].Clip, firstClip, outerClip));
-            commands = commands[1..];
+            SkipFirst(content, content.Commands[0], matrix, GetClip(content.Commands[0].Clip, firstClip, outerClip));
+            i = 1;
         }
-        foreach (ref readonly var command in commands)
+        var isSharp = _isSharp;
+        for (; (i = AddUntilNested(content, matrix, firstClip, outerClip, i, out var transform, out var clip)) < content.Commands.Length; i++)
         {
+            ref readonly var command = ref content.Commands[i];
+            _isSharp = isSharp && command.Kind != PictureCommandKind.Picture;
+            AddNested(content, command, transform, clip);
+            _isSharp = isSharp;
+        }
+        if (!content.Clips.IsEmpty)
+        {
+            _clipMatrix = previousMatrix;
+            _clipIndices.UnsafeSetCount(firstClip);
+        }
+    }
+
+    // Adds the commands from an index on, until one that has others in it and can be seen. Returns its index, its matrix and its clip, or the number of commands.
+    // A frame can have 10,000 shapes, so their way through this loop is inlined, and what is rarer or larger is called. The attributes say so,
+    // because the JIT alone decided it anew with each change of the loop, up to 25 % slower, and NativeAOT has no profile to decide with. The
+    // loop itself is a call too, or it would share its registers with all that begins a frame.
+    [SkipLocalsInit]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int AddUntilNested<TFrame>(
+        in PictureContent content, in Matrix3x2F64 matrix, int firstClip, int outerClip, int index, out Matrix3x2F64 transformOfNested, out int clipOfNested) where TFrame : struct
+    {
+        Unsafe.SkipInit(out transformOfNested);
+        clipOfNested = 0;
+        var checksImages = content.HasLiveImages || _images.HasFailedImages;
+        var commands = content.Commands;
+        for (; index < commands.Length; index++)
+        {
+            ref readonly var command = ref commands[index];
             // A picture can draw two copies of another, down to 64 levels. Even invisible commands count.
             if (_commandsLeft == 0)
             {
                 AddLimit(RenderLimitKinds.Shapes);
-                break;
+                return commands.Length;
             }
             _commandsLeft--;
             var clip = GetClip(command.Clip, firstClip, outerClip);
@@ -208,12 +237,12 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             if (!TryReserveInnerDraw(clip))
             {
                 AddLimit(RenderLimitKinds.Shapes);
-                break;
+                return commands.Length;
             }
             if (Shapes.Count >= _maxShapes || Math.Max(Instances.Count, Solids.Count) > _maxInstances - MaxInstancesPerFormula)
             {
                 AddLimit(RenderLimitKinds.Shapes);
-                break;
+                return commands.Length;
             }
             if (checksImages && command.HasSource && TryAddSlot(content, command, matrix, clip))
             {
@@ -221,7 +250,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             }
 
             var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
-            if (typeof(TFrame) == typeof(SharpFrame))
+            if (typeof(TFrame) == typeof(SharpFrame) && !command.Kind.HasCommands())
             {
                 AddSharp(content, command, transform, clip);
             }
@@ -233,15 +262,40 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             {
                 AddPath(content, command, transform, clip);
             }
-            else
+            else if (AddObject(content, command, transform, clip))
             {
-                AddObject(content, command, transform, clip);
+                (transformOfNested, clipOfNested) = (transform, clip);
+                return index;
             }
         }
-        if (!content.Clips.IsEmpty)
+        return index;
+    }
+
+    // What has other commands in it.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void AddNested(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    {
+        switch (command.Kind)
         {
-            _clipMatrix = previousMatrix;
-            _clipIndices.UnsafeSetCount(firstClip);
+            case PictureCommandKind.Picture:
+                if (content.TryGetPlainPicture(command, out var picture))
+                {
+                    Add(picture.Content, transform, clip);
+                }
+                else
+                {
+                    AddRarePicture(content, command, transform, clip, skipsFirst: false);
+                }
+                break;
+            case PictureCommandKind.Layer:
+                AddLayer(content, command, transform, clip);
+                break;
+            case PictureCommandKind.Plane:
+                AddPlane(content, command, transform, clip);
+                break;
+            default:
+                AddSpace(content, command, transform, clip);
+                break;
         }
     }
 
@@ -342,13 +396,14 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
     }
 
+    // What is neither a plain shape nor a path that is an object. Returns true, and adds nothing, if it has other commands in it and can be seen.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void AddObject(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    private bool AddObject(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         if (IsOutside(transform.TransformBounds(GetBounds(content, command, transform)), clip)
             && !((content.Effects & (PictureEffects.ReachesOut | PictureEffects.LeavesBounds | PictureEffects.HasPlanes)) != 0 && ReachesClip(content, command, transform, clip)))
         {
-            return;
+            return false;
         }
 
         switch (command.Kind)
@@ -356,14 +411,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             case PictureCommandKind.PathCopy:
                 AddCopyOrDashedPath(content, command, transform, clip);
                 break;
-            case PictureCommandKind.Picture:
-                AddPicture(content, command, transform, clip);
-                break;
             case PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy:
                 AddGlyphs(content, command, transform, clip);
-                break;
-            case PictureCommandKind.Layer:
-                AddLayer(content, command, transform, clip);
                 break;
             case PictureCommandKind.Shadow:
                 AddShadow(content, command, transform, clip);
@@ -375,30 +424,13 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             case PictureCommandKind.BackdropOfLayer:
                 AddBackdropOfLayer(content, command, transform, clip);
                 break;
-            case PictureCommandKind.Plane:
-                AddPlane(content, command, transform, clip);
-                break;
-            case PictureCommandKind.Space:
-                AddSpace(content, command, transform, clip);
-                break;
+            case PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Plane or PictureCommandKind.Space:
+                return true;
             default:
                 AddImageShape(content, command, transform, clip);
                 break;
         }
-    }
-
-    // Not in the method above, which would clear a whole content for each command.
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private void AddPicture(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
-    {
-        if (content.TryGetPlainPicture(command, out var picture))
-        {
-            Add(picture.Content, transform, clip);
-        }
-        else
-        {
-            AddRarePicture(content, command, transform, clip, skipsFirst: false);
-        }
+        return false;
     }
 
     // Without the first attribute, here and below, the compiler clears the whole formula for each shape before it is computed.

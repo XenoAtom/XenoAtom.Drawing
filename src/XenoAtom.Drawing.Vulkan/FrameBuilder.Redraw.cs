@@ -44,21 +44,10 @@ internal sealed partial class FrameBuilder
     private ReadOnlySpan<RectF64> Area => _area.AsSpan()[_firstOfArea..];
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void Add(in PictureContent content, in Matrix3x2F64 matrix, int outerClip, bool skipsFirst = false)
-    {
-        if (_isSharp)
-        {
-            Add<SharpFrame>(content, matrix, outerClip, skipsFirst);
-        }
-        else if (_isPartial)
-        {
-            Add<PartialFrame>(content, matrix, outerClip, skipsFirst);
-        }
-        else
-        {
-            Add<CompleteFrame>(content, matrix, outerClip, skipsFirst);
-        }
-    }
+    private int AddUntilNested(in PictureContent content, in Matrix3x2F64 matrix, int firstClip, int outerClip, int index, out Matrix3x2F64 transform, out int clip)
+        => _isSharp ? AddUntilNested<SharpFrame>(content, matrix, firstClip, outerClip, index, out transform, out clip)
+            : _isPartial ? AddUntilNested<PartialFrame>(content, matrix, firstClip, outerClip, index, out transform, out clip)
+            : AddUntilNested<CompleteFrame>(content, matrix, firstClip, outerClip, index, out transform, out clip);
 
     // Whether a command can change a pixel of the area.
     [MethodImpl(MethodImplOptions.NoInlining)]
