@@ -245,6 +245,181 @@ public sealed class LayerSpaceRenderingTests
         }
     }
 
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void TheSpaceAroundIt_IsAsNone(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height, static renderer => renderer.CollectsStatistics = true);
+        var dot = new PictureRecorder();
+        dot.FillRect(new(0, 0, 8, 8), Colors.Red);
+        var image = new PictureImage(dot.Finish(), new(0, 0, 8, 8), new(8, 8));
+        var inversion = ColorMatrix.CreateInversion(1);
+        var area = new RectF64(10, 10, 60, 60);
+        var scenes = new (string Name, Action<PictureRecorder, BlendSpace?> Record)[]
+        {
+            ("Open", (recorder, space) =>
+            {
+                using var layer = recorder.Layer(new LayerOptions { BlendSpace = space, IsOpenToBackdrops = true });
+                recorder.DrawBackdrop(area, new Backdrop { ColorMatrix = inversion });
+            }),
+            ("Open group", (recorder, space) =>
+            {
+                using var layer = recorder.Layer(new LayerOptions { BlendSpace = space, IsOpenToBackdrops = true, IsCutOnce = true });
+                recorder.FillRect(new(0, 0, 30, 30), Colors.Gold.WithAlpha(0.5f));
+                recorder.DrawBackdrop(area, new Backdrop { Blur = 3, ColorMatrix = inversion });
+            }),
+            ("Backdrop filter", (recorder, space) =>
+            {
+                using var clip = recorder.Clip(new RectF64(16.5, 0, 90, 90));
+                using var layer = recorder.Layer(new LayerOptions { BlendSpace = space, BackdropFilter = new ColorMatrixFilter(inversion), BackdropArea = area });
+                recorder.FillRect(area, Colors.Red);
+            }),
+            ("Backdrop filter that is moved", (recorder, space) =>
+            {
+                using var clip = recorder.Clip(new RectF64(16.5, 0, 90, 90));
+                using var outer = recorder.Layer(new LayerOptions { BlendSpace = space, IsOpenToBackdrops = true });
+                using var layer = recorder.Layer(new LayerOptions { BlendSpace = space, BackdropFilter = new BlurFilter(4), BackdropArea = area }, Matrix3x2F64.CreateRotation(0.2));
+                recorder.FillRect(new(20, 20, 40, 40), Colors.Red.WithAlpha(0.5f));
+                recorder.FillRect(new(30, 20, 50, 40), Colors.Blue.WithAlpha(0.5f));
+            }),
+            ("Many around an image", (recorder, space) => Nest(recorder, space, 200, recorder =>
+            {
+                recorder.FillRect(area, Colors.Green);
+                recorder.DrawImage(image, area);
+            })),
+            ("Many around a plane", (recorder, space) => Nest(recorder, space, 100, recorder =>
+            {
+                using var plane = recorder.Plane(Matrix4x4F64.CreateRotation(0, 1, 0, 0.5), new PlaneOptions { Scale = 1 });
+                recorder.FillRect(area, Colors.Red);
+                recorder.FillRect(new(20, 20, 40, 40), Colors.Blue.WithAlpha(0.5f));
+            })),
+        };
+        foreach (var (name, record) in scenes)
+        {
+            foreach (var space in s_spaces)
+            {
+                Draw(record, null, space); // The first frame also draws the image
+                var (expected, expectedStatistics) = Draw(record, null, space);
+                var (actual, statistics) = Draw(record, space, space);
+                CollectionAssert.AreEqual(expected, actual, $"{name}, {space}");
+                Assert.AreEqual(expectedStatistics, statistics, $"{name}, {space}");
+                Assert.IsTrue(actual.Any(static pixel => pixel != new Vector4(0, 0, 0, 1)), name);
+            }
+        }
+
+        (Vector4[] Pixels, (int?, int?)) Draw(Action<PictureRecorder, BlendSpace?> record, BlendSpace? space, BlendSpace frame)
+        {
+            var pixels = painter.Draw(recorder =>
+            {
+                recorder.FillRect(s_view, Colors.Black);
+                record(recorder, space);
+            }, new() { BlendSpace = frame });
+            Assert.AreEqual(default, painter.Result);
+            return (pixels, (painter.Renderer?.LastStatistics?.Layers, painter.Renderer?.LastStatistics?.DrawCalls));
+        }
+
+        static void Nest(PictureRecorder recorder, BlendSpace? space, int count, Action<PictureRecorder> record)
+        {
+            if (count == 0)
+            {
+                record(recorder);
+                return;
+            }
+            using var layer = recorder.Layer(new LayerOptions { BlendSpace = space });
+            Nest(recorder, space, count - 1, record);
+        }
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(Spaces))]
+    public void AnotherSpace_ClosesTheLayer(PainterKind kind, BlendSpace frame, BlendSpace space)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        foreach (var options in (LayerOptions[])[new() { BlendSpace = space }, new() { BlendSpace = space, IsSeamless = true }, new() { BlendSpace = space, IsCutOnce = true }])
+        {
+            foreach (var isInOpenLayer in (bool[])[false, true])
+            {
+                var closed = painter.Draw(recorder => Record(recorder, options, isInOpenLayer), new() { BlendSpace = frame });
+                var open = painter.Draw(recorder => Record(recorder, options with { IsOpenToBackdrops = true }, isInOpenLayer), new() { BlendSpace = frame });
+                Assert.AreEqual(default, painter.Result);
+
+                // The recorder keeps the option, so the frame can have a working texture, which rounds in another way.
+                var difference = closed.Zip(open, static (first, second) => Vector4D.GetError(first, second)).Max();
+                var message = $"{options.IsSeamless}, {options.IsCutOnce}, {isInOpenLayer}";
+                if (frame == space)
+                {
+                    Assert.IsGreaterThan(0.1, difference, message);
+                }
+                else
+                {
+                    Assert.IsLessThan(0.002, difference, message);
+                }
+            }
+        }
+
+        static void Record(PictureRecorder recorder, LayerOptions options, bool isInOpenLayer)
+        {
+            recorder.FillRect(s_view, Colors.Navy);
+            using var outer = recorder.Layer(new LayerOptions { IsOpenToBackdrops = isInOpenLayer, IsCutOnce = isInOpenLayer });
+            recorder.FillRect(new(0, 0, 40, 40), Colors.Gold);
+            using var layer = recorder.Layer(options);
+            recorder.FillRect(new(30, 30, 80, 80), Colors.Teal.WithAlpha(0.5f));
+            recorder.DrawBackdrop(new RectF64(20, 20, 70, 70), new Backdrop { Blur = 4, ColorMatrix = ColorMatrix.CreateInversion(1) });
+            recorder.FillRect(new(50, 10, 60, 90), Colors.Red.WithAlpha(0.5f));
+        }
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(Spaces))]
+    public void AGradientFinerThanPixels_HasTheMeanOfTheLayer(PainterKind kind, BlendSpace frame, BlendSpace space)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        Gradient[] gradients =
+        [
+            new LinearGradient(new(0, 0), new(0.1, 0), Colors.Black, Colors.White) { Spread = GradientSpread.Repeat, Interpolation = ColorSpace.Linear },
+            new RadialGradient(new(0, 0), 0.1, Colors.Black, Colors.Red) { Spread = GradientSpread.Reflect, Interpolation = ColorSpace.Linear },
+        ];
+        foreach (var gradient in gradients)
+        {
+            foreach (var mode in (BlendMode[])[BlendMode.SourceOver, BlendMode.Screen])
+            {
+                var expected = painter.Draw(recorder => Record(recorder, default), new() { BlendSpace = space });
+                var actual = painter.Draw(recorder => Record(recorder, new() { BlendSpace = space, BlendMode = mode }), new() { BlendSpace = frame });
+                AssertSame(expected, actual, 0.004, 0, $"{mode}");
+            }
+
+            void Record(PictureRecorder recorder, LayerOptions options)
+            {
+                using var layer = recorder.Layer(options);
+                recorder.FillRect(new(10, 10, 100, 80), gradient);
+            }
+        }
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(Spaces))]
+    public void ASingleShapeWithAMode_IsCutOnce(PainterKind kind, BlendSpace frame, BlendSpace space)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        foreach (var mode in Enum.GetValues<BlendMode>())
+        {
+            // The clip and the shape have the same edge in the middle of a pixel, which counts once if nothing needs a layer.
+            var expected = painter.Draw(recorder => Record(recorder, new() { BlendMode = mode }), new() { BlendSpace = frame });
+            var actual = painter.Draw(recorder => Record(recorder, new() { BlendMode = mode, BlendSpace = space }), new() { BlendSpace = frame });
+            CollectionAssert.AreEqual(expected, actual, $"{mode}");
+        }
+
+        static void Record(PictureRecorder recorder, LayerOptions options)
+        {
+            recorder.FillRect(s_view, Colors.White);
+            using var clip = recorder.Clip(new RectF64(16.5, 0, 90, 90));
+            using var layer = recorder.Layer(options);
+            recorder.FillRect(new(16.5, 0, 60, 60), Colors.Navy);
+        }
+    }
+
     public static IEnumerable<object[]> SpacesOfTargetsWithBytes
         => from target in (bool[])[false, true] from frame in s_spaces from layer in s_spaces select new object[] { target, frame, layer };
 
@@ -262,6 +437,27 @@ public sealed class LayerSpaceRenderingTests
             recorder.FillEllipse(new(40, 20, 120, 90), Color.FromDisplayP3(0, 0.9, 0.2, 0.5));
             recorder.FillRect(new(60, 5, 70, 95), Color.FromSrgb(20, 40, 200, 160));
         }
+        AssertSameBytes(recorder, isLinear, frame);
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(SpacesOfTargetsWithBytes))]
+    public void ASumInATargetWithBytes_IsCutAtTheSamePlace(bool isLinear, BlendSpace frame, BlendSpace space)
+    {
+        // The sum has more than 1 of a color. If the layer keeps this, the matrix still finds it.
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(new LayerOptions { BlendSpace = space, ColorMatrix = ColorMatrix.CreateBrightness(0.5) }))
+        {
+            recorder.FillRect(new(10, 10, 80, 70), Color.FromDisplayP3(0.8, 0.1, 0));
+            using var sum = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Plus });
+            recorder.FillRect(new(40, 20, 120, 90), Color.FromDisplayP3(0.8, 0.3, 0));
+        }
+        AssertSameBytes(recorder, isLinear, frame);
+    }
+
+    // Draws a picture with both renderers into a target whose numbers are from 0 to 1.
+    private static void AssertSameBytes(PictureRecorder recorder, bool isLinear, BlendSpace frame)
+    {
         var options = new RenderOptions { BlendSpace = frame };
         var bitmap = new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, isLinear ? BitmapAlpha.PremultipliedLinear : BitmapAlpha.PremultipliedEncoded);
         Assert.AreEqual(default(RenderResult), new BitmapRenderer().Render(bitmap, recorder, options));

@@ -102,7 +102,7 @@ internal sealed partial class FrameBuilder
         {
             var isSharp = _isSharp;
             _isSharp |= layer.Style.HasSharpEdges;
-            Add(content.GetContent(layer), transform, clip);
+            Add(content.GetContentWithoutLayer(layer), transform, clip);
             _isSharp = isSharp;
         }
         else if (layer.Style.Filter != default || !layer.Style.HasSpaceOf(BlendSpace))

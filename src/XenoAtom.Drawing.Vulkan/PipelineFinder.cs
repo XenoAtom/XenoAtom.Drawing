@@ -97,6 +97,10 @@ internal sealed class PipelineFinder(FrameSlots slots)
                     {
                         AddLayer(content, content.GetLayer(command), mixing);
                     }
+                    else if (content.TryGetBackdropOfLayer(content.GetLayer(command), out _))
+                    {
+                        Modes.Add((BlendMode.Source, mixing.BlendSpace.IsDisplayP3())); // It is drawn as a backdrop without a layer
+                    }
                     Add(picture, mixing.GetInLayer(content.GetLayer(command).Style), command.Shape);
                     break;
                 case PictureCommandKind.Plane:

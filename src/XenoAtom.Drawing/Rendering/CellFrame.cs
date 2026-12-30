@@ -602,6 +602,7 @@ internal sealed partial class CellFrame
                 AddSpace(content, command, transform, clip);
                 break;
             case PictureCommandKind.Backdrop:
+            case PictureCommandKind.BackdropOfLayer when content.HasNoLayer:
                 AddBackdrop(content, command, transform, clip);
                 break;
             case PictureCommandKind.BackdropOfLayer:

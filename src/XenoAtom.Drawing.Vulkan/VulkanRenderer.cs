@@ -755,18 +755,18 @@ public sealed partial class VulkanRenderer : IDisposable
             _imageStore.AddReader(_images, commands.CurrentRecording);
             if (workingTarget is null)
             {
-                Draw(commands, framebuffer, area, depthScale, hasSubpixels, isComplete && background is { } cleared ? new(cleared) : null, plan.IsClipped);
+                Draw(commands, framebuffer, area, depthScale, hasSubpixels, isComplete && background is { } cleared ? new(cleared) : null);
             }
             else if (_frame.Layers.ContinuesTarget)
             {
                 // A backdrop can read more than the recording changes. Bring only the writes back, replacing even transparent pixels.
                 CopyTarget(commands, framebuffer.ColorTargets[0].Target, workingTarget.Framebuffer, areaToDraw);
-                Draw(commands, workingTarget.Framebuffer, areaToDraw, depthScale, hasSubpixels: false, null, plan.IsClipped, plan.KeepsAlpha);
+                Draw(commands, workingTarget.Framebuffer, areaToDraw, depthScale, hasSubpixels: false, null, plan.KeepsAlpha);
                 CopyTarget(commands, workingTarget.Texture, framebuffer, area);
             }
             else
             {
-                Draw(commands, workingTarget.Framebuffer, areaToDraw, depthScale, hasSubpixels: false, default(RgbaFloat), plan.IsClipped);
+                Draw(commands, workingTarget.Framebuffer, areaToDraw, depthScale, hasSubpixels: false, default(RgbaFloat));
                 if (plan.UsesOutputPass)
                 {
                     var pipeline = GetOutputPass().GetPass(framebuffer.OutputDescription, plan, options, background, out var constants);
@@ -894,7 +894,7 @@ public sealed partial class VulkanRenderer : IDisposable
     }
 
     // Draws the pages with the layers, and an area of the target of the frame. This is the last one. Without a color, it keeps its pixels.
-    private void Draw(CommandBuffer commands, Framebuffer framebuffer, PixelArea area, float depthScale, bool hasSubpixels, RgbaFloat? background, bool isClipped, bool keepsAlpha = false)
+    private void Draw(CommandBuffer commands, Framebuffer framebuffer, PixelArea area, float depthScale, bool hasSubpixels, RgbaFloat? background, bool keepsAlpha = false)
     {
         BindableResource draws = Write(_frame.Draws.AsSpan()), clips = Write(_frame.Clips.AsSpan()), shapes = Write(_frame.Shapes.AsSpan()), paints = Write<GpuPaint>(_frame.Paints.Paints), stops = Write(_frame.Paints.Stops.AsSpan());
         BindableResource? entries = null, cells = null;
@@ -1191,7 +1191,7 @@ public sealed partial class VulkanRenderer : IDisposable
                     if (use.Mode == BlendMode.Plus)
                     {
                         SetPipeline(GetLimitPipeline(target.OutputDescription), hasImages: false, batch);
-                        commands.PushConstant(ShaderStages.Fragment, isClipped ? 1f : float.PositiveInfinity, (uint)Unsafe.SizeOf<GpuConstants>());
+                        commands.PushConstant(ShaderStages.Fragment, GetMixing(pass).IsClipped ? 1f : float.PositiveInfinity, (uint)Unsafe.SizeOf<GpuConstants>());
                         DrawRange(first, end);
                     }
                 }

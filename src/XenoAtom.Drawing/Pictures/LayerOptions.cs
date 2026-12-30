@@ -53,8 +53,12 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     /// different from a frame that mixes this way: soft edges and shadows over what is below the layer. A <see cref="BackdropFilter"/> also mixes as what it reads.
     /// </para>
     /// <para>
-    /// This costs the pixels of a layer, and its text has no colors for LCDs. If all around it is mixed in the same way, it costs nothing. A backdrop in the layer
-    /// only sees what is in it, whatever <see cref="IsOpenToBackdrops"/> says. A single shape is the same without the layer, so it gets none.
+    /// This costs the pixels of a layer, and its text has no colors for LCDs. If what is around the layer is mixed in the same way, the option changes nothing.
+    /// Otherwise, a backdrop in the layer only sees what is in it, whatever <see cref="IsOpenToBackdrops"/> says. A single shape or image is the same without the
+    /// layer, so it gets none, except for a gradient that repeats: where it does so within a pixel, its colors are mixed.
+    /// </para>
+    /// <para>
+    /// The <c>maxWork</c> of <see cref="PictureRecorder.Draw(Picture, long)"/> always counts such a layer, so that a picture is cut at the same place in each frame.
     /// </para>
     /// </remarks>
     public BlendSpace? BlendSpace { get; init; }
@@ -94,7 +98,7 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     /// <para>
     /// In CSS, <c>isolation: isolate</c> or round corners with <c>overflow: hidden</c> need a layer, but a <c>backdrop-filter</c> in it still sees the page. An
     /// opacity, a filter or a blend mode ends what it sees. So this has no effect in a layer with an <see cref="Opacity"/> below 1, another
-    /// <see cref="BlendMode"/> than <see cref="BlendMode.SourceOver"/>, a <see cref="BlendSpace"/>, a filter of any kind, or a <see cref="BackdropFilter"/> of
+    /// <see cref="BlendMode"/> than <see cref="BlendMode.SourceOver"/>, another <see cref="BlendSpace"/> than around it, a filter of any kind, or a <see cref="BackdropFilter"/> of
     /// its own.
     /// </para>
     /// <para>

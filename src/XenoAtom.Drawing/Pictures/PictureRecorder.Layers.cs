@@ -113,7 +113,7 @@ public sealed partial class PictureRecorder
         }
         var style = new PictureLayerStyle(options.IsSeamless, mode, _effects, filter) { BlendSpace = options.BlendSpace };
         var effects = options.IsCutOnce || options.Filter == LayerFilter.Source || options.BackdropFilter == LayerFilter.Source ? PictureEffects.IsCutOnce : PictureEffects.None;
-        effects |= options is { IsOpenToBackdrops: true, Opacity: >= 1, Filter: null, BackdropFilter: null, BlendSpace: null } ? PictureEffects.IsOpen : PictureEffects.None;
+        effects |= options is { IsOpenToBackdrops: true, Opacity: >= 1, Filter: null, BackdropFilter: null } ? PictureEffects.IsOpen : PictureEffects.None;
         var fillsEmpty = filter.Matrix > 0 && options.ColorMatrix is { FillsEmpty: true };
         var clipReach = default(ClipReach);
         var canBeEndless = fillsEmpty;
@@ -333,7 +333,12 @@ public sealed partial class PictureRecorder
         // A command that is alone gets the opacity itself, and keeps the clips that it has in the layer.
         var commands = _commands.AsSpan()[(open.Command + 1)..];
         var clips = _clips.AsSpan()[firstClip..];
-        var isAlone = !style.HasSharpEdges && style.BlendMode == BlendMode.SourceOver && style.Filter == default && commands is [{ CanHaveOpacityOfLayer: true }];
+        var isOneShape = !style.HasSharpEdges && style.Filter == default && commands is [{ CanHaveOpacityOfLayer: true }];
+        if (isOneShape && !MixesColors(commands[0]))
+        {
+            style = style with { BlendSpace = null };
+        }
+        var isAlone = isOneShape && style.BlendMode == BlendMode.SourceOver && style.BlendSpace is null;
         var hasContent = open.Opacity >= Paint.MinAlpha && commands.Length > 0 && style.BlendMode != BlendMode.Clear
             && (!isAlone || commands[0].Opacity * open.Opacity >= Paint.MinAlpha)
             && (TryAddGlyphBounds(open.Transform.TransformBounds(bounds), open.Transform.TransformBounds(outerBounds))
@@ -398,6 +403,10 @@ public sealed partial class PictureRecorder
         _marks?.EndLayer(_openLayers.Count, open.Command, hasContent ? _layers.Layers.Count : 0);
         _clips.UnsafeSetCount(firstClip);
     }
+
+    // Gets whether the pixels of a shape depend on the space in which it is drawn. Where a gradient repeats within a pixel, this one gets the mean of its colors.
+    private bool MixesColors(in PictureCommand shape)
+        => shape.HasSource && _objects.UnsafeGetRefAt(shape.Source) is Gradient { Spread: not GradientSpread.Pad } and not SweepGradient;
 
     private PicturePaths CopiedPaths => _layers.Paths!;
 

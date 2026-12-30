@@ -18,11 +18,17 @@ internal readonly record struct CellFilter(ColorMatrix? Matrix, Vector4? Color)
     /// <summary>Whether the alpha is multiplied by the brightness, after the matrix and before the one color.</summary>
     public bool IsLuminanceMask { get; init; }
 
+    private readonly byte _conversion; // Beside the other small value, so that it needs no room
+
     /// <summary>For a <see cref="Backdrop"/> with a blur, the index in <see cref="CellFrame.Blurs"/> and 1. It is read before the colors change.</summary>
     public int Blur { get; init; }
 
     /// <summary>The steps from the numbers of the layer to the ones around it, after the brightness: a part of <see cref="GpuFilterColors.Conversion"/>.</summary>
-    public GpuFilterColors Conversion { get; init; }
+    public GpuFilterColors Conversion
+    {
+        get => (GpuFilterColors)_conversion;
+        init => _conversion = (byte)value;
+    }
 
     /// <summary>Gets whether it changes colors.</summary>
     public bool HasColors => Matrix is not null || IsLuminanceMask || Color is not null || Conversion != GpuFilterColors.None;

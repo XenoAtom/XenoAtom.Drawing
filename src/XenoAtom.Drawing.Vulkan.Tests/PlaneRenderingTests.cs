@@ -771,22 +771,26 @@ public sealed class PlaneRenderingTests
             }
         }
 
-        // 3. 64 nested layers around a plane reports Nesting limit (never silently omitted).
+        // 3. Too many nested layers around a plane report the Nesting limit (never silently omitted). The ones that only move the plane have no pixels and do not count.
         using (var painter = new TestPainter(PainterKind.Gpu, 64, 64))
         {
-            var deepRec = new PictureRecorder();
-            var scopes = new RecordingScope[65];
-            for (var i = 0; i < 65; i++)
+            foreach (var hasPixels in (bool[])[true, false])
             {
-                scopes[i] = deepRec.Layer(default, Matrix3x2F64.CreateTranslation(0.01, 0));
-            }
-            var m = Matrix4x4F64.CreateRotationY(0.3) * Matrix4x4F64.CreatePerspective(200) * Matrix4x4F64.CreateTranslation(32, 32, 0);
-            using (deepRec.Plane(m)) deepRec.FillRect(new RectF64(-10, -10, 10, 10), Colors.Red);
-            for (var i = 64; i >= 0; i--) scopes[i].Dispose();
+                var deepRec = new PictureRecorder();
+                var scopes = new RecordingScope[65];
+                for (var i = 0; i < 65; i++)
+                {
+                    scopes[i] = deepRec.Layer(new LayerOptions { IsCutOnce = hasPixels }, Matrix3x2F64.CreateTranslation(0.01, 0));
+                }
+                var m = Matrix4x4F64.CreateRotationY(0.3) * Matrix4x4F64.CreatePerspective(200) * Matrix4x4F64.CreateTranslation(32, 32, 0);
+                using (deepRec.Plane(m)) deepRec.FillRect(new RectF64(-10, -10, 10, 10), Colors.Red);
+                for (var i = 64; i >= 0; i--) scopes[i].Dispose();
 
-            DrawPicture(painter, deepRec.Finish(), default);
-            Assert.IsTrue((painter.Result.OmittedBy & RenderLimitKinds.Nesting) != 0,
-                $"Deeply nested plane must report Nesting limit, got OmittedBy={painter.Result.OmittedBy}");
+                var pixels = DrawPicture(painter, deepRec.Finish(), default);
+                Assert.AreEqual(hasPixels ? RenderLimitKinds.Nesting : RenderLimitKinds.None, painter.Result.OmittedBy & RenderLimitKinds.Nesting,
+                    $"With pixels: {hasPixels}, got OmittedBy={painter.Result.OmittedBy}");
+                Assert.AreEqual(hasPixels ? 0 : 1, pixels[32 * 64 + 32].X, 0.01f, $"With pixels: {hasPixels}");
+            }
         }
     }
 

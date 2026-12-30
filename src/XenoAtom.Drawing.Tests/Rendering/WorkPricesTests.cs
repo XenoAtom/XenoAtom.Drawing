@@ -141,6 +141,7 @@ public sealed class WorkPricesTests
             [nameof(LayerOptions.ColorMatrix)] = new() { ColorMatrix = ColorMatrix.CreateSaturation(0.5) },
             [nameof(LayerOptions.IsLuminanceMask)] = new() { IsLuminanceMask = true },
             [nameof(LayerOptions.TintColor)] = new() { TintColor = Colors.Red },
+            [nameof(LayerOptions.BlendSpace)] = new() { BlendSpace = BlendSpace.EncodedSrgb },
             [nameof(LayerOptions.Filter)] = new() { Filter = new OffsetFilter(new(3, 3)) },
             [nameof(LayerOptions.BackdropFilter)] = new() { BackdropFilter = new BlurFilter(4), BackdropArea = s_rect },
         };

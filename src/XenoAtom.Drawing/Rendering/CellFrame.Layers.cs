@@ -91,7 +91,7 @@ internal sealed partial class CellFrame
         {
             var isSharp = _isSharp;
             _isSharp |= layer.Style.HasSharpEdges;
-            Add(content.GetContent(layer), transform, clip);
+            Add(content.GetContentWithoutLayer(layer), transform, clip);
             _isSharp = isSharp;
         }
     }
@@ -115,7 +115,7 @@ internal sealed partial class CellFrame
             Opacity = command.Opacity, BlendMode = style.BlendMode, Filter = CreateFilter(content, filter, blendSpace), IsSeamless = style.IsSeamless,
             Steps = filter, InnerBounds = layer.Bounds, ClipReach = layer.ClipReach, HasBackdrop = hasBackdrop, BlendSpace = blendSpace,
         };
-        AddLayer(content.GetContent(layer), content.GetBoundsInPixels(layer, transform), options, transform, clip);
+        AddLayer(options.HasSteps ? content.GetClosedContent(layer) : content.GetContent(layer), content.GetBoundsInPixels(layer, transform), options, transform, clip);
     }
 
     // The space is the one of the pixels that it changes, if this is not the one of the frame.

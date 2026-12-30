@@ -375,8 +375,9 @@ public sealed class LayerRecordingTests
     }
 
     [TestMethod]
-    public void ALayerWithASpace_IsNotOpen()
+    public void ALayerWithASpace_CanBeOpen()
     {
+        // Only a renderer knows whether the space is another one than the one around the layer, which closes it.
         foreach (var space in (BlendSpace?[])[null, BlendSpace.Linear, BlendSpace.EncodedSrgb])
         {
             var content = Record(recorder =>
@@ -385,17 +386,51 @@ public sealed class LayerRecordingTests
                 recorder.FillRect(s_rect, Colors.Red);
                 recorder.DrawBackdrop(new(s_rect, 5), new Backdrop { Blur = 4 });
             }).Content;
-            Assert.AreEqual(space is null, content.GetLayer(content.Commands[0]).Style.IsOpen);
+            Assert.IsTrue(content.GetLayer(content.Commands[0]).Style.IsOpen);
         }
     }
 
     [TestMethod]
-    public void ALayerWithASpaceAndOnlyABackdrop_IsNotOnlyMoved()
+    public void ALayerWithASpaceAndOnlyABackdrop_IsOnlyMovedInThisSpace()
     {
         var content = Record(recorder => recorder.Layer(new LayerOptions { BlendSpace = BlendSpace.Linear, BackdropFilter = new BlurFilter(4), BackdropArea = new(s_rect, 5) }).Dispose()).Content;
         Assert.AreEqual("Layer", GetKinds(content));
-        Assert.IsFalse(content.IsOnlyMoved(content.Commands[0], BlendSpace.Linear));
+        Assert.IsTrue(content.IsOnlyMoved(content.Commands[0], BlendSpace.Linear));
         Assert.IsFalse(content.IsOnlyMoved(content.Commands[0], BlendSpace.EncodedSrgb));
+    }
+
+    [TestMethod]
+    public void ASingleShape_NeedsNoSpace()
+    {
+        // With a mode, the layer stays. Its shape is mixed directly then, which a conversion would prevent.
+        var options = new LayerOptions { BlendSpace = BlendSpace.EncodedSrgb, BlendMode = BlendMode.Multiply };
+        var content = Record(recorder => DrawOne(recorder, options, Colors.Red)).Content;
+        Assert.AreEqual("Layer", GetKinds(content));
+        Assert.IsNull(content.GetLayer(content.Commands[0]).Style.BlendSpace);
+
+        // A gradient that repeats within a pixel is mixed there.
+        foreach (var spread in Enum.GetValues<GradientSpread>())
+        {
+            foreach (var mode in (BlendMode[])[BlendMode.SourceOver, BlendMode.Multiply])
+            {
+                Check(new LinearGradient(new(0, 0), new(5, 0), Colors.Black, Colors.White) { Spread = spread }, mode, spread != GradientSpread.Pad);
+                Check(new RadialGradient(new(0, 0), 5, Colors.Black, Colors.White) { Spread = spread }, mode, spread != GradientSpread.Pad);
+                Check(new SweepGradient(new(0, 0), 0, 1, [new(0, Colors.Black), new(1, Colors.White)]) { Spread = spread }, mode, false); // It has no mean
+            }
+        }
+
+        void Check(Gradient gradient, BlendMode mode, bool hasSpace)
+        {
+            var content = Record(recorder => DrawOne(recorder, options with { BlendMode = mode }, gradient)).Content;
+            Assert.AreEqual(hasSpace || mode != BlendMode.SourceOver ? "Layer" : "Rect", GetKinds(content), $"{gradient}, {mode}");
+            Assert.AreEqual(hasSpace, content.Commands[0].Kind == PictureCommandKind.Layer && content.GetLayer(content.Commands[0]).Style.BlendSpace is not null, $"{gradient}, {mode}");
+        }
+
+        static void DrawOne(PictureRecorder recorder, LayerOptions options, Paint paint)
+        {
+            using var layer = recorder.Layer(options);
+            recorder.FillRect(s_rect, paint);
+        }
     }
 
     private static void DrawTwo(PictureRecorder recorder, LayerOptions options)

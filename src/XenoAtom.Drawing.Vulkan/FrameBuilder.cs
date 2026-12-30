@@ -369,6 +369,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                 AddShadow(content, command, transform, clip);
                 break;
             case PictureCommandKind.Backdrop:
+            case PictureCommandKind.BackdropOfLayer when content.HasNoLayer:
                 AddBackdrop(content, command, transform, clip);
                 break;
             case PictureCommandKind.BackdropOfLayer:

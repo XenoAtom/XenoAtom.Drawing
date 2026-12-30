@@ -163,7 +163,7 @@ public sealed partial class VulkanRenderer
                     // A filter graph or blur can halve its content pass; prepare all mip levels so Plane.glsl never aliases.
                     var layerNeedsAllLevels = needsAllLevels || layer.Style.Filter.HasGraph || layer.Style.Filter.Deviation > 0;
                     var mixing = context.Mixing.GetInLayer(layer.Style);
-                    PreparePlanesInContent(context.With(mixing, context.Mixing), content.GetContent(layer), transform, layerVisible, innerTarget, innerReach, innerArea, depth + 1, isSharp || layer.Style.HasSharpEdges, layerNeedsAllLevels, ref visitsLeft, ref pixelsLeft);
+                    PreparePlanesInContent(context.With(mixing, context.Mixing), content.GetContent(layer), transform, layerVisible, innerTarget, innerReach, innerArea, content.IsOnlyMoved(command, context.Mixing.BlendSpace) ? depth : depth + 1, isSharp || layer.Style.HasSharpEdges, layerNeedsAllLevels, ref visitsLeft, ref pixelsLeft);
                 }
             }
             else if (command.Kind == PictureCommandKind.Plane)
