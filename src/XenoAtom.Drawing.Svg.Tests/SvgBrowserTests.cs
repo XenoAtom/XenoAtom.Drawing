@@ -194,6 +194,7 @@ public sealed class SvgBrowserTests
     [DataRow("mask='url(#m)'", "<text x='5 65' y='40'>HH</text><text x='35' y='40' mask='url(#m)'>H</text>")]
     [DataRow("filter='url(#f)'", "<text x='5 65' y='40'>HH</text><text x='35' y='70'>H</text>")]
     [DataRow("transform='translate(0 30)'", "<text x='5 35 65' y='40'>HHH</text>")]
+    [DataRow("transform='translate(0 30)' opacity='0'", "<text x='5 65' y='40'>HH</text>")]
     public void PartOfAText_HasEffects(string attribute, string expected)
     {
         var width = new Text.Font(Text.FontFace.Load(Testing.TestFonts.GetPath(Testing.TestFonts.NotoSans)), 40);
@@ -218,7 +219,7 @@ public sealed class SvgBrowserTests
     [DataRow("<tspan opacity='0.5' x='5 10' stroke='#000' stroke-width='4'>HH</tspan>")]
     [DataRow("<tspan opacity='0.5' x='5 10'>H<tspan stroke='#000'>H</tspan></tspan>")]
     [DataRow("<tspan opacity='0.5' text-decoration='line-through' stroke='#000'>HHH</tspan>")]
-    [DataRow("<a opacity='0.5' x='5 10' stroke='#000'>H<tspan x='10'>H</tspan></a>")]
+    [DataRow("<a opacity='0.5' stroke='#000'>H<tspan x='10'>H</tspan></a>")]
     public void PartOfAText_IsOneGroup(string content)
     {
         var values = SvgFile.Draw($"<text x='5' y='40' {TextStyle}>{content}</text>").Values;
@@ -274,6 +275,26 @@ public sealed class SvgBrowserTests
             """;
         CollectionAssert.AreEqual(SvgFile.Draw(Draw("")).Values, SvgFile.Draw(Draw($"style='{properties}'")).Values);
     }
+
+    // Letters that overlap keep their order from left to right, and a group in a group stays whole
+    [TestMethod]
+    [DataRow("H<tspan dx='-20' fill='red' {0}>H</tspan><tspan dx='-20'>H</tspan>")]
+    [DataRow("\u05D0<tspan dx='15' fill='red' {0}>\u05D1</tspan><tspan dx='15'>\u05D2</tspan>")]
+    [DataRow("<tspan fill='red' {0}>\u05D0<tspan dx='15' fill='blue' {0}>\u05D1</tspan></tspan><tspan dx='15'>\u05D2</tspan>")]
+    [DataRow("A<tspan dx='-9' fill='red' {0}>\u05D0</tspan><tspan dx='9'>\u05D1</tspan>")]
+    public void PartOfAText_KeepsTheOrderOfItsLetters(string content)
+    {
+        string Draw(string attribute) => $"<text x='20' y='50' font-family='Noto Sans, Noto Sans Hebrew' font-size='40'>{content.Replace("{0}", attribute)}</text>";
+        AssertEqual(SvgFile.Draw(Draw("")), SvgFile.Draw(Draw("style='isolation:isolate'")));
+    }
+
+    // A space has no outline, but a filter can fill the text around it
+    [TestMethod]
+    [DataRow("H<tspan filter='url(#g)'> </tspan>H")]
+    [DataRow("H<tspan filter='url(#g)'> </tspan>")]
+    [DataRow("<tspan filter='url(#g)'> </tspan>")]
+    public void PartOfAText_CanBeASpace(string content)
+        => Assert.AreEqual("ff0000", SvgFile.Draw($"{TextDefinitions}<text x='5' y='40' {TextStyle} xml:space='preserve'>{content}</text>").GetHex(8, 25));
 
     // Also not the flood of a filter, or a line of the text around it
     [TestMethod]

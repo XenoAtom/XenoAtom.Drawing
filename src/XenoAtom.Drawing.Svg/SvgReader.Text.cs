@@ -141,9 +141,11 @@ internal sealed partial class SvgReader
 
         var (below, above) = (new List<Line>(), new List<Line>());
         var glyphPieces = new List<Piece>();
-        foreach (var run in layout.Runs)
+        for (var i = 0; i < layout.Runs.Length; i++)
         {
+            var run = layout.Runs[i];
             var letter = letters[letterOf[Math.Min(run.Range.Start, letterOf.Count - 1)]];
+            letter.Run = i;
             var format = GetFormat(letter.Style, formats)!;
             var place = pen + moves[letterOf[Math.Min(run.Range.Start, letterOf.Count - 1)]] + new SizeF64(0, format.Shift);
             var metrics = run.Font.Metrics;
@@ -171,12 +173,58 @@ internal sealed partial class SvgReader
                 _context.Spend(path.Points.Length);
                 glyphPieces.Add(new(letter.Style, letter, path) { Glyphs = run.Font.Face.HasColorGlyphs ? glyphs : null, GlyphTransform = transform });
             }
+            else if (letter.Group is not null)
+            {
+                glyphPieces.Add(new(letter.Style, letter, new PathBuilder().Build())); // A filter can fill the text around a space
+            }
         }
 
-        // Lines are below or above all letters, but only of their group: what comes after a group is above all of it
-        IEnumerable<Piece> all = [.. below.Select(static line => line.ToPiece()), .. glyphPieces, .. above.Select(static line => line.ToPiece())];
-        pieces.AddRange(letters[0].Section == letters[^1].Section ? all : all.OrderBy(static piece => piece.Letter.Section));
+        // Lines are below or above all letters, but only of their section
+        List<Piece> all = [.. below.Select(static line => line.ToPiece()), .. glyphPieces, .. above.Select(static line => line.ToPiece())];
+        if (letters[0].Section == letters[^1].Section)
+        {
+            pieces.AddRange(all);
+        }
+        else
+        {
+            AddSections(all, null, pieces);
+        }
         return next;
+    }
+
+    /// <summary>
+    /// Adds the pieces in a group from left to right, as letters without an effect. A group in it stays whole, also if the letters of another one are
+    /// between its own: then it is where its first letter is.
+    /// </summary>
+    private void AddSections(List<Piece> all, Group? group, List<Piece> pieces)
+    {
+        using var level = _context.Enter();
+        var sections = new Dictionary<object, List<Piece>>();
+        foreach (var piece in all)
+        {
+            object section = piece.Letter.Section;
+            for (var around = piece.Letter.Group; around != group; around = around!.Outside)
+            {
+                _context.Spend(1);
+                section = around!;
+            }
+            if (!sections.TryGetValue(section, out var own))
+            {
+                sections.Add(section, own = []);
+            }
+            own.Add(piece);
+        }
+        foreach (var (section, own) in sections.OrderBy(static pair => pair.Value.Min(static piece => piece.Letter.Run)))
+        {
+            if (section is Group inner)
+            {
+                AddSections(own, inner, pieces);
+            }
+            else
+            {
+                pieces.AddRange(own);
+            }
+        }
     }
 
     // Lines that go on with each other are one. Two with a common edge would show it.
@@ -531,6 +579,9 @@ internal sealed partial class SvgReader
 
         /// <summary>Gets how many times the group has changed before the letter.</summary>
         public int Section { get; init; }
+
+        /// <summary>Gets or sets the run of the layout that begins with the letter. They are from left to right.</summary>
+        public int Run { get; set; }
 
         /// <summary>Gets whether it belongs to the letter before it, and has no place of its own.</summary>
         public bool IsMark { get; } = value.Value >= 0x300 && Rune.GetUnicodeCategory(value) is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark or UnicodeCategory.SpacingCombiningMark;

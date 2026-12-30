@@ -121,6 +121,7 @@ public sealed class SvgLimitTests
     [DataRow("elements")]
     [DataRow("uses")]
     [DataRow("spans")]
+    [DataRow("groups in a text")]
     [DataRow("masks")]
     [DataRow("clips")]
     [DataRow("patterns")]
@@ -135,6 +136,7 @@ public sealed class SvgLimitTests
             "elements" => Repeat(depth, _ => "<g>") + Repeat(depth, _ => "</g>"),
             "uses" => """<rect id="e0" width="9" height="9"/>""" + Repeat(depth, i => $"""<g id="e{i + 1}"><use href="#e{i}"/></g>""") + $"""<use href="#e{depth}"/>""",
             "spans" => "<text>" + Repeat(depth, _ => "<tspan>a") + Repeat(depth, _ => "</tspan>") + "</text>",
+            "groups in a text" => "<text>" + Repeat(depth, _ => "<tspan opacity='0.9'>a") + Repeat(depth, _ => "</tspan>") + "</text>",
             "masks" => Repeat(depth, i => $"""<mask id="e{i + 1}"><rect width="9" height="9" mask="url(#e{i})"/></mask>""") + $"""<rect width="9" height="9" mask="url(#e{depth})"/>""",
             "clips" => Repeat(depth, i => $"""<clipPath id="e{i + 1}" clip-path="url(#e{i})"><rect width="9" height="9"/></clipPath>""") + $"""<rect width="9" height="9" clip-path="url(#e{depth})"/>""",
             "patterns" => Repeat(depth, i => $"""<pattern id="e{i + 1}" width="1" height="1"><rect width="9" height="9" fill="url(#e{i})"/></pattern>""") + $"""<rect width="9" height="9" fill="url(#e{depth})"/>""",
