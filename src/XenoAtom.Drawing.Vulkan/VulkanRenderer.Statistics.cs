@@ -91,19 +91,20 @@ public sealed partial class VulkanRenderer
     /// <summary>Reads how long the GPU took for the frames that it has finished since the last call. This never waits.</summary>
     /// <remarks>
     /// <para>
-    /// The GPU draws a frame after it is submitted, so the times come some frames later. <see cref="GpuFrameTime.FrameNumber"/> says to which frame a time belongs.
+    /// The GPU draws a frame after it is submitted, so the times come some frames later. Some drivers, such as MoltenVK, show a time only a moment after the commands have
+    /// ended, also if you have waited for them. <see cref="GpuFrameTime.FrameNumber"/> says to which frame a time belongs.
     /// Each time is given once. Call this in each frame, or when you need the times: the renderer keeps the last 64.
     /// </para>
     /// <para>
     /// A frame can have no time. This is so if its commands are never submitted, if nothing is drawn because its area is empty, or if 16 earlier frames have command buffers that
-    /// were not begun again or reset. If the same commands are submitted several times, the time is the one of a single submission.
+    /// were not begun again or reset. After that, a frame without a time still counts among these 16 for 8 more measured frames, because its time can come late. If the same commands are submitted several times, the time is the one of a single submission.
     /// </para>
     /// <para>
     /// A time contains the commands that the renderer records into the command buffer of the caller, which can also convert a video or draw a picture image. It does
     /// not contain what the renderer submits itself, such as new images and glyphs. Other programs that use the GPU at the same time can make it longer.
     /// </para>
     /// </remarks>
-    /// <param name="times">Gets the times, usually in the order of the frames. If there are more, the next call gives the others.</param>
+    /// <param name="times">Gets the times in the order of the frames. If there are more, the next call gives the others. A later call can also give the late time of an earlier frame.</param>
     /// <returns>How many times were written, or 0 if there is none yet.</returns>
     /// <exception cref="ObjectDisposedException">The renderer is disposed.</exception>
     /// <exception cref="GraphicsDeviceLostException">The device is lost.</exception>
@@ -112,6 +113,9 @@ public sealed partial class VulkanRenderer
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         return _gpuTimer?.Read(times) ?? 0;
     }
+
+    /// <summary>Gets what measures the frames, or <see langword="null"/> if nobody has asked for it yet.</summary>
+    internal GpuTimer? GpuTimer => _gpuTimer;
 
     /// <summary>Gets how many draw calls the last frame has recorded, also for its pictures and planes.</summary>
     internal int DrawCalls { get; private set; }

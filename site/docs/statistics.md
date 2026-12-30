@@ -76,9 +76,9 @@ foreach (var time in times[..renderer.ReadGpuTimes(times)])
 }
 ```
 
-`ReadGpuTimes` never waits. The GPU draws a frame after you submit it, so its time comes some frames later. `FrameNumber` says which frame it was. To find its statistics again, keep them by the same number.
+`ReadGpuTimes` never waits. The GPU draws a frame after you submit it, so its time comes some frames later. With some drivers, it is not there at once even if you have waited for the GPU. Then call `ReadGpuTimes` again a moment later. `FrameNumber` says which frame it was. To find its statistics again, keep them by the same number.
 
-- **Each time comes once.** The renderer keeps the last 64 for you.
+- **Each time comes once.** The renderer keeps the last 64 for you. A late time can come after the one of a newer frame.
 - **Some frames have no time**, for example if you never submit their commands.
 - **It is the time of the picture.** What you draw yourself is not in it, and neither is most of the work to prepare new images and glyphs.
 - **Other programs count too.** If they use the GPU at the same moment, the time gets longer.

@@ -40,7 +40,7 @@ XenoAtom.UI shows statistics over a window and tests how much work a change of t
 
 - **It is apart from the statistics.** They are complete when the commands are recorded. The time comes some frames later, if it comes, so `GpuFrameTime` has the number of its frame.
 - **Nothing waits.** `ReadGpuTimes` gives what is there. 16 frames can be on their way, and 64 times are kept for a caller who reads rarely.
-- **A frame can have no time.** A query still has the time of an earlier frame until the GPU writes it again, and the renderer does not see the submission. So a time only counts if it differs from the one before, and the queries are used again when the recording is released. A caller who keeps more than 16 recorded frames gets no time for the next ones.
+- **A frame can have no time.** A query still has the time of an earlier frame until the GPU writes it again, and the renderer does not see the submission. So a time only counts if it differs from the one before, and the queries are used again when the recording is released. MoltenVK can show the times a moment later, so a released frame without a time keeps its queries for 8 more measured frames. A caller who keeps more than 16 recorded frames gets no time for the next ones.
 - **Both timestamps are at the bottom of the pipe.** The first one waits for the earlier commands, so their work is not in the time.
 - **Work that the renderer submits itself is not in it:** uploads, the atlas and picture images. It is in another command buffer, which has its own order.
 
