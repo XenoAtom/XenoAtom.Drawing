@@ -548,7 +548,7 @@ public sealed partial class VulkanRenderer : IDisposable
 
         var view = new Rect32(0, 0, (int)framebuffer.Width, (int)framebuffer.Height);
         var area = options.ContinuesTarget && blends ? content.GetWrites(options.Transform, view) : options.Area.Intersect(view);
-        BeginCounting(area, view.Size);
+        BeginCounting(content, options, area, view);
         if (area.IsEmpty)
         {
             _counters?.Complete(DrawCalls, _cache);

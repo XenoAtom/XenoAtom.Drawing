@@ -12,7 +12,7 @@ public sealed partial class BitmapRenderer
     // What was thrown out together with a shared part that is gone.
     private CacheRemovals _removals;
 
-    /// <summary>Gets or sets whether each frame fills <see cref="LastStatistics"/>. At first, it does not, and then nothing is counted.</summary>
+    /// <summary>Gets or sets whether each frame fills <see cref="LastStatistics"/>. At first, it does not, and then a frame takes as long as if this did not exist.</summary>
     /// <remarks>Set it between two frames. The numbers change no pixel, and to collect them allocates nothing.</remarks>
     public bool CollectsStatistics
     {
@@ -52,17 +52,17 @@ public sealed partial class BitmapRenderer
         }
     }
 
-    private void BeginCounting(in PixelArea area, Size32 targetSize)
+    private void BeginCounting(in PictureContent content, in RenderOptions options, in PixelArea area, Rect32 target)
     {
         _frameNumber++;
-        _counters?.Begin(_frameNumber, area, targetSize, GlyphCounts.Made);
+        _counters?.Begin(_frameNumber, options.ContinuesTarget ? content.GetWrites(options.Transform, target) : area, target.Size, GlyphCounts.Made);
     }
 
     // Says that all is drawn. Without this, the frame has no statistics.
-    private RenderResult Complete(in PictureContent content)
+    private RenderResult Complete(RenderResult result)
     {
         _counters?.Complete(GlyphCounts.Made);
-        return _renderer.Result.Add(content.Effects);
+        return result;
     }
 
     private void EndCounting()

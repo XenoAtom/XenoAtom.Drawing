@@ -14,7 +14,7 @@ public readonly record struct GpuFrameTime(long FrameNumber, TimeSpan Time);
 /// <summary>Measures frames with two timestamps for each, and reads them when the GPU has written them.</summary>
 /// <remarks>
 /// A query still has the time of an earlier frame until the GPU executes the commands that write it again, and nobody says whether these are ever submitted. So a
-/// time only counts if it is another one than the last of the same query. As the commands can be submitted again, the queries are only used for another frame when
+/// time only counts if both queries have another one than the last of the same slot. As the commands can be submitted again, the queries are only used for another frame when
 /// their recording is released.
 /// </remarks>
 internal sealed class GpuTimer : IDisposable
@@ -105,17 +105,18 @@ internal sealed class GpuTimer : IDisposable
             {
                 // Also without a time: the commands were never submitted.
                 (slot.State, slot.Recording) = (SlotState.Free, default);
+                slot.LastStart = _queries.TryGetTimestamp((uint)(2 * index), out var start) ? start : slot.LastStart;
                 slot.LastEnd = _queries.TryGetTimestamp((uint)(2 * index + 1), out var end) ? end : slot.LastEnd;
             }
         }
     }
 
     // The end is read first: once it is there, the start before it is too. The other way round, the GPU could draw the whole frame between the two questions, and
-    // the start would be the one of an earlier frame.
+    // the start would be the one of an earlier frame. Vulkan does not promise in which order two queries become visible, so an old start is also refused.
     private bool TryGetTime(int index, ref readonly Slot slot, out TimeSpan time)
     {
         time = default;
-        if (!_queries.TryGetTimestamp((uint)(2 * index + 1), out var end) || end == slot.LastEnd || !_queries.TryGetTimestamp((uint)(2 * index), out var start) || end < start)
+        if (!_queries.TryGetTimestamp((uint)(2 * index + 1), out var end) || end == slot.LastEnd || !_queries.TryGetTimestamp((uint)(2 * index), out var start) || start == slot.LastStart || end < start)
         {
             return false;
         }
@@ -151,6 +152,9 @@ internal sealed class GpuTimer : IDisposable
         public SlotState State;
         public long FrameNumber;
         public RecordingToken Recording;
+
+        /// <summary>The start that the query had before this frame.</summary>
+        public TimeSpan? LastStart;
 
         /// <summary>The end that the query had before this frame.</summary>
         public TimeSpan? LastEnd;

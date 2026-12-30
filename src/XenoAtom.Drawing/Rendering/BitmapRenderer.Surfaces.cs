@@ -67,7 +67,7 @@ public sealed partial class BitmapRenderer
     {
         var all = new Rect32(Point32.Zero, bitmap.Size);
         const FrameExtent extent = FrameExtent.Small;
-        BeginCounting(all, bitmap.Size);
+        BeginCounting(content, options, all, all);
         try
         {
             _shared.Begin(content, all, all, options, extent, slots);
@@ -86,25 +86,25 @@ public sealed partial class BitmapRenderer
                 var cells = GetCells(target, all, options, isEncodedFloat: bitmap.IsEncodedFloat);
                 if (_renderer.TryBuild(content, frame, all, cells))
                 {
-                    var result = Complete(content);
+                    var result = _renderer.Result.Add(content.Effects);
                     if (result.IsComplete && !_renderer.Frame.Bounds.IsEmpty)
                     {
                         _renderer.DrawRows(cells);
                         changes = _renderer.Frame.Bounds;
                     }
-                    return result;
+                    return Complete(result);
                 }
                 using var copy = new PooledBuffer<byte>(target.Pixels.Length);
                 target.Pixels.CopyTo(copy.Span);
                 var scratch = new BitmapSpan(target.Size, target.Format, target.Alpha, copy.Span, target.Stride);
                 _renderer.DrawHalves(content, frame, all, GetCells(scratch, all, options, isEncodedFloat: bitmap.IsEncodedFloat), cells);
-                var split = Complete(content);
+                var split = _renderer.Result.Add(content.Effects);
                 if (split.IsComplete)
                 {
                     copy.Span.CopyTo(target.Pixels);
                     changes = all;
                 }
-                return split;
+                return Complete(split);
             }
             finally
             {

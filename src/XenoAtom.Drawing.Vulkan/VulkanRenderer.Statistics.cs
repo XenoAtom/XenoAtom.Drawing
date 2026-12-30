@@ -17,12 +17,12 @@ public sealed partial class VulkanRenderer
 
     /// <summary>Gets the number of the last frame: 1 for the first call that draws a picture with this renderer, and 0 before it.</summary>
     /// <remarks>
-    /// Read it after a call to know which <see cref="GpuFrameTime"/> belongs to it. What draws into a <see cref="DrawingSurface"/> or a new bitmap is a frame too.
-    /// A call that throws before it begins to draw, such as for a wrong argument, is none.
+    /// Read it after a call to know which <see cref="GpuFrameTime"/> belongs to it. What draws into a new bitmap or a <see cref="DrawingSurface"/> is a frame
+    /// too. A surface can need several for a recording with many blend modes. A call that throws before it begins to draw, such as for a wrong argument, is none.
     /// </remarks>
     public long FrameNumber { get; private set; }
 
-    /// <summary>Gets or sets whether each frame fills <see cref="LastStatistics"/>. At first, it does not, and then nothing is counted.</summary>
+    /// <summary>Gets or sets whether each frame fills <see cref="LastStatistics"/>. At first, it does not, and then a frame takes as long as if this did not exist.</summary>
     /// <remarks>Set it between two frames. The numbers change no pixel, and to collect them allocates nothing.</remarks>
     public bool CollectsStatistics
     {
@@ -68,7 +68,8 @@ public sealed partial class VulkanRenderer
     /// <summary>Gets or sets whether the GPU measures how long it takes for each frame, for <see cref="ReadGpuTimes"/>. At first, it does not.</summary>
     /// <remarks>
     /// A measured frame begins and ends with a time that the GPU writes. This ends the rendering pass of the caller, so what is drawn before and after the
-    /// picture is not in one pass with it. That can take a GPU that draws in tiles a little longer. The pixels are the same.
+    /// picture is not in one pass with it. That can take a GPU that draws in tiles a little longer. The pixels are the same. Do not submit a measured frame again
+    /// while the GPU still draws it, because both would write the same times.
     /// </remarks>
     /// <exception cref="NotSupportedException">It is set to <see langword="true"/>, but <see cref="CanMeasureGpuTime"/> is <see langword="false"/>.</exception>
     /// <exception cref="ObjectDisposedException">It is set, and the renderer is disposed.</exception>
@@ -98,8 +99,8 @@ public sealed partial class VulkanRenderer
     /// were not begun again or reset. If the same commands are submitted several times, the time is the one of a single submission.
     /// </para>
     /// <para>
-    /// A time contains the commands that the renderer records into the command buffer of the caller. It does not contain what the renderer submits itself to prepare
-    /// images, picture images and glyphs. Other programs that use the GPU at the same time can make it longer.
+    /// A time contains the commands that the renderer records into the command buffer of the caller, which can also convert a video or draw a picture image. It does
+    /// not contain what the renderer submits itself, such as new images and glyphs. Other programs that use the GPU at the same time can make it longer.
     /// </para>
     /// </remarks>
     /// <param name="times">Gets the times, usually in the order of the frames. If there are more, the next call gives the others.</param>
@@ -118,11 +119,11 @@ public sealed partial class VulkanRenderer
     private CacheRemovals Removals => new(_images.RemovedCount, _removedShapes + _cache.RemovedCount + _cache.Paintings.RemovedCount,
         _layerTargets.RemovedCount + _planeTargets.RemovedCount + _pictureTargets.RemovedCount + _targets.RemovedCount);
 
-    private void BeginCounting(in PixelArea area, Size32 targetSize)
+    private void BeginCounting(in PictureContent content, in RenderOptions options, in PixelArea area, Rect32 target)
     {
         FrameNumber++;
         DrawCalls = 0;
-        _counters?.Begin(FrameNumber, area, targetSize, _cache);
+        _counters?.Begin(FrameNumber, options.ContinuesTarget ? content.GetWrites(options.Transform, target) : area, target.Size, _cache);
     }
 
     private void EndCounting()

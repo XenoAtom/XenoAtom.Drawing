@@ -274,10 +274,10 @@ public sealed partial class BitmapRenderer
         var all = new Rect32(Point32.Zero, target.Size);
         var area = options.Area.Intersect(all);
         var headroom = OutputPlan.GetEffectiveHeadroom(target.Format, options.Output);
-        BeginCounting(area, all.Size);
+        BeginCounting(content, options, area, all);
         if (area.IsEmpty)
         {
-            _ = Complete(content);
+            _ = Complete(default);
             EndCounting();
             return default;
         }
@@ -291,7 +291,7 @@ public sealed partial class BitmapRenderer
             {
                 using var writer = target.LockWrite(pixels);
                 Draw(content, all, area, writer.Target, options, output, headroom);
-                return Complete(content);
+                return Complete(_renderer.Result.Add(content.Effects));
             }
 
             // The frame is built before the bitmap is locked, so that other threads wait only for the pixels.
@@ -301,7 +301,7 @@ public sealed partial class BitmapRenderer
             {
                 using var writer = target.LockWrite(pixels);
                 _renderer.DrawHalves(content, frameOptions, view, GetCells(writer.Target, pixels, options, output));
-                return Complete(content);
+                return Complete(_renderer.Result.Add(content.Effects));
             }
             var changes = options.Background is null ? _renderer.Frame.Bounds : pixels;
             if (!changes.IsEmpty)
@@ -309,7 +309,7 @@ public sealed partial class BitmapRenderer
                 using var writer = target.LockWrite(changes);
                 _renderer.DrawRows(GetCells(writer.Target, pixels, options, output));
             }
-            return Complete(content);
+            return Complete(_renderer.Result.Add(content.Effects));
         }
         finally
         {
@@ -322,10 +322,10 @@ public sealed partial class BitmapRenderer
         var all = new Rect32(Point32.Zero, target.Size);
         var area = options.Area.Intersect(all);
         var headroom = OutputPlan.GetEffectiveHeadroom(target.Format, options.Output);
-        BeginCounting(area, all.Size);
+        BeginCounting(content, options, area, all);
         if (area.IsEmpty)
         {
-            _ = Complete(content);
+            _ = Complete(default);
             EndCounting();
             return default;
         }
@@ -335,7 +335,7 @@ public sealed partial class BitmapRenderer
             _shared.Begin(content, all, BackdropArea.GetAreaToDraw(content, options.Transform, area, all, _shared.Cancellation), options, extent, slots, headroom);
             DrawPictureImages(options, headroom);
             Draw(content, all, area, target, options, output, headroom);
-            return Complete(content);
+            return Complete(_renderer.Result.Add(content.Effects));
         }
         finally
         {

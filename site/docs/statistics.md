@@ -15,7 +15,7 @@ if (renderer.LastStatistics is { } frame)
 }
 ```
 
-A `VulkanRenderer` has the same two properties. The statistics are plain values: you can keep them, compare them and read them in every frame without an allocation. While `CollectsStatistics` is off, nothing is counted.
+A `VulkanRenderer` has the same two properties. The statistics are plain values: you can keep them, compare them and read them in every frame without an allocation. While `CollectsStatistics` is off, frames are as fast as without it.
 
 ## What the numbers say
 
@@ -23,7 +23,7 @@ A `VulkanRenderer` has the same two properties. The statistics are plain values:
 | :--- | :--- |
 | Whether you draw more of the window than has changed | `DrawnPixels` and `TargetPixels`, or the rectangles in `Area` |
 | Whether layers or clips cost time | `Layers` and `Clips` |
-| Whether paths and text are made again | `NewShapes` and `NewGlyphs`. In a still window, both are 0 with a GPU |
+| Whether paths and text are made again | `NewShapes` and `NewGlyphs`. If you draw the same `Picture` again, both are usually 0 with a GPU |
 | How many commands the GPU gets | `DrawCalls` |
 | Whether a budget is too small | `Evicted` in `ImageCache`, `ShapeCache` and `LayerCache` |
 
@@ -41,13 +41,13 @@ if (renderer.LastStatistics is { } frame)
 }
 ```
 
-The three caches are the ones that [CacheBudgets](performance.md#choose-a-budget) limits. If `Evicted` stays above 0 while you draw the same things, raise the budget.
+The three caches are the ones that [CacheBudgets](performance.md#choose-a-budget) limits. If you have set a budget and `Evicted` stays above 0 while you draw the same picture, try a larger one.
 
 The memory of the whole device also has your own textures and buffers. `GraphicsDevice.GetMemoryStatistics` reports it.
 
 ## Compare the numbers in a test
 
-Without a GPU, the numbers are the same on every computer and with any number of threads. So a test can check that a blinking caret draws only its own pixels:
+Without a GPU, the numbers are the same on every computer. So a test can check that a blinking caret draws only its own pixels:
 
 ```csharp
 var renderer = new BitmapRenderer { CollectsStatistics = true };
@@ -58,7 +58,7 @@ if (renderer.LastStatistics?.DrawnPixels != 2 * 20)
 }
 ```
 
-Compare the pixels, the layers and the new glyphs. A new version of the library may need another number of draw calls for the same picture. Do not compare the numbers of the two renderers with each other, because they work in different ways.
+Compare the pixels, the layers and the new glyphs. Set `MaxThreads` to 1 if you also compare the caches, because more threads need more memory. A new version of the library may need another number of draw calls for the same picture. Do not compare the numbers of the two renderers with each other, because they work in different ways.
 
 ## The time of the GPU
 
@@ -80,7 +80,7 @@ foreach (var time in times[..renderer.ReadGpuTimes(times)])
 
 - **Each time comes once.** The renderer keeps the last 64 for you.
 - **Some frames have no time**, for example if you never submit their commands.
-- **It is the time of the picture.** What you draw yourself is not in it, and neither is the work to prepare new images and glyphs.
+- **It is the time of the picture.** What you draw yourself is not in it, and neither is most of the work to prepare new images and glyphs.
 - **Other programs count too.** If they use the GPU at the same moment, the time gets longer.
 
 Measuring ends the rendering pass around the picture. On a GPU that draws in tiles, as in a Mac, this can cost a little time. Turn it off when nobody looks at the numbers.

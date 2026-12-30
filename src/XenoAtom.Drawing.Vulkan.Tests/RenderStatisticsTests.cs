@@ -60,6 +60,49 @@ public sealed class RenderStatisticsTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void WhatContinuesItsTarget_OnlyDrawsWhatItCanChange(bool hasMode)
+    {
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { CollectsStatistics = true };
+        using var surface = renderer.CreateSurface(new(40, 30));
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(new LayerOptions { BlendMode = hasMode ? BlendMode.Difference : BlendMode.SourceOver }))
+        {
+            recorder.FillRect(new(1, 1, 9, 6), Colors.Red);
+        }
+        surface.Render(recorder);
+        Assert.AreEqual(11 * 8, renderer.LastStatistics!.Value.DrawnPixels);
+        Assert.AreEqual(40 * 30, renderer.LastStatistics!.Value.TargetPixels);
+    }
+
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    [DataRow(3)]
+    public void WithoutAGpu_TheThreadsChangeNoNumber(int seed)
+    {
+        var size = new Size32(400, 300);
+        var (one, many) = (new BitmapRenderer { CollectsStatistics = true, MaxThreads = 1 }, new BitmapRenderer { CollectsStatistics = true, MaxThreads = 8 });
+        var target = new WritableBitmap(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var scene = new RandomScene(seed, size, 40, RandomSceneParts.All);
+        var recorder = new PictureRecorder();
+        var draws = 0;
+        for (var frame = 0; frame < 20; frame++)
+        {
+            recorder.Clear();
+            scene.Record(recorder);
+            one.Render(target, recorder, s_options);
+            many.Render(target, recorder, s_options);
+            Assert.AreEqual(one.LastStatistics, many.LastStatistics, $"Frame {frame}");
+            draws += one.LastStatistics!.Value.DrawCalls;
+            scene.Change();
+        }
+        Assert.IsGreaterThan(20, draws);
+    }
+
+    [TestMethod]
     public void TheCaches_SayWhatTheyHaveAndLose()
     {
         using var target = CreateTarget();

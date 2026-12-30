@@ -135,9 +135,11 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
     public void DiscardWaiting()
     {
         _bytes.UnsafeSetCount(_waiting[0].FirstByte - Room);
-        foreach (ref readonly var image in _waiting.AsSpan())
+        foreach (ref readonly var part in _waiting.AsSpan())
         {
-            _glyphs[image.Index].FirstByte = -1;
+            ref var image = ref _glyphs[part.Index];
+            MadeCount -= image.FirstByte >= 0 ? 1 : 0; // Once for all of its parts
+            image.FirstByte = -1;
         }
         _waiting.Clear();
         _batch.Clear();

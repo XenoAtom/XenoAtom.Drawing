@@ -1,3 +1,4 @@
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests.Rendering;
@@ -205,6 +206,43 @@ public sealed class RenderStatisticsTests
         var statistics = renderer.LastStatistics!.Value;
         Assert.AreEqual(1, statistics.DrawCalls);
         Assert.AreEqual(40 * 30, statistics.TargetPixels);
+    }
+
+    [TestMethod]
+    public void AGlyphThatIsDiscarded_IsNotMade()
+    {
+        // A frame that finds the cache full begins again. What waits then has no bytes yet.
+        var glyphs = new CellGlyphs(1 << 20, new GlyphPaintings(), SharedWork.DefaultCostPerHelper);
+        var letters = new CountedPicture.Letters();
+        var matrix = Matrix3x2F64.CreateScale(16);
+        foreach (var order in new[] { SubpixelOrder.None, SubpixelOrder.Rgb })
+        {
+            var made = glyphs.MadeCount;
+            var look = new GlyphLook(order, IsFitted: false);
+            var strike = glyphs.GetStrike(letters, matrix, look);
+            var index = glyphs.GetIndex(strike, letters, 1, 0, matrix, look);
+            Assert.IsTrue(glyphs.TryUse(index, letters, 1, 0, matrix, look));
+            glyphs.DiscardWaiting();
+            Assert.AreEqual(made, glyphs.MadeCount);
+            Assert.IsTrue(glyphs.TryUse(index, letters, 1, 0, matrix, look));
+            glyphs.Complete();
+            Assert.AreEqual(made + 1, glyphs.MadeCount);
+        }
+    }
+
+    [TestMethod]
+    public void WhatContinuesItsTarget_OnlyDrawsWhatItCanChange()
+    {
+        var renderer = new BitmapRenderer { CollectsStatistics = true };
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(1, 1, 9, 6), Colors.Red);
+        renderer.Render(CreateTarget(), recorder, new RenderOptions { ContinuesTarget = true });
+        Assert.AreEqual(new PixelArea(new Rect32(0, 0, 11, 8)), renderer.LastStatistics!.Value.Area);
+        Assert.AreEqual(160 * 112, renderer.LastStatistics!.Value.TargetPixels);
+
+        using var surface = renderer.CreateSurface(new(40, 30));
+        surface.Render(recorder);
+        Assert.AreEqual(11 * 8, renderer.LastStatistics!.Value.DrawnPixels);
     }
 
     [TestMethod]

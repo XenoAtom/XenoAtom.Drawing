@@ -11,11 +11,12 @@ namespace XenoAtom.Drawing;
 /// </para>
 /// <para>
 /// The numbers say how much work a frame was, and not what is in its picture. What nobody sees is not counted if the renderer leaves it out, and what it draws
-/// twice counts twice: for each rectangle of a <see cref="RenderOptions.Area"/>, or in each part of a frame that is too large for its memory. What is drawn first
-/// for a <see cref="PictureImage"/> or a plane counts too, except for its pixels.
+/// or prepares twice counts twice: for each rectangle of a <see cref="RenderOptions.Area"/>, or in each part of a frame that is too large for its memory. What is drawn first
+/// for a <see cref="PictureImage"/> or a plane counts too, except for its pixels. A layer that the <see cref="RenderResult"/> reports as missing can still count.
 /// </para>
 /// <para>
-/// The renderer without a GPU gives the same numbers on each computer, and with any number of threads. Another version of this library can give others.
+/// The renderer without a GPU gives the same numbers on each computer. With several threads, it needs more memory for a large frame, so it can clear its caches at
+/// another time, and then make other glyphs again. All other numbers are the same with any number of threads. Another version of this library can give others.
 /// The two renderers work in different ways, so only compare the numbers of the same one.
 /// </para>
 /// </remarks>
@@ -32,13 +33,14 @@ public readonly record struct RenderStatistics
     /// <remarks>One with a blur or a filter counts once, however many steps this takes. If it is seamless too, it counts twice, because its content is a layer of its own.</remarks>
     public int Layers { get; init; }
 
-    /// <summary>Gets how many clips can hide something. One that contains everything around it does not count. The shape of a <see cref="Backdrop"/> is a clip too.</summary>
+    /// <summary>Gets how many clips can hide something. A rectangle, a rounded one or an ellipse that contains everything around it does not count. The shape of a <see cref="Backdrop"/> is a clip too.</summary>
+    /// <remarks>They are prepared for the whole target, so the ones outside of <see cref="Area"/> count too.</remarks>
     public int Clips { get; init; }
 
     /// <summary>Gets the pixels of the target that were drawn: the <see cref="RenderOptions.Area"/> without what is outside of the target.</summary>
     /// <remarks>
-    /// The renderer has looked at these pixels, but not all of them need another color. With <see cref="RenderOptions.ContinuesTarget"/>, these are the pixels that
-    /// the recording can change if it has blend modes or backdrops.
+    /// The renderer has looked at these pixels, but not all of them need another color. With <see cref="RenderOptions.ContinuesTarget"/> and in a
+    /// <see cref="DrawingSurface"/>, these are the pixels that the recording can change, with a small margin.
     /// </remarks>
     public PixelArea Area { get; init; }
 
@@ -67,6 +69,7 @@ public readonly record struct RenderStatistics
     public int NewGlyphs { get; init; }
 
     /// <summary>Gets how many small glyphs were drawn with an image that the renderer already had. Each glyph of a text counts, also if it is the same letter.</summary>
+    /// <remarks>This is the number of all small glyphs that were drawn, without <see cref="NewGlyphs"/>. So it is too low by the new ones that another shape hides.</remarks>
     public int ReusedGlyphs { get; init; }
 
     /// <summary>Gets for how many shapes the renderer has computed the edges.</summary>
@@ -83,6 +86,7 @@ public readonly record struct RenderStatistics
     public CacheStatistics ImageCache { get; init; }
 
     /// <summary>Gets the tiles, glyphs and lists of cells, with <see cref="CacheBudgets.Shapes"/> as their budget. The lists only count as bytes.</summary>
+    /// <remarks>A glyph without a picture, such as a space, is an entry too. A color glyph is two: what the renderer knows about it, and its picture.</remarks>
     public CacheStatistics ShapeCache { get; init; }
 
     /// <summary>Gets the spare targets of layers, filters, planes and conversions, with <see cref="CacheBudgets.Layers"/> as their budget.</summary>

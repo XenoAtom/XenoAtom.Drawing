@@ -78,13 +78,18 @@ internal static class StatisticsStudy
         using var framebuffer = device.CreateFramebuffer(new FramebufferDescription(depth, texture));
         using var commands = device.CreateCommandBuffer();
         var renderers = new List<VulkanRenderer>();
+        bool canMeasure;
+        using (var renderer = new VulkanRenderer(device))
+        {
+            canMeasure = renderer.CanMeasureGpuTime;
+        }
         var times = new GpuFrameTime[4];
-        MeasureTurns(name, "with a GPU", ["off", "counted", "counted, with the time of the GPU"], turn =>
+        MeasureTurns(name, "with a GPU", canMeasure ? ["off", "counted", "counted, with the time of the GPU"] : ["off", "counted"], turn =>
         {
             var renderer = new VulkanRenderer(device);
             renderers.Add(renderer);
             renderer.CollectsStatistics = turn >= 1;
-            renderer.MeasuresGpuTime = turn == 2 && renderer.CanMeasureGpuTime;
+            renderer.MeasuresGpuTime = turn == 2;
             return () =>
             {
                 commands.Begin(CommandBufferBeginFlags.OneTime);
