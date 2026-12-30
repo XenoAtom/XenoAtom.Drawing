@@ -18,7 +18,7 @@ The public website, <https://xenoatom.github.io/drawing>, built with [lunet](htt
 | `img/banner.png` | The picture of a link to the website, and the top of the readme. Drawn with the ones of the gallery |
 | `img/web/*.webp` | Smaller copies for the front page and the gallery, made by `eng/images/web.sh` |
 | `img/*.png` | The small pictures of the guide |
-| `img/benchmarks.svg` | The chart of `docs/benchmarks.md`. `eng/images/benchmarks.py` draws it from the reports, and prints the numbers of the page |
+| `img/benchmarks.svg`, `img/benchmarks-cpu.svg` | The charts of `docs/benchmarks.md`. `eng/images/benchmarks.py` draws them from the reports, and prints the numbers of the page |
 | `.lunet/layouts`, `.lunet/css`, `.lunet/js` | The look, over the [template of XenoAtom](https://github.com/XenoAtom/lunet_template): the header and the footer, the front page, the gallery |
 | `.lunet/includes` | The description of a page |
 | `config.scriban` | The name, the address, and the packages of the API reference with a line about each. The pages of the reference show these lines |
