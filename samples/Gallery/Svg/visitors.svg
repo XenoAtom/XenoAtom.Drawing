@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="484" height="276" viewBox="0 0 484 276">
+  <title>Visitors of a lighthouse, from March to October</title>
+  <style>
+    text { font-family: "Noto Sans", sans-serif; font-size: 13px; fill: #5f6888 }
+    .title { font-size: 18px; font-weight: 700; fill: #1a2145 }
+    .axis text { text-anchor: middle }
+    .axis path { fill: none; stroke: #1a2145; stroke-width: 2 }
+    .grid { fill: none; stroke: #d5d9e9; stroke-dasharray: 2 5; stroke-linecap: round; stroke-width: 1.5 }
+    .bars rect { fill: url(#bar) }
+    .bars .best { fill: url(#hot) }
+    .line { fill: none; stroke: #ff6b5e; stroke-width: 3.5; stroke-linejoin: round }
+    .note { fill: #1a2145; font-weight: 600; text-anchor: middle }
+  </style>
+  <defs>
+    <linearGradient id="bar" x2="0" y2="1">
+      <stop stop-color="#7b7ff5"/>
+      <stop offset="1" stop-color="#b9e4f5"/>
+    </linearGradient>
+    <linearGradient id="hot" x2="0" y2="1">
+      <stop stop-color="#ffb02e"/>
+      <stop offset="1" stop-color="#ffe6b5"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="4" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10 3 5Z" style="fill: #1a2145; stroke: none"/>
+    </marker>
+    <marker id="dot" viewBox="-5 -5 10 10" markerWidth="3.4" markerHeight="3.4">
+      <circle r="3.7" fill="#fff" stroke="#ff6b5e" stroke-width="2.4"/>
+    </marker>
+  </defs>
+
+  <text class="title" x="16" y="26">Visitors</text>
+  <text x="98" y="26">in hundreds, and <tspan fill="#ff6b5e" font-weight="700">the sunny days</tspan></text>
+
+  <path class="grid" d="M50 196H456M50 156H456M50 116H456M50 76H456"/>
+  <g text-anchor="end">
+    <text x="38" y="200">10</text><text x="38" y="160">20</text><text x="38" y="120">30</text><text x="38" y="80">40</text>
+  </g>
+  <g class="bars">
+    <rect x="62" y="204" width="32" height="32" rx="4"/>
+    <rect x="110" y="180" width="32" height="56" rx="4"/>
+    <rect x="158" y="152" width="32" height="84" rx="4"/>
+    <rect x="206" y="124" width="32" height="112" rx="4"/>
+    <rect x="254" y="92" width="32" height="144" rx="4"/>
+    <rect class="best" x="302" y="76" width="32" height="160" rx="4"/>
+    <rect x="350" y="140" width="32" height="96" rx="4"/>
+    <rect x="398" y="188" width="32" height="48" rx="4"/>
+  </g>
+  <polyline class="line" points="78,178 126,160 174,128 222,108 270,70 318,104 366,132 414,166" marker-start="url(#dot)" marker-mid="url(#dot)" marker-end="url(#dot)"/>
+  <g class="axis">
+    <path d="M50 48V236H464" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+    <text x="78" y="256">Mar</text><text x="126" y="256">Apr</text><text x="174" y="256">May</text><text x="222" y="256">Jun</text>
+    <text x="270" y="256">Jul</text><text x="318" y="256">Aug</text><text x="366" y="256">Sep</text><text x="414" y="256">Oct</text>
+  </g>
+  <path d="M386 46Q344 40 326 68" fill="none" stroke="#1a2145" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text class="note" x="418" y="46">a record</text>
+  <text class="note" x="418" y="63">4,000</text>
+</svg>

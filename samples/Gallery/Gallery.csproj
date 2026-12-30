@@ -13,6 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\XenoAtom.Drawing.Svg\XenoAtom.Drawing.Svg.csproj" />
     <ProjectReference Include="..\..\src\XenoAtom.Drawing.Text\XenoAtom.Drawing.Text.csproj" />
     <ProjectReference Include="..\..\src\XenoAtom.Drawing.Text.Words\XenoAtom.Drawing.Text.Words.csproj" />
     <ProjectReference Include="..\..\src\XenoAtom.Drawing.Vulkan\XenoAtom.Drawing.Vulkan.csproj" />
@@ -31,5 +32,9 @@
 
     <!-- eng/images/day.py writes it -->
     <None Update="Images\*" CopyToOutputDirectory="PreserveNewest" />
+
+    <!-- Drawn for this page, under the license of the repository -->
+    <None Update="Svg\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\img\XenoAtom.Drawing.svg" LinkBase="Svg" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
