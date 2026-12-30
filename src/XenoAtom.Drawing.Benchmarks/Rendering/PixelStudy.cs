@@ -36,7 +36,8 @@ internal static class PixelStudy
         {
             scene.Load(renderer.Canvas);
             renderer.Draw(scene, default);
-            var bitmap = new Bitmap(new(Scene.Width, Scene.Height), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear, pixels);
+            var alpha = who == "ours" ? BitmapAlpha.PremultipliedLinear : BitmapAlpha.PremultipliedEncoded;
+            var bitmap = new Bitmap(new(Scene.Width, Scene.Height), BitmapFormat.Rgba8Srgb, alpha, pixels);
             File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(folder).FullName, $"{scene.Name} - {who}.png"), bitmap.Encode(PngEncodeOptions.Default));
         }
 
@@ -100,7 +101,9 @@ internal static class PixelStudy
         private readonly RecorderCanvas _canvas = new();
         private readonly BitmapRenderer _renderer = new() { MaxThreads = threadCount };
 
-        private BitmapSpan Target => new(new(Scene.Width, Scene.Height), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear, pixels, s_info.RowBytes);
+        private readonly BitmapAlpha _alpha = blendSpace.IsEncoded() ? BitmapAlpha.PremultipliedEncoded : BitmapAlpha.PremultipliedLinear;
+
+        private BitmapSpan Target => new(new(Scene.Width, Scene.Height), BitmapFormat.Rgba8Srgb, _alpha, pixels, s_info.RowBytes);
 
         public SceneCanvas Canvas => _canvas;
 
