@@ -93,4 +93,6 @@ A push confined to the readme, `doc`, `img` or `site` skips the full build. [doc
 
 MinVer reads the version from Git tags. All packages in a release have the same version. Some share internal types, so [Library.props](../src/Library.props) pins dependencies between them to that exact version. To check packages locally, run `dotnet pack -c Release` in `src`.
 
-For a release, tag the tested commit with the version and push the tag. The build job waits for all test jobs. It runs dotnet-releaser with [dotnet-releaser.toml](../src/dotnet-releaser.toml) to pack the solution and publish the packages to NuGet through trusted publishing. It skips a second test run. The GitHub release gets a changelog with the commits since the previous tag. Deploy the site separately.
+For a release, tag the tested commit with the version and push the tag. The commit must be in `main`, and `main` can move on while the jobs run. The build job waits for all test jobs. It runs dotnet-releaser with [dotnet-releaser.toml](../src/dotnet-releaser.toml) to pack the solution and publish the packages to NuGet through trusted publishing. It skips a second test run. The GitHub release gets a changelog with the commits since the previous tag. Deploy the site separately.
+
+When the build job of a tag fails, nothing or only a part of the packages is on NuGet. Start the failed job again. It skips the packages that are already there. If the workflow itself needs a repair, the tag keeps the old one, so repair it in `main` and publish a new version.
