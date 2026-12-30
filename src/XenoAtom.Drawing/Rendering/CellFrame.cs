@@ -496,6 +496,10 @@ internal sealed partial class CellFrame
         }
     }
 
+    // The methods that call themselves, through this one, for what is in a picture or a layer only do what they must: this one, AddNested, and the ones for a layer.
+    // They stay on the stack for each level. All that calculates with rectangles and matrices is in methods that return before the next level: without SIMD, each
+    // such calculation needs much of the stack, and a thread of Windows has 1.5 MB. LayerStackTests measures it.
+    [SkipLocalsInit]
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Add(in PictureContent content, in Matrix3x2F64 matrix, int outerClip)
     {
@@ -517,14 +521,39 @@ internal sealed partial class CellFrame
             previousMatrix = _clipMatrix;
             _clipMatrix = matrix;
         }
-        var (canHaveSlots, isSharp) = (content.HasLiveImages, _isSharp);
-        foreach (ref readonly var command in content.Commands)
+        var isSharp = _isSharp;
+        for (var i = 0; (i = AddUntilNested(content, matrix, firstClip, outerClip, isSharp, i, out var transform, out var clip)) < content.Commands.Length; i++)
         {
+            ref readonly var command = ref content.Commands[i];
+            _isSharp = isSharp && command.Kind != PictureCommandKind.Picture;
+            AddNested(content, command, transform, clip);
+            _isSharp = isSharp;
+        }
+        if (!content.Clips.IsEmpty)
+        {
+            _clipMatrix = previousMatrix;
+            _clipIndices.UnsafeSetCount(firstClip);
+        }
+    }
+
+    // Adds the commands from an index on, until one that has others in it and can be seen. Returns its index, its matrix and its clip, or the number of commands.
+    [SkipLocalsInit]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int AddUntilNested(
+        in PictureContent content, in Matrix3x2F64 matrix, int firstClip, int outerClip, bool isSharp, int index, out Matrix3x2F64 transformOfNested, out int clipOfNested)
+    {
+        Unsafe.SkipInit(out transformOfNested);
+        clipOfNested = Nothing;
+        var canHaveSlots = content.HasLiveImages;
+        var commands = content.Commands;
+        for (; index < commands.Length; index++)
+        {
+            ref readonly var command = ref commands[index];
             // A picture can draw two copies of another, down to 64 levels. Even invisible commands count, and as many in each part of a frame.
             if (_commandsBeforeCheck == 0 && !RefillCommands())
             {
                 AddLimit(RenderLimitKinds.Shapes);
-                break;
+                return commands.Length;
             }
             _commandsBeforeCheck--;
             var clip = GetClip(command.Clip, firstClip, outerClip);
@@ -537,7 +566,7 @@ internal sealed partial class CellFrame
                 continue;
             }
             var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
-            if (isSharp)
+            if (isSharp && !command.Kind.HasCommands())
             {
                 AddSharp(content, command, transform, clip);
             }
@@ -557,40 +586,42 @@ internal sealed partial class CellFrame
                     AddLimitOf(content, command, matrix, clip);
                 }
             }
-            else
+            else if (!command.Kind.HasCommands())
             {
                 AddObject(content, command, transform, clip);
             }
+            else if (command.Kind != PictureCommandKind.Picture || CanSeePicture(content, command, transform, clip))
+            {
+                (transformOfNested, clipOfNested) = (transform, clip);
+                return index;
+            }
         }
-        if (!content.Clips.IsEmpty)
-        {
-            _clipMatrix = previousMatrix;
-            _clipIndices.UnsafeSetCount(firstClip);
-        }
+        return index;
     }
 
-    // The clips use the matrix of the picture, before the move of an individual shape.
-    private Matrix3x2F64 _clipMatrix;
-
-    // What is neither a shape nor an image.
+    // A blend mode in a picture can change pixels outside of its bounds. The view does not matter: the commands count in each part of a frame.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void AddObject(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    private bool CanSeePicture(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    {
+        var picture = content.GetPicture(command);
+        return (picture.Effects & PictureEffects.ReachesOut) != 0 || !RectF64.Intersect(picture.GetBoundsInPixels(transform), Clips[clip].Rect).IsEmpty;
+    }
+
+    // What has other commands in it.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void AddNested(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         switch (command.Kind)
         {
             case PictureCommandKind.Picture:
-                // A blend mode in it can change pixels outside of its bounds. The view does not matter: the commands count in each part of a frame.
-                if (!content.TryGetPlainPicture(command, out var picture))
-                {
-                    AddRarePicture(content, command, transform, clip);
-                }
-                else if ((picture.Effects & PictureEffects.ReachesOut) != 0 || !RectF64.Intersect(picture.GetBoundsInPixels(transform), Clips[clip].Rect).IsEmpty)
+                if (content.TryGetPlainPicture(command, out var picture))
                 {
                     Add(picture.Content, transform, clip);
                 }
-                break;
-            case PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy:
-                AddGlyphs(content, command, transform, clip);
+                else
+                {
+                    AddRarePicture(content, command, transform, clip);
+                }
                 break;
             case PictureCommandKind.Layer:
                 AddLayer(content, command, transform, clip);
@@ -598,8 +629,23 @@ internal sealed partial class CellFrame
             case PictureCommandKind.Plane:
                 AddPlane(content, command, transform, clip);
                 break;
-            case PictureCommandKind.Space:
+            default:
                 AddSpace(content, command, transform, clip);
+                break;
+        }
+    }
+
+    // The clips use the matrix of the picture, before the move of an individual shape.
+    private Matrix3x2F64 _clipMatrix;
+
+    // What is neither a shape nor an image, and has no other commands in it.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void AddObject(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    {
+        switch (command.Kind)
+        {
+            case PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy:
+                AddGlyphs(content, command, transform, clip);
                 break;
             case PictureCommandKind.Backdrop:
             case PictureCommandKind.BackdropOfLayer when content.HasNoLayer:

@@ -136,7 +136,7 @@ internal sealed partial class FrameBuilder
         {
             _planeToTarget = GetPlaneToTarget(step.HalvingsX, step.HalvingsY, turn);
         }
-        AddContent(content.GetClosedContent(layer), layer.Style.IsSeamless ? layer.GetContentInPixels(matrix) : null, isSeamless: false, isWhole: true, matrix, place.Way, view, place.Clip);
+        AddContent(content.GetContent(layer, isClosed: true), layer.Style.IsSeamless ? layer.GetContentInPixels(matrix) : null, isSeamless: false, isWhole: true, matrix, place.Way, view, place.Clip);
         _planeToTarget = planeToTarget;
     }
 

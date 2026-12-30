@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests.Pictures;
@@ -246,10 +245,8 @@ public sealed class VisibleImageFinderTests
         recorder.Draw(inside);
         var target = new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
 
-        // They need 200 to 350 KB of the stack, and needed 390 to 570 KB when a layer that only moves its content took as much as one with pixels. Without
-        // SIMD, a vector is a struct in memory, and x64 needs more than 1 MB.
-        var stackSize = Vector128.IsHardwareAccelerated ? 448 * 1024 : NewThread.LargeStack;
-        var result = NewThread.Run(stackSize, () => new BitmapRenderer().Render(target, recorder.Finish(), new RenderOptions { Background = Colors.White }));
+        // LayerStackTests measures what a level needs, also without SIMD
+        var result = NewThread.Run(448 * 1024, () => new BitmapRenderer().Render(target, recorder.Finish(), new RenderOptions { Background = Colors.White }));
         Assert.AreEqual(RenderLimitKinds.None, result.OmittedBy);
         Assert.AreEqual((ColorRgba8)Colors.Red, MemoryMarshal.Cast<byte, ColorRgba8>(target.ToBitmap().Pixels)[s_size.Width * 40 + 60]);
     }

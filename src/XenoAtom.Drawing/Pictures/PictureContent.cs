@@ -87,6 +87,9 @@ internal static class PictureCommandKinds
 {
     /// <summary>Gets whether a shape is a path: an object, or a copy.</summary>
     public static bool IsPath(this PictureCommandKind kind) => kind is PictureCommandKind.Path or PictureCommandKind.PathCopy;
+
+    /// <summary>Gets whether it draws what other commands have recorded.</summary>
+    public static bool HasCommands(this PictureCommandKind kind) => kind is PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Plane or PictureCommandKind.Space;
 }
 
 /// <summary>One call of a recorder.</summary>
@@ -543,23 +546,27 @@ internal readonly ref struct PictureContent
     public bool CanBeOnlyMoved(in PictureCommand command) => IsOnlyMoved(command, GetLayer(command).Style.BlendSpace ?? BlendSpace.Linear);
 
     /// <summary>Gets what is in a layer, as if it was a picture.</summary>
-    public PictureContent GetContent(scoped in PictureLayer layer) => this with
+    public PictureContent GetContent(scoped in PictureLayer layer) => GetContent(layer, layer.Style.Effects, hasNoLayer: false);
+
+    /// <summary>Gets the same for a layer that <see cref="IsOnlyMoved(in PictureCommand, BlendSpace)"/>.</summary>
+    public PictureContent GetContentWithoutLayer(scoped in PictureLayer layer) => GetContent(layer, layer.Style.Effects, hasNoLayer: true);
+
+    /// <summary>
+    /// Gets the same for a layer that can be closed: one with a filter or with another space than the one around it. A backdrop in it never sees what is below, whatever its
+    /// options say: the recorder does not know the space around it.
+    /// </summary>
+    public PictureContent GetContent(scoped in PictureLayer layer, bool isClosed)
+        => GetContent(layer, isClosed ? layer.Style.Effects & ~PictureEffects.IsOpen : layer.Style.Effects, hasNoLayer: false);
+
+    // One copy and not several: the methods that go down the layers keep it on the stack.
+    private PictureContent GetContent(scoped in PictureLayer layer, PictureEffects effects, bool hasNoLayer) => this with
     {
         Commands = GetCommands(layer),
         Clips = Layers!.Clips.AsSpan().Slice(layer.FirstClip, layer.ClipCount),
-        Effects = layer.Style.Effects,
+        Effects = effects,
         ClipReach = layer.ClipReach,
-        HasNoLayer = false,
+        HasNoLayer = hasNoLayer,
     };
-
-    /// <summary>Gets the same for a layer that <see cref="IsOnlyMoved(in PictureCommand, BlendSpace)"/>.</summary>
-    public PictureContent GetContentWithoutLayer(scoped in PictureLayer layer) => GetContent(layer) with { HasNoLayer = true };
-
-    /// <summary>
-    /// Gets the same for a layer with a filter or with another space than the one around it. A backdrop in it never sees what is below, whatever its options say: the
-    /// recorder does not know the space around it.
-    /// </summary>
-    public PictureContent GetClosedContent(scoped in PictureLayer layer) => GetContent(layer) with { Effects = layer.Style.Effects & ~PictureEffects.IsOpen };
 
     private ReadOnlySpan<PictureCommand> GetCommands(scoped in PictureLayer layer)
         => layer.FirstCommand >= 0 ? Layers!.Commands.AsSpan().Slice(layer.FirstCommand, layer.CommandCount) : Layers!.Cuts!.Commands.AsSpan().Slice(~layer.FirstCommand, layer.CommandCount);

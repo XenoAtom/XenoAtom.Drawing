@@ -59,7 +59,7 @@ internal static class VisibleImageFinder
         public bool IsTooLong;
     }
 
-    // Returns false if this takes too long.
+    // Returns false if this takes too long. It stays on the stack for each level, so what calculates is in methods that return before the next one: see CellFrame.Add.
     private static bool TryFind(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, RectF64 target, IVisibleImageVisitor visitor, bool findsAll, int depth, ref Search search)
     {
         if (!(findsAll ? content.HasImages : content.HasLiveImages) || visible.IsEmpty)
@@ -85,24 +85,24 @@ internal static class VisibleImageFinder
             {
                 return false;
             }
-            if (command.Kind is PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Plane or PictureCommandKind.Space)
+            if (command.Kind.HasCommands())
             {
-                var transform = content.GetTransform(command.Transform) * matrix;
-                var inner = content.GetVisible(command, matrix, visible);
+                var (inner, innerTarget) = (visible, target);
+                if (!TryGetPlace(content, command, matrix, ref inner, ref innerTarget, out var transform))
+                {
+                    continue;
+                }
                 bool isComplete;
                 if (command.Kind == PictureCommandKind.Picture)
                 {
-                    isComplete = RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner).IsEmpty
-                        || (command.MaxWork > 0
-                            ? TryFindInLimited(content.GetPicture(command).Content, transform, inner, target, visitor, findsAll, depth + 1, ref search)
-                            : TryFind(content.GetPicture(command).Content, transform, inner, target, visitor, findsAll, depth + 1, ref search));
+                    var picture = content.GetPicture(command).Content;
+                    isComplete = command.MaxWork > 0
+                        ? TryFindInLimited(picture, transform, inner, target, visitor, findsAll, depth + 1, ref search)
+                        : TryFind(picture, transform, inner, target, visitor, findsAll, depth + 1, ref search);
                 }
                 else if (command.Kind == PictureCommandKind.Layer)
                 {
-                    ref readonly var layer = ref content.GetLayer(command);
-                    var reach = content.GetReach(layer, transform);
-                    var innerTarget = target.Inflate(new InsetsF64(reach.Width, reach.Height));
-                    isComplete = TryFind(content.GetContent(layer), transform, GetVisibleInLayer(content, layer, layer.Style.Effects, transform, inner), innerTarget, visitor, findsAll,
+                    isComplete = TryFind(content.GetContent(content.GetLayer(command)), transform, inner, innerTarget, visitor, findsAll,
                         content.CanBeOnlyMoved(command) ? depth : depth + 1, ref search);
                 }
                 else if (command.Kind == PictureCommandKind.Plane)
@@ -119,10 +119,34 @@ internal static class VisibleImageFinder
                 }
             }
             else if (command.HasSource && FrameSlots.GetImage(content, command) is { } image && (findsAll || image.IsLive)
-                && !RectF64.Intersect(content.GetBoundsInPixels(command, matrix), content.GetVisible(command, matrix, visible)).IsEmpty)
+                && CanSee(content, command, matrix, visible))
             {
                 visitor.Visit(image, content, command, matrix);
             }
+        }
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool CanSee(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, RectF64 visible)
+        => !RectF64.Intersect(content.GetBoundsInPixels(command, matrix), content.GetVisible(command, matrix, visible)).IsEmpty;
+
+    // Finds the matrix of what is in a command, what can be seen of it, and for a layer its target. Returns false for a picture that nobody sees.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryGetPlace(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, ref RectF64 visible, ref RectF64 target, out Matrix3x2F64 transform)
+    {
+        transform = content.GetTransform(command.Transform) * matrix;
+        visible = content.GetVisible(command, matrix, visible);
+        if (command.Kind == PictureCommandKind.Picture)
+        {
+            return !RectF64.Intersect(content.GetBoundsInPixels(command, matrix), visible).IsEmpty;
+        }
+        if (command.Kind == PictureCommandKind.Layer)
+        {
+            ref readonly var layer = ref content.GetLayer(command);
+            var reach = content.GetReach(layer, transform);
+            target = target.Inflate(new InsetsF64(reach.Width, reach.Height));
+            visible = GetVisibleInLayer(content, layer, layer.Style.Effects, transform, visible);
         }
         return true;
     }
