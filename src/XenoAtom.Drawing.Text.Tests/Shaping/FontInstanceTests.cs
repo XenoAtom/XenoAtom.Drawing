@@ -124,6 +124,30 @@ public sealed class FontInstanceTests
     }
 
     [TestMethod]
+    public void CapHeight_IsTheOneOfFlatLetters_IfHGoesALittleBeyond()
+    {
+        // The glyphs of other letters make an H that is as high as an O, an l or a T.
+        var data = File.ReadAllBytes(TestFonts.GetPath(TestFonts.NotoSans));
+        var font = new Font(FontFace.Load(data), 16);
+        double round = GetTop('O'), flat = GetTop('T'), tall = GetTop('l');
+        Assert.IsInRange(0.004, 0.022, round - flat);
+        Assert.IsGreaterThan(0.022, tall - flat);
+
+        Assert.AreEqual(flat, GetCapHeight(('E', 'E'), ('H', 'O'), ('T', 'T')), 1e-9); // A font with round ends
+        Assert.AreEqual(round, GetCapHeight(('E', 'x'), ('H', 'O'), ('T', 'T')), 1e-9); // One where each letter has a height of its own
+        Assert.AreEqual(tall, GetCapHeight(('E', 'E'), ('H', 'l'), ('T', 'T')), 1e-9);
+        Assert.AreEqual(flat, GetCapHeight(('E', 'O'), ('H', 'T'), ('T', 'O')), 1e-9);
+        Assert.AreEqual(round, GetCapHeight(('H', 'O')), 1e-9);
+        Assert.AreEqual(round, GetCapHeight(('H', 'O'), ('T', 'T')), 1e-9);
+        Assert.AreEqual(0, GetCapHeight(('E', 'E'), ('T', 'T')));
+
+        double GetTop(char letter) => -font.Instance.GetBounds(GetGlyph(font, letter.ToString())).Top;
+
+        double GetCapHeight(params (char Letter, char Glyph)[] letters) => new Font(FontFace.Load(FontBuilder.WithTable(data, "cmap",
+            FontBuilder.CreateCharacters([.. letters.Select(letter => ((int)letter.Letter, (int)GetGlyph(font, letter.Glyph.ToString())))]))), 16).Instance.CapHeightEm;
+    }
+
+    [TestMethod]
     public void Threads_CanAskAtTheSameTime()
     {
         var expected = Read(FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans)));

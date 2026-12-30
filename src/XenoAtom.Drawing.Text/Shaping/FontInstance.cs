@@ -104,7 +104,7 @@ internal sealed unsafe class FontInstance : GlyphSource
     public override double CapHeightEm => Heights.H;
 
     // Those of the letters. The numbers in the tables of a font can be other ones.
-    private LetterHeights Heights => _letterHeights ??= new(GetHeight('x'), GetHeight('H'));
+    private LetterHeights Heights => _letterHeights ??= new(GetHeight('x'), GetCapHeight());
 
     public bool HasCharacter(int codePoint) => TryGetGlyph(codePoint, out _);
 
@@ -120,6 +120,16 @@ internal sealed unsafe class FontInstance : GlyphSource
         var hasGlyph = hb_font_get_nominal_glyph(_font, (uint)codePoint, out glyph) != 0 && glyph < (uint)Face.GlyphCount;
         GC.KeepAlive(this);
         return hasGlyph;
+    }
+
+    // In a font with round ends, the stems of an H go a little beyond the flat tops of T and E, as an O does. So the flat ones have the height that
+    // counts. In a font as if written by hand, a T and an E differ too, and no letter is better than the H.
+    private double GetCapHeight()
+    {
+        // The first one is what a renderer takes for a round letter (GlyphFit in XenoAtom.Drawing). Along the axes of SF Rounded, H is up to 0.0176 higher.
+        const double maxDifference = 0.022, tolerance = 0.002;
+        double h = GetHeight('H'), t = GetHeight('T');
+        return t > 0 && t < h && t >= h - maxDifference && Math.Abs(GetHeight('E') - t) <= tolerance ? t : h;
     }
 
     // 0 if the font does not have the character.

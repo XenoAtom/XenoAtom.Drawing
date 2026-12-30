@@ -35,7 +35,10 @@ public abstract class GlyphSource
     /// </summary>
     public virtual double XHeightEm => 0;
 
-    /// <summary>Gets the height of the letter H as a part of the size, such as 0.7, or 0 if the source does not know it.</summary>
+    /// <summary>
+    /// Gets the height of the letter H as a part of the size, such as 0.7, or 0 if the source does not know it. If the flat letters of a font,
+    /// such as T and E, are all a little lower than its H, as in one with round ends, this is their height.
+    /// </summary>
     public virtual double CapHeightEm => 0;
 
     /// <summary>Returns what there is for a glyph.</summary>
