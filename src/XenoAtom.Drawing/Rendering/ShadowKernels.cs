@@ -15,7 +15,7 @@ namespace XenoAtom.Drawing;
 /// <para>
 /// These are the formulas of <c>Shadow.glsl</c>, where all lengths are in standard deviations of the blur. Along one direction, the blur of a row of the
 /// rectangle is a difference of two normal distributions. Along the other one, it is a sum: the rows between the corners are all the same, and those of
-/// the corners need 7 of them.
+/// the corners need 2 to 7 of them.
 /// </para>
 /// <para>
 /// If the sides of the rectangle are horizontal and vertical, all pixels of a row add the same rows of the rectangle, so a cell finds them once for each of
@@ -117,7 +117,12 @@ internal static class ShadowKernels
                     var y = Vector128.Create((float)(top + row)) + centers;
                     var placeX = Vector128.Create(paint.Matrix.X * x) + y * paint.Matrix.Z + Vector128.Create(paint.Offset.X);
                     var placeY = Vector128.Create(paint.Matrix.Y * x) + y * paint.Matrix.W + Vector128.Create(paint.Offset.Y);
-                    (placeX, placeY) = (LeaveMiddle(placeX, shape.Middle), LeaveMiddle(placeY, turned.Middle));
+                    var straight = Vector128.LessThanOrEqual(Vector128.Abs(placeX), shape.Straight) | Vector128.LessThanOrEqual(Vector128.Abs(placeY), turned.Straight);
+                    if (straight.AsInt32() == Vector128<int>.AllBitsSet)
+                    {
+                        Finish(shape.Box(placeX) * turned.Box(placeY)).StoreUnsafe(ref result, (nuint)(column * TileSize + row));
+                        continue;
+                    }
                     var isTurned = IsSumOfColumns(placeX, placeY, shape);
                     var share = Vector128<float>.Zero;
                     if (isTurned.AsInt32() != Vector128<int>.AllBitsSet)
@@ -130,6 +135,10 @@ internal static class ShadowKernels
                         rows.Initialize(placeX, turned);
                         share = Vector128.ConditionalSelect(isTurned, rows.GetShare(placeY, turned), share);
                     }
+                    if (straight.AsInt32() != Vector128<int>.Zero)
+                    {
+                        share = Vector128.ConditionalSelect(straight, shape.Box(placeX) * turned.Box(placeY), share);
+                    }
                     Finish(share).StoreUnsafe(ref result, (nuint)(column * TileSize + row));
                 }
             }
@@ -140,31 +149,35 @@ internal static class ShadowKernels
         var hasSumOfColumns = 0;
         for (var row = box.Top & ~3; row <= box.LastRow; row += BlockSize)
         {
-            var rawY = (Vector128.Create((float)(top + row)) + centers) * paint.Matrix.W + Vector128.Create(paint.Offset.Y);
-            var isStraightY = Vector128.LessThanOrEqualAll(Vector128.Abs(rawY), turned.Straight);
-            var y = LeaveMiddle(rawY, turned.Middle);
+            var y = (Vector128.Create((float)(top + row)) + centers) * paint.Matrix.W + Vector128.Create(paint.Offset.Y);
+            var straightY = Vector128.LessThanOrEqual(Vector128.Abs(y), turned.Straight);
             Vector128<float> boxY = default;
             var hasBoxY = false;
             var hasRows = false;
             for (var column = box.Left & ~3; column <= box.LastColumn; column += BlockSize)
             {
-                var rawX = (Vector128.Create((float)(left + column)) + centers) * paint.Matrix.X + Vector128.Create(paint.Offset.X);
-                if (isStraightY || Vector128.LessThanOrEqualAll(Vector128.Abs(rawX), shape.Straight))
+                var x = (Vector128.Create((float)(left + column)) + centers) * paint.Matrix.X + Vector128.Create(paint.Offset.X);
+                var straightX = Vector128.LessThanOrEqual(Vector128.Abs(x), shape.Straight);
+                ref var first = ref Unsafe.Add(ref result, column * TileSize + row);
+                var hasStraight = (straightX | straightY).AsInt32() != Vector128<int>.Zero;
+                Vector128<float> boxX = default;
+                if (hasStraight)
                 {
                     if (!hasBoxY)
                     {
-                        boxY = GetNormal(rawY - shape.HalfHeight, rawY + shape.HalfHeight);
+                        boxY = turned.Box(y);
                         hasBoxY = true;
                     }
-                    var boxX = GetNormal(rawX - shape.HalfWidth, rawX + shape.HalfWidth);
-                    ref var straight = ref Unsafe.Add(ref result, column * TileSize + row);
-                    Finish(boxY * boxX[0]).StoreUnsafe(ref straight);
-                    Finish(boxY * boxX[1]).StoreUnsafe(ref straight, TileSize);
-                    Finish(boxY * boxX[2]).StoreUnsafe(ref straight, 2 * TileSize);
-                    Finish(boxY * boxX[3]).StoreUnsafe(ref straight, 3 * TileSize);
-                    continue;
+                    boxX = shape.Box(x);
+                    if (straightY.AsInt32() == Vector128<int>.AllBitsSet || straightX.AsInt32() == Vector128<int>.AllBitsSet)
+                    {
+                        Finish(boxY * boxX[0]).StoreUnsafe(ref first);
+                        Finish(boxY * boxX[1]).StoreUnsafe(ref first, TileSize);
+                        Finish(boxY * boxX[2]).StoreUnsafe(ref first, 2 * TileSize);
+                        Finish(boxY * boxX[3]).StoreUnsafe(ref first, 3 * TileSize);
+                        continue;
+                    }
                 }
-                var x = LeaveMiddle(rawX, shape.Middle);
                 var isTurned0 = IsSumOfColumns(Vector128.Create(x[0]), y, shape);
                 var isTurned1 = IsSumOfColumns(Vector128.Create(x[1]), y, shape);
                 var isTurned2 = IsSumOfColumns(Vector128.Create(x[2]), y, shape);
@@ -203,22 +216,20 @@ internal static class ShadowKernels
                     share2 = Vector128.ConditionalSelect(isTurned2, turned2, share2);
                     share3 = Vector128.ConditionalSelect(isTurned3, turned3, share3);
                 }
-                ref var first = ref Unsafe.Add(ref result, column * TileSize + row);
+                // A block can straddle the start of a corner. Choose per pixel as for slanted sides.
+                if (hasStraight)
+                {
+                    share0 = Vector128.ConditionalSelect(straightY | Vector128.Create(straightX[0]), boxY * boxX[0], share0);
+                    share1 = Vector128.ConditionalSelect(straightY | Vector128.Create(straightX[1]), boxY * boxX[1], share1);
+                    share2 = Vector128.ConditionalSelect(straightY | Vector128.Create(straightX[2]), boxY * boxX[2], share2);
+                    share3 = Vector128.ConditionalSelect(straightY | Vector128.Create(straightX[3]), boxY * boxX[3], share3);
+                }
                 Finish(share0).StoreUnsafe(ref first);
                 Finish(share1).StoreUnsafe(ref first, TileSize);
                 Finish(share2).StoreUnsafe(ref first, 2 * TileSize);
                 Finish(share3).StoreUnsafe(ref first, 3 * TileSize);
             }
         }
-    }
-
-    // Between the corners, far away from them, only the other direction counts. So all these places can be the same one: the first one of them. It depends on
-    // the pixel alone, and not on the part of the frame that is drawn.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<float> LeaveMiddle(Vector128<float> place, Vector128<float> middle)
-    {
-        var sign = Vector128.Create(int.MinValue).AsSingle();
-        return Vector128.MaxNative(Vector128.Abs(place), middle) | place & sign;
     }
 
     // Moves the ends of the curve to 0 and 1. A NaN becomes 0.
@@ -380,7 +391,8 @@ internal static class ShadowKernels
                 var to = VectorMath.Asin(Vector128.MinNative(end / height, Vector128<float>.One));
                 Vector128<float> middle = (from + to) * 0.5f, reach = (to - from) * 0.5f;
                 var scale = reach * height * 0.39894228f & hasRows;
-                var maxCorner = Vector128.MaxNative(end - first, Vector128.MaxNative(left.X, right.X));
+                // Bound every interval by the corner height. Grouping a pixel with other lanes must not change its node count.
+                var maxCorner = Vector128.MaxNative(height, Vector128.MaxNative(left.X, right.X));
                 ReadOnlySpan<float> nodes;
                 ReadOnlySpan<float> weights;
                 if (Vector128.LessThanOrEqualAll(maxCorner, Vector128.Create(0.6f)))
@@ -419,7 +431,7 @@ internal static class ShadowKernels
             {
                 AddRow(GetNormal(-y, first - y) & hasBefore, first - height, halfWidth, left, right);
             }
-            var hasAfter = Vector128.LessThan(end, height);
+            var hasAfter = Vector128.LessThan(end, height) & Vector128.GreaterThan(y, Vector128.Create(-Distance));
             if (hasAfter.AsInt32() != Vector128<int>.Zero)
             {
                 AddRow(GetNormal(end - y, height - y) & hasAfter, end - height, halfWidth, left, right);
@@ -501,8 +513,8 @@ internal static class ShadowKernels
         /// <summary>Half of the width without the corners.</summary>
         public readonly Vector128<float> InnerWidth = Vector128.Create(halfSize.X - GetMax(radiusX));
 
-        /// <summary>Along a row, how far from its middle neither the sides nor the corners change anything.</summary>
-        public readonly Vector128<float> Middle = Vector128.Create(MathF.Max(halfSize.X - GetMax(radiusX) - Distance, 0));
+        /// <summary>The share along a row when no corner is near.</summary>
+        public Vector128<float> Box(Vector128<float> x) => GetNormal(x - HalfWidth, x + HalfWidth);
 
         /// <summary>Along a row, how far from its middle the corners are at least four standard deviations away (negative if none).</summary>
         public readonly Vector128<float> Straight = Vector128.Create(halfSize.X - GetMax(radiusX) - Distance);

@@ -37,13 +37,13 @@ internal sealed partial class FrameBuilder
         if (inner.Width < MinInnerSize || inner.Height < MinInnerSize)
         {
             AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, draw, isOpaque: false, clip);
-            AddShadowUse(pixels, draw, firstDraw, clip);
+            AddShadowUse(pixels, firstDraw, clip);
             return;
         }
 
         // Only the edge changes from pixel to pixel. The middle is one color, or nothing.
         AddAround(inner, pixels, draw, clip);
-        AddShadowUse(pixels, draw, firstDraw, clip);
+        AddShadowUse(pixels, firstDraw, clip);
         if (!shadow.IsInner)
         {
             var isOpaque = false;
@@ -55,9 +55,9 @@ internal sealed partial class FrameBuilder
         }
     }
 
-    private void AddShadowUse(Rect32 pixels, int draw, int firstDraw, int clip)
+    private void AddShadowUse(Rect32 pixels, int firstDraw, int clip)
     {
-        if (CanBeShadowArea(pixels, draw, clip))
+        if (CanBeLargeArea(pixels, firstDraw, isOpaque: false, clip, DefaultMinShadowAreaPixels))
         {
             Layers.AddUse(new() { Mode = BlendMode.SourceOver, Way = BlendWay.Area, FirstDraw = firstDraw, EndDraw = Draws.Count, Pixels = pixels, Group = Layers.AddGroup() });
             return;
@@ -66,16 +66,4 @@ internal sealed partial class FrameBuilder
     }
 
     private const int DefaultMinShadowAreaPixels = 64 * 64;
-
-    private bool CanBeShadowArea(Rect32 pixels, int draw, int clip)
-    {
-        if (!(Draws[draw].Color.W < 0) || _isSeamless || _isBlended || HasTiles(clip))
-        {
-            return false;
-        }
-        ref readonly var state = ref _clips.UnsafeGetRefAt(clip);
-        var visible = Rect32.Intersect(pixels, state.Pixels);
-        var minPixels = MinAreaPixels == DefaultMinAreaPixels ? DefaultMinShadowAreaPixels : MinAreaPixels;
-        return (long)visible.Width * visible.Height >= minPixels && state.Solid.Contains(visible) && visible.IntersectsWith(state.Drawn);
-    }
 }

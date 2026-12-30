@@ -88,6 +88,35 @@ public sealed class ShadowRenderingTests
     }
 
     [TestMethod]
+    [DataRow(PainterKind.Cpu)]
+    [DataRow(PainterKind.Gpu)]
+    public void CornerSizesNearTheNodeLimits_AreCloseToTheIntegral(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height, renderer => renderer.WaitsForAreas = true);
+        const double deviation = 6;
+        var unit = Math.Sqrt(deviation * deviation + 1.0 / 12);
+        var shadow = new Shadow { Color = Colors.White, Blur = 2 * deviation };
+        foreach (var size in new[] { 0.599, 0.601, 1.199, 1.201, 2.599, 2.601 })
+        {
+            // The left corner is circular; the right one is narrower. Sample across the straight edge too.
+            var radius = size * unit;
+            var round = new SizeF64(radius, radius);
+            var narrow = new SizeF64(radius * 0.4, radius);
+            var shape = new RoundedRectF64(new(20, 20, 140, 100), round, narrow, narrow, round);
+            var pixels = painter.Draw(recorder => recorder.DrawShadow(shape, shadow));
+            for (var y = 4; y <= 48; y += 2)
+            {
+                for (var x = 4; x < Width; x += 2)
+                {
+                    var expected = ShadowReference.GetShare(shape, deviation, Matrix3x2F64.Identity, x, y);
+                    var error = Math.Abs(pixels[y * Width + x].W - expected);
+                    Assert.IsLessThanOrEqualTo(LargestError, error, $"Size {size}, pixel {x}, {y}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.GpuWithDepth)]
     [DataRow(PainterKind.Cpu)]
@@ -359,23 +388,28 @@ public sealed class ShadowRenderingTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void PartialShadows_KeepTheSameLightWithSubpixelText(bool isInner)
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    [DataRow(true, false)]
+    public void PartialShadows_KeepTheSameLightWithSubpixelText(bool isInner, bool isRotated)
     {
-        // Even a large shadow uses the effects pipeline. Asking for LCD text changes the outputs
-        // on a device with dual-source blending. Draw one shadow over transparent black so the
-        // float target shows its last bit without the rounding of a blend with another shadow.
+        // For eligible shadows, force the fallback for the whole frame and the specialized pipeline for the part.
+        // Asking for LCD text also changes the outputs on a device with dual-source blending.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { HasExactPipelines = true };
         var recorder = new PictureRecorder();
-        var box = new RoundedRectF64(new RectF64(25, 30, 130, 90), new SizeF64(18, 12));
+        var box = new RoundedRectF64(new RectF64(25, 30, 130, 90), isRotated ? new SizeF64(18, 12) : default(SizeF64));
         var shadow = new Shadow { Color = s_color, Blur = isInner ? 7 : 13, IsInner = isInner };
-        recorder.DrawShadow(box, shadow, Matrix3x2F64.CreateRotation(0.1, new(80, 60)));
+        recorder.DrawShadow(box, shadow, isRotated ? Matrix3x2F64.CreateRotation(0.1, new(80, 60)) : Matrix3x2F64.Identity);
         var options = new RenderOptions { Background = default(Color) };
+        var way = isInner && isRotated ? BlendWay.Effect : BlendWay.Area;
         var whole = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
-        var area = new Rect32(11, 12, 144, 105);
+        Assert.AreEqual(way, renderer.Layers.GetUses(renderer.Layers.Passes[0])[^1].Way);
+        renderer.WaitsForAreas = true;
+        // Even a part with fewer than 64 * 64 pixels must keep the same choice. Its background has a use before the shadow.
+        var area = isRotated ? new Rect32(11, 12, 144, 105) : new Rect32(11, 12, 75, 65);
         var part = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options with { Area = area, SubpixelOrder = SubpixelOrder.Rgb }));
+        Assert.AreEqual(way, renderer.Layers.GetUses(renderer.Layers.Passes[0])[^1].Way);
         Assert.IsTrue(whole.Any(pixel => pixel.W is > 0 and < 1));
         for (var y = area.Top; y < area.Bottom; y++)
         {
@@ -446,6 +480,27 @@ public sealed class ShadowRenderingTests
     }
 
     [TestMethod]
+    public void ShadowArea_UsesTheVisibleSizeAndAnExplicitLimit()
+    {
+        var recorder = new PictureRecorder();
+        recorder.DrawShadow(new RectF64(12, 12, 52, 52), new Shadow { Color = s_color, Blur = 8 });
+        var builder = new FrameBuilder(new TileCache(new()));
+        Check(64, BlendWay.Area);
+        Check(63, BlendWay.Effect);
+        builder.MinAreaPixels = 63 * 64;
+        Check(63, BlendWay.Area);
+        builder.MinAreaPixels = FrameBuilder.DefaultMinAreaPixels;
+        Check(64, BlendWay.Effect);
+
+        void Check(int width, BlendWay expected)
+        {
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, width, 64), hasDepth: false);
+            builder.Layers.Complete(builder.Draws.Count);
+            Assert.AreEqual(expected, builder.Layers.GetUses(builder.Layers.Passes[0])[0].Way);
+        }
+    }
+
+    [TestMethod]
     [DataRow(false, 24)]
     [DataRow(true, 0)]
     [DataRow(true, 24)]
@@ -459,11 +514,47 @@ public sealed class ShadowRenderingTests
         using var target = new GpuTarget(256, 256, format: PixelFormat.R16_G16_B16_A16_Float);
         using var rented = RendererPool.Rent(out var renderer);
         renderer.MinAreaPixels = long.MaxValue;
-        var withEffect = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        var withEffect = Draw(BlendWay.Effect);
         renderer.MinAreaPixels = 1;
+        // A rounded inner shadow has a clip that cuts pixels, even at the lowest threshold.
+        var way = isInner && radius > 0 ? BlendWay.Effect : BlendWay.Area;
+        CollectionAssert.AreEqual(withEffect, Draw(way));
         renderer.WaitsForAreas = true;
-        var withArea = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
-        CollectionAssert.AreEqual(withEffect, withArea);
+        CollectionAssert.AreEqual(withEffect, Draw(way));
+
+        ulong[] Draw(BlendWay expected)
+        {
+            var pixels = target.Draw<ulong>(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            Assert.AreEqual(expected, renderer.Layers.GetUses(renderer.Layers.Passes[0])[0].Way);
+            return pixels;
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ShadowArea_CanUseThePipelineForAllPaints(bool isInner)
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { HasExactPipelines = true, WaitsForAreas = true, MinAreaPixels = 1 };
+        var recorder = new PictureRecorder();
+        // A repeating gradient creates the general area pipeline, but no specialized shadow pipeline.
+        recorder.FillRect(new(0, 0, Width, Height), new LinearGradient(new(0, 0), new(10, 0), Colors.Red, Colors.Blue) { Spread = GradientSpread.Repeat });
+        Draw(BlendWay.Area);
+        recorder.Clear();
+        recorder.DrawShadow(new RectF64(25, 30, 130, 90), new Shadow { Color = s_color, Blur = 13, IsInner = isInner });
+        renderer.MinAreaPixels = long.MaxValue;
+        var expected = Draw(BlendWay.Effect);
+        renderer.MinAreaPixels = 1;
+        renderer.WaitsForAreas = renderer.HasExactPipelines = false;
+        CollectionAssert.AreEqual(expected, Draw(BlendWay.Area));
+
+        Vector4[] Draw(BlendWay expectedWay)
+        {
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            Assert.AreEqual(expectedWay, renderer.Layers.GetUses(renderer.Layers.Passes[0])[0].Way);
+            return pixels;
+        }
     }
 
     [TestMethod]

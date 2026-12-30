@@ -69,7 +69,7 @@ internal static class RendererPool
 
             // What a test can set. The rest is new after Trim, such as the limits of the layers.
             renderer.Trim();
-            renderer.MinAreaPixels = FrameBuilder.DefaultMinAreaPixels;
+            renderer.MinAreaPixels = null;
             renderer.MinCommonPixels = null;
             renderer.WaitsForAreas = false;
             renderer.HasExactPipelines = true;

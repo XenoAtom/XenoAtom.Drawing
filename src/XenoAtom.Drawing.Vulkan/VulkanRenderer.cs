@@ -229,7 +229,7 @@ public sealed partial class VulkanRenderer : IDisposable
     internal LayerPlan Layers => _frame.Layers;
 
     /// <inheritdoc cref="FrameBuilder.MinAreaPixels"/>
-    internal long MinAreaPixels
+    internal long? MinAreaPixels
     {
         get => _frame.MinAreaPixels;
         set => _frame.MinAreaPixels = value;

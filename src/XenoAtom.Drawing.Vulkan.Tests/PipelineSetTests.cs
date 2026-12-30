@@ -487,6 +487,12 @@ public class PipelineSetTests
         var isFirst = false; // Every other picture is in the first frame of its renderer
         Check("Nothing", static _ => { });
         Check("Shadow", static recorder => recorder.DrawShadow(new(new(4, 4, 12, 12), 2), new Shadow { Color = Colors.Black, Blur = 3 }));
+        Check("Shadow areas", static recorder =>
+        {
+            var rect = new RectF64(3, 3, 17, 17);
+            recorder.DrawShadow(rect, new Shadow { Color = Colors.Black, Blur = 3 });
+            recorder.DrawShadow(rect, new Shadow { Color = Colors.Black, Blur = 3, IsInner = true });
+        }, minAreaPixels: 1);
         foreach (var kind in Enum.GetValues<FilterNodeKind>())
         {
             Check($"{kind}", CreateLayer(new() { Filter = CreateFilter(kind) }));
@@ -588,7 +594,7 @@ public class PipelineSetTests
             Check($"Plane, {curve}", recorder => recorder.Draw(plane));
         }
 
-        void Check(string name, Action<PictureRecorder> draw)
+        void Check(string name, Action<PictureRecorder> draw, long? minAreaPixels = null)
         {
             var picture = Record(recorder =>
             {
@@ -596,7 +602,7 @@ public class PipelineSetTests
                 draw(recorder);
             });
             isFirst = !isFirst;
-            using var renderer = new VulkanRenderer(pipelines.Device);
+            using var renderer = new VulkanRenderer(pipelines.Device) { MinAreaPixels = minAreaPixels };
             pipelines.IsFailing = static _ => false;
             if (!isFirst)
             {
