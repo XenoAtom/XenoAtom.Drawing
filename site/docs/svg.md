@@ -144,4 +144,4 @@ The tiles of a pattern are pixels too. They have two for each unit, which is sha
 
 ## Size of your program
 
-In a program compiled with NativeAOT, the package adds about 0.6 MB if you already draw text. Without text it is about 2.5 MB, because the fonts and HarfBuzz come with it. If you never read a file, it adds nothing.
+In a program compiled with NativeAOT, the package adds about 0.6 MB if you already draw text. Without text it is about 2.6 MB, because the fonts and HarfBuzz come with it. If you never read a file, it adds nothing.
