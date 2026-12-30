@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="..\Library.props" />
+  <Import Project="CompressShaders.targets" />
 
   <PropertyGroup>
     <RootNamespace>XenoAtom.Drawing.Vulkan</RootNamespace>

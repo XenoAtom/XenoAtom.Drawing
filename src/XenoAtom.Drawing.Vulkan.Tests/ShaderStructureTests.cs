@@ -126,7 +126,7 @@ public sealed class ShaderStructureTests
         var hasUsedAll = false;
         foreach (var shader in shaders)
         {
-            var (textures, buffers) = CountOtherResources(shader.GetMethod!.CreateDelegate<GetCode>()());
+            var (textures, buffers) = CountOtherResources(shader.GetMethod!.CreateDelegate<Func<byte[]>>()());
             Assert.IsLessThanOrEqualTo(maxTextures, images + textures, shader.Name);
             var resources = images + textures + buffers + 1; // With the target of its color
             Assert.IsLessThanOrEqualTo(maxResources, resources, shader.Name);
@@ -139,9 +139,9 @@ public sealed class ShaderStructureTests
     public void TexturesOfAnArray_AreMarkedWhereTheyAreLoaded()
     {
         var count = 0;
-        foreach (var shader in typeof(CompiledShaders.Shaders).GetProperties().Where(static property => property.PropertyType == typeof(ReadOnlySpan<byte>)))
+        foreach (var shader in typeof(CompiledShaders.Shaders).GetProperties().Where(static property => property.PropertyType == typeof(byte[])))
         {
-            var (marked, unmarked, markedCopies) = CountLoadedTextures(shader.GetMethod!.CreateDelegate<GetCode>()());
+            var (marked, unmarked, markedCopies) = CountLoadedTextures(shader.GetMethod!.CreateDelegate<Func<byte[]>>()());
             Assert.AreEqual(0, markedCopies, $"{shader.Name}: a compiler of AMD loses the mark of a copy");
             if (shader.Name.StartsWith("Area", StringComparison.Ordinal))
             {
@@ -186,8 +186,6 @@ public sealed class ShaderStructureTests
         }
         return (marked, unmarked, markedCopies);
     }
-
-    private delegate ReadOnlySpan<byte> GetCode();
 
     // The textures and the buffers of a shader, without the set of the images. Two buffers can share a binding.
     private static (uint Textures, uint Buffers) CountOtherResources(ReadOnlySpan<byte> code)
