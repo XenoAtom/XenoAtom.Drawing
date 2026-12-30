@@ -115,7 +115,7 @@ If a frame needs too much space, `CellRenderer` can divide the view and draw it 
 
 **The lists of a finished frame are counted, not the calls that fill them.** So the loops over commands have no counters. What the lists cannot tell comes from numbers that the caches and the frames add up as they go: entries made, found again and removed, and layers and clips that were needed. The counter remembers these numbers from the start of a frame and takes the difference at its end.
 
-`GpuTimer` writes a timestamp before and after the commands of a frame, and reads them in a later one. A query keeps the time of an earlier frame until the GPU writes it again, and commands may never be submitted. So a time only counts if it is another one than before, and its two queries are used again when the recording is released.
+`GpuTimer` writes a timestamp before and after the commands of a frame, and reads them in a later one. A query keeps the time of an earlier frame until the GPU writes it again, and commands may never be submitted. So a time only counts if it is another one than before, and its two queries are used again when the recording is released. MoltenVK can show the times a moment after the commands have ended. So a released frame without a time keeps its queries for 8 more frames, and `GpuTimer` sorts a late time into its place.
 
 ## Cache lifetime
 

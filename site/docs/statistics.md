@@ -76,7 +76,7 @@ foreach (var time in times[..renderer.ReadGpuTimes(times)])
 }
 ```
 
-`ReadGpuTimes` never waits. The GPU draws a frame after you submit it, so its time comes some frames later. `FrameNumber` says which frame it was. To find its statistics again, keep them by the same number.
+`ReadGpuTimes` never waits. The GPU draws a frame after you submit it, so its time comes some frames later. This can also happen if you wait for the GPU first. `FrameNumber` says which frame it was. To find its statistics again, keep them by the same number.
 
 - **Each time comes once.** The renderer keeps the last 64 for you.
 - **Some frames have no time**, for example if you never submit their commands.

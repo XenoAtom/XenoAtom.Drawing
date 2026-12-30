@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Graphics;
@@ -189,7 +190,7 @@ public sealed class RenderStatisticsTests
         for (var i = 1; i <= 40; i++)
         {
             Draw(renderer, target, picture, s_options);
-            Assert.AreEqual(1, renderer.ReadGpuTimes(times), $"Frame {i}");
+            Assert.AreEqual(1, ReadGpuTimes(renderer, times, 1), $"Frame {i}");
             Assert.AreEqual(i, times[0].FrameNumber);
             Assert.AreEqual(renderer.FrameNumber, times[0].FrameNumber);
             Assert.IsTrue(times[0].Time >= TimeSpan.Zero && times[0].Time < TimeSpan.FromSeconds(10), $"{times[0]}");
@@ -212,7 +213,7 @@ public sealed class RenderStatisticsTests
             Assert.AreEqual(0, renderer.ReadGpuTimes(times));
             other.Reset();
             Draw(renderer, target, picture, s_options);
-            Assert.AreEqual(1, renderer.ReadGpuTimes(times));
+            Assert.AreEqual(1, ReadGpuTimes(renderer, times, 1));
             Assert.AreEqual(renderer.FrameNumber, times[0].FrameNumber);
         }
         GpuDevice.CheckMessages();
@@ -235,7 +236,7 @@ public sealed class RenderStatisticsTests
                 target.Record(commands, recording => renderer.Render(recording, target.Framebuffer, picture, s_options));
                 target.Submit<Vector4>(commands);
             }
-            Assert.AreEqual(GpuTimer.MaxFrames, renderer.ReadGpuTimes(times));
+            Assert.AreEqual(GpuTimer.MaxFrames, ReadGpuTimes(renderer, times, GpuTimer.MaxFrames));
             for (var i = 0; i < GpuTimer.MaxFrames; i++)
             {
                 Assert.AreEqual(i + 1, times[i].FrameNumber);
@@ -243,10 +244,11 @@ public sealed class RenderStatisticsTests
 
             // Another submission of the same commands is no other frame
             target.Submit<Vector4>(kept[0]);
+            GpuTarget.Device.WaitForIdle(); // The driver can show the new times late, and the queries are not free before
             Assert.AreEqual(0, renderer.ReadGpuTimes(times));
             kept[0].Reset();
             Draw(renderer, target, picture, s_options);
-            Assert.AreEqual(1, renderer.ReadGpuTimes(times));
+            Assert.AreEqual(1, ReadGpuTimes(renderer, times, 1));
             Assert.AreEqual(GpuTimer.MaxFrames + 3, times[0].FrameNumber);
         }
         finally
@@ -268,6 +270,7 @@ public sealed class RenderStatisticsTests
         {
             Draw(renderer, target, picture, s_options);
         }
+        GpuTarget.Device.WaitForIdle(); // With some drivers, the last times come a little after the end of the commands
         var times = new GpuFrameTime[10];
         var next = count - GpuTimer.MaxTimes + 1;
         while (renderer.ReadGpuTimes(times) is > 0 and var read)
@@ -279,6 +282,82 @@ public sealed class RenderStatisticsTests
         }
         Assert.AreEqual(count + 1, next);
         Assert.AreEqual(0, renderer.ReadGpuTimes([]));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ALateTime_ComesInItsOrder(bool allAreLate)
+    {
+        // MoltenVK can show the times of a frame a moment after the end of its commands
+        using var target = CreateTarget();
+        using var renderer = CreateTimedRenderer();
+        var picture = CountedPicture.Create(new CountedPicture.Letters());
+        var times = new GpuFrameTime[8];
+        renderer.GpuTimer!.IsLate = slot => allAreLate || slot == 0;
+        for (var i = 0; i < 4; i++)
+        {
+            Draw(renderer, target, picture, s_options);
+        }
+        renderer.GpuTimer.IsLate = null;
+        Assert.AreEqual(4, ReadGpuTimes(renderer, times, 4));
+        CollectionAssert.AreEqual(new long[] { 1, 2, 3, 4 }, times[..4].Select(static time => time.FrameNumber).ToArray());
+    }
+
+    [TestMethod]
+    public void ALateTime_IsNotTheOneOfTheNextFrame()
+    {
+        using var target = CreateTarget();
+        using var other = GpuTarget.Device.CreateCommandBuffer();
+        using var renderer = CreateTimedRenderer();
+        var picture = CountedPicture.Create(new CountedPicture.Letters());
+        var times = new GpuFrameTime[8];
+        for (var i = 0; i < GpuTimer.MaxFrames; i++)
+        {
+            Draw(renderer, target, picture, s_options);
+            Assert.AreEqual(1, ReadGpuTimes(renderer, times, 1));
+        }
+
+        // The time of one frame is late, and nobody submits those after it
+        renderer.GpuTimer!.IsLate = static _ => true;
+        Draw(renderer, target, picture, s_options);
+        var late = renderer.FrameNumber;
+        target.Commands.Reset();
+        Assert.AreEqual(0, renderer.ReadGpuTimes(times));
+        for (var i = 0; i < GpuTimer.MaxLateFrames - 1; i++)
+        {
+            target.Record(other, commands => renderer.Render(commands, target.Framebuffer, picture, s_options));
+            other.Reset();
+        }
+        renderer.GpuTimer.IsLate = null;
+        Assert.AreEqual(1, ReadGpuTimes(renderer, times, 1));
+        Assert.AreEqual(late, times[0].FrameNumber);
+        Assert.AreEqual(0, renderer.ReadGpuTimes(times));
+    }
+
+    [TestMethod]
+    public void TimesThatNeverCome_DoNotStopTheMeasuring()
+    {
+        using var target = CreateTarget();
+        using var renderer = CreateTimedRenderer();
+        var picture = CountedPicture.Create(new CountedPicture.Letters());
+        var times = new GpuFrameTime[2 * GpuTimer.MaxFrames];
+        renderer.GpuTimer!.IsLate = static _ => true;
+        for (var i = 0; i < 3 * GpuTimer.MaxFrames; i++)
+        {
+            Draw(renderer, target, picture, s_options);
+            Assert.AreEqual(0, renderer.ReadGpuTimes(times));
+        }
+        renderer.GpuTimer.IsLate = null;
+        Draw(renderer, target, picture, s_options);
+        GpuTarget.Device.WaitForIdle();
+        var count = renderer.ReadGpuTimes(times);
+        Assert.IsGreaterThan(0, count);
+        Assert.AreEqual(renderer.FrameNumber, times[count - 1].FrameNumber);
+        for (var i = 1; i < count; i++)
+        {
+            Assert.IsGreaterThan(times[i - 1].FrameNumber, times[i].FrameNumber);
+        }
     }
 
     [TestMethod]
@@ -303,7 +382,7 @@ public sealed class RenderStatisticsTests
             for (var i = 0; i < 9; i++)
             {
                 Draw(renderer, target, picture, s_options);
-                Assert.AreEqual(1, renderer.ReadGpuTimes(times));
+                Assert.AreEqual(1, ReadGpuTimes(renderer, times, 1));
                 all.Add(times[0].Time);
             }
             return all.Order().ElementAt(4);
@@ -395,6 +474,17 @@ public sealed class RenderStatisticsTests
         }
         renderer.MeasuresGpuTime = true;
         return renderer;
+    }
+
+    // Some drivers show the times a little after the end of the commands, so this waits for them
+    private static int ReadGpuTimes(VulkanRenderer renderer, GpuFrameTime[] times, int expectedCount)
+    {
+        var (count, watch) = (0, Stopwatch.StartNew());
+        while ((count += renderer.ReadGpuTimes(times.AsSpan(count))) < expectedCount && watch.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            Thread.Sleep(1);
+        }
+        return count;
     }
 
     private static GpuTarget CreateTarget() => new(CountedPicture.Size.Width, CountedPicture.Size.Height, hasDepth: true);
