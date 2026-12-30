@@ -6,14 +6,15 @@ namespace XenoAtom.Drawing.Benchmarks.Rendering;
 
 /// <summary>Whether the threads that help make a frame come too late when the computer is busy.</summary>
 /// <remarks>
-/// It draws small frames of an animation 120 times in a second, beside another process with busy threads. The time of a frame is only the work of the processor, so the
-/// late frames that come from the GPU or from the clock of the screen are not in it. One thread alone is what to compare with: its late frames come from the system,
+/// It draws small frames of an animation 120 times in a second, beside another process with busy threads. The time of a frame is only how long the renderer needs: not
+/// the recording, and not what comes late because of the GPU, the clock of the screen, or a thread that begins the frame too late. One thread alone is what to compare with: its late frames come from the system,
 /// which stops it too. Blocks of frames take turns, so that the other work of the computer is the same for all.
 /// </remarks>
 internal static class PaceStudy
 {
     private const int FramesPerSecond = 120;
     private const int FramesPerBlock = 60;
+    private const string Ready = "ready";
 
     /// <summary>Runs the study.</summary>
     /// <param name="arguments">Names with numbers: <c>--load</c>, <c>--curves</c> and <c>--seconds</c>.</param>
@@ -28,7 +29,7 @@ internal static class PaceStudy
         ];
         var blocks = Math.Max(seconds * FramesPerSecond / FramesPerBlock / turns.Length, 1);
 
-        using var others = load == 0 ? null : Process.Start(new ProcessStartInfo(Environment.ProcessPath!, ["busy", load.ToString(CultureInfo.InvariantCulture)]) { RedirectStandardInput = true });
+        using var others = load == 0 ? null : StartBusyThreads(load);
         try
         {
             var next = Stopwatch.GetTimestamp();
@@ -47,7 +48,7 @@ internal static class PaceStudy
 
         Console.WriteLine($"{Environment.ProcessorCount} processors, {load} busy threads besides the other programs, {curves} curves, {blocks * FramesPerBlock} frames for each row, in milliseconds");
         Console.WriteLine();
-        Console.WriteLine("| Work | Threads | Median | 90 % | 99 % | Worst | Frames above 2 ms | above 8 ms | Processor time of a frame |");
+        Console.WriteLine("| Work | Threads | Median | 90 % | 99 % | Worst | Frames above 2 ms | above 8 ms | Processor time with the recording |");
         Console.WriteLine("|---|--:|--:|--:|--:|--:|--:|--:|--:|");
         foreach (var turn in turns)
         {
@@ -59,6 +60,19 @@ internal static class PaceStudy
             var index = Array.IndexOf(arguments, name);
             return index < 0 ? value : int.Parse(arguments[index + 1], CultureInfo.InvariantCulture);
         }
+    }
+
+    private static Process StartBusyThreads(int count)
+    {
+        var info = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true };
+        if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        {
+            info.ArgumentList.Add(typeof(PaceStudy).Assembly.Location); // Started with "dotnet <file>.dll"
+        }
+        info.ArgumentList.Add("busy");
+        info.ArgumentList.Add(count.ToString(CultureInfo.InvariantCulture));
+        var process = Process.Start(info)!;
+        return process.StandardOutput.ReadLine() == Ready ? process : throw new InvalidOperationException("The process with the busy threads did not start.");
     }
 
     /// <summary>Keeps some threads busy until the input ends, which it also does when the study has crashed.</summary>
@@ -75,6 +89,7 @@ internal static class PaceStudy
                 }
             }) { IsBackground = true }.Start();
         }
+        Console.WriteLine(Ready);
         Console.In.ReadToEnd();
     }
 

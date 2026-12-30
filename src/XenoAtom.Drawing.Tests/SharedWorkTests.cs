@@ -148,19 +148,75 @@ public sealed class SharedWorkTests
     // A thread that waits with Thread.Yield can lose its processor for 10 ms on a busy computer, also when the helper is done after a microsecond. The state of the
     // thread says how it waits, whatever the speed of the computer.
     [TestMethod]
+    [OSCondition(OperatingSystems.Linux | OperatingSystems.OSX)]
     [Timeout(120_000)]
     public void WaitForAStoppedHelper_SleepsUntilItsEnd()
     {
-        using var work = new StoppedHelper();
+        var work = new StoppedHelper();
         var caller = new Thread(work.Run) { IsBackground = true };
         caller.Start();
         work.WaitForHelper();
-        Assert.IsTrue(SpinWait.SpinUntil(() => (caller.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0, TimeSpan.FromSeconds(30)), "It does not sleep");
-        Assert.IsFalse(work.HasReturned);
-        work.EndHelper();
+        try
+        {
+            AssertSleeps(caller);
+            Assert.IsFalse(work.HasReturned);
+        }
+        finally
+        {
+            work.EndHelper();
+        }
         caller.Join();
-        Assert.IsTrue(work.HasReturned);
         Assert.IsTrue(work.WasHelperDone);
+    }
+
+    private static void AssertSleeps(Thread thread)
+        => Assert.IsTrue(SpinWait.SpinUntil(() => (thread.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0, TimeSpan.FromSeconds(30)), "It does not sleep");
+
+    // Such a context, as WPF has one, could end the wait too early or draw with the same renderer in it.
+    [TestMethod]
+    [Timeout(120_000)]
+    public void WaitForAStoppedHelper_DoesNotCallTheSynchronizationContext()
+    {
+        var work = new StoppedHelper();
+        var context = new WaitingContext();
+        var isKept = false;
+        var caller = new Thread(() =>
+        {
+            SynchronizationContext.SetSynchronizationContext(context);
+            work.Run();
+            isKept = SynchronizationContext.Current == context;
+            SynchronizationContext.SetSynchronizationContext(null);
+        }) { IsBackground = true };
+        caller.Start();
+        work.WaitForHelper();
+        try
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                AssertSleeps(caller);
+            }
+        }
+        finally
+        {
+            work.EndHelper();
+        }
+        caller.Join();
+        Assert.IsTrue(work.WasHelperDone);
+        Assert.AreEqual(0, context.WaitCount);
+        Assert.IsTrue(isKept);
+    }
+
+    private sealed class WaitingContext : SynchronizationContext
+    {
+        public WaitingContext() => SetWaitNotificationRequired();
+
+        public int WaitCount { get; private set; }
+
+        public override int Wait(IntPtr[] waitHandles, bool waitAll, int millisecondsTimeout)
+        {
+            WaitCount++;
+            return WaitHelper(waitHandles, waitAll, millisecondsTimeout);
+        }
     }
 
     // The helper still uses what belongs to the caller, so an interruption must not end the wait.
@@ -168,7 +224,7 @@ public sealed class SharedWorkTests
     [Timeout(120_000)]
     public void Interruption_WaitsForTheHelperAndComesLater()
     {
-        using var work = new StoppedHelper();
+        var work = new StoppedHelper();
         var isInterruptedLater = false;
         var caller = new Thread(() =>
         {
@@ -184,10 +240,15 @@ public sealed class SharedWorkTests
         }) { IsBackground = true };
         caller.Start();
         work.WaitForHelper();
-        caller.Interrupt();
-        Assert.IsFalse(caller.Join(50));
-        Assert.IsFalse(work.HasReturned);
-        work.EndHelper();
+        try
+        {
+            caller.Interrupt();
+            Assert.IsFalse(caller.Join(50));
+        }
+        finally
+        {
+            work.EndHelper();
+        }
         caller.Join();
         Assert.IsTrue(work.WasHelperDone);
         Assert.IsTrue(isInterruptedLater);
@@ -202,6 +263,7 @@ public sealed class SharedWorkTests
         for (var i = 0; i < 3000; i++)
         {
             work.Run(TimeSpan.FromMicroseconds(i % 150));
+            Assert.IsFalse(work.IsHelperWorking);
         }
     }
 
@@ -359,7 +421,7 @@ public sealed class SharedWorkTests
     }
 
     // The helper is in its chunk until the test lets it go on, as when the system has stopped it.
-    private sealed class StoppedHelper() : SharedWork(maxHelpers: 1, costPerHelper: 1), IDisposable
+    private sealed class StoppedHelper() : SharedWork(maxHelpers: 1, costPerHelper: 1)
     {
         private readonly ManualResetEventSlim _hasHelper = new();
         private readonly ManualResetEventSlim _canEnd = new();
@@ -381,12 +443,6 @@ public sealed class SharedWorkTests
         public void WaitForHelper() => _hasHelper.Wait();
 
         public void EndHelper() => _canEnd.Set();
-
-        public void Dispose()
-        {
-            _hasHelper.Dispose();
-            _canEnd.Dispose();
-        }
 
         protected override void Work(int chunk, int worker)
         {
@@ -411,6 +467,9 @@ public sealed class SharedWorkTests
     {
         private TimeSpan _time;
         private volatile bool _hasHelper;
+        private volatile bool _isHelperWorking;
+
+        public bool IsHelperWorking => _isHelperWorking;
 
         public void Run(TimeSpan time)
         {
@@ -420,11 +479,18 @@ public sealed class SharedWorkTests
 
         protected override void Work(int chunk, int worker)
         {
-            _hasHelper |= worker != 0;
+            if (worker != 0)
+            {
+                (_isHelperWorking, _hasHelper) = (true, true);
+            }
             var start = Stopwatch.GetTimestamp();
             while (worker == 0 ? !_hasHelper && Stopwatch.GetElapsedTime(start).TotalMilliseconds < 1 : Stopwatch.GetElapsedTime(start) < _time)
             {
                 Thread.SpinWait(1);
+            }
+            if (worker != 0)
+            {
+                _isHelperWorking = false;
             }
         }
     }

@@ -19,8 +19,8 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
     /// <summary>The work for which it is worth to wake up a thread: about 50 µs. The unit is 10 ns.</summary>
     public const int DefaultCostPerHelper = 5000;
 
-    // Added to the number of chunks that are not done while the thread that asked sleeps.
-    private const int IsAsleep = 1 << 30;
+    // Added to the number of chunks that are not done while the thread that asked sleeps. It is the sign, so no number of chunks looks like it.
+    private const int IsAsleep = int.MinValue;
 
     // More than most chunks take: 50 µs. A busy system can wake up a thread many milliseconds after its signal, so it is worth to sleep only when a helper has been
     // stopped, or has a long chunk.
@@ -30,7 +30,7 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
 
     private Helper[] _helpers = [];
 
-    // Wakes up the thread that asked. Null until there are helpers.
+    // Wakes up the thread that asked. Null until there are helpers, and on Windows.
     private AutoResetEvent? _end;
     private Exception? _exception;
     private int _chunkCount;
@@ -100,6 +100,11 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
 
     private void AddHelpers(int count)
     {
+        if (_end is null && !OperatingSystem.IsWindows())
+        {
+            _end = new(false);
+            WaitForSignal(milliseconds: 0); // The first wait of a thread allocates. So it is this one, and not one in a later frame.
+        }
         var helpers = new Helper[count];
         _helpers.CopyTo(helpers);
         for (var i = _helpers.Length; i < count; i++)
@@ -107,11 +112,6 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
             helpers[i] = new(i + 1);
         }
         _helpers = helpers;
-        if (_end is null)
-        {
-            _end = new(false);
-            _end.WaitOne(0); // The first wait of a thread allocates. So it is this one, and not one in a later frame.
-        }
     }
 
     private void TakeChunks(int worker)
@@ -148,8 +148,8 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
         }
     }
 
-    // This must not call Thread.Yield, Thread.Sleep(0), or SpinWait.SpinOnce, which calls them. They give the processor to other programs, and on a busy computer
-    // it comes back after a time slice: 10 ms on macOS, also when the helpers are done after a microsecond. That is more than a frame.
+    // Thread.Yield, Thread.Sleep(0), and SpinWait.SpinOnce, which calls them, give the processor to other programs. On a busy computer it comes back after a time
+    // slice: 10 ms on macOS, also when the helpers are done after a microsecond. That is more than a frame.
     private void WaitForHelpers()
     {
         if (Volatile.Read(ref _unfinishedChunks) == 0)
@@ -166,6 +166,17 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
             }
         }
         while (Stopwatch.GetTimestamp() - start < s_timeBeforeSleep);
+
+        if (OperatingSystem.IsWindows())
+        {
+            // The thread of a window often is in a single-threaded apartment. There, each wait of .NET can call other code of the program, which could draw with the
+            // same renderer in the middle of this frame.
+            while (Volatile.Read(ref _unfinishedChunks) != 0)
+            {
+                Thread.Yield();
+            }
+            return;
+        }
         SleepUntilEnd();
     }
 
@@ -180,7 +191,7 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
         {
             try
             {
-                _end!.WaitOne();
+                WaitForSignal(Timeout.Infinite);
                 break;
             }
             catch (ThreadInterruptedException)
@@ -192,6 +203,21 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
         if (isInterrupted)
         {
             Thread.CurrentThread.Interrupt();
+        }
+    }
+
+    // A SynchronizationContext can ask to do the waits of its thread itself. Then it could end this one with an exception, or call other code of the program.
+    private void WaitForSignal(int milliseconds)
+    {
+        var context = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        try
+        {
+            _end!.WaitOne(milliseconds);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(context);
         }
     }
 
