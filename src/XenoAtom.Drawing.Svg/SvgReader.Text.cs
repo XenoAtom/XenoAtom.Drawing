@@ -351,6 +351,7 @@ internal sealed partial class SvgReader
         {
             if (node is string text)
             {
+                _context.Spend(4);
                 foreach (var rune in text.EnumerateRunes())
                 {
                     _context.Spend(StepsOfLetter);
@@ -412,7 +413,6 @@ internal sealed partial class SvgReader
             {
                 return;
             }
-            _context.Spend(text.Length);
             var values = SvgText.SplitList(text);
             for (var i = 0; i < values.Length && first + i < letters.Count; i++)
             {

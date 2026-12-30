@@ -7,8 +7,8 @@ namespace XenoAtom.Drawing.Svg;
 // Filters: each step becomes a LayerFilter in the space of the node, which reads the ones before it.
 internal sealed partial class SvgPainter
 {
-    /// <summary>How many steps a layer can have. The library allows a few more, for what a step adds.</summary>
-    private const int MaxFilterSteps = 200;
+    /// <summary>How many steps a layer can have. The library allows 256.</summary>
+    private const int MaxFilterSteps = 250;
 
     /// <summary>How many inputs all steps of a layer can have.</summary>
     private const int MaxFilterInputs = 500;
@@ -49,23 +49,23 @@ internal sealed partial class SvgPainter
             {
                 return false;
             }
-            if (name.SequenceEqual("url"))
+            if (name.Equals("url", StringComparison.OrdinalIgnoreCase))
             {
                 if (!SvgText.TryParseLink(start[..^rest.Length].ToString(), out var id, out _) || reader.Find(id) is not { IsSvg: true, Name: "filter" } filter)
                 {
                     return false;
                 }
-                // It cuts what it gets, and can take the alpha of it
-                (stepCount, inputCount) = (stepCount + 2, inputCount + 2);
+                // It cuts what it gets, and can take the alpha of it, or nothing for an input that is left out
+                (stepCount, inputCount) = (stepCount + 3, inputCount + 2);
                 foreach (var element in filter.Elements)
                 {
-                    _context.Spend(SvgContext.StepsOfElement + element.Nodes.Count);
+                    _context.Spend(SvgContext.StepsOfElement + 4 * element.Nodes.Count);
                     stepCount++;
                     inputCount += Math.Max(2, element.Nodes.Count);
                 }
                 steps.Add(input => CreateFilter(filter, node, input));
             }
-            else if (CreateFunction(name.ToString(), values.Trim(SvgText.Spaces).ToString(), style) is { } step)
+            else if (CreateFunction(name.ToString().ToLowerInvariant(), values.Trim(SvgText.Spaces).ToString(), style) is { } step)
             {
                 steps.Add(step);
                 stepCount++;
@@ -188,7 +188,7 @@ internal sealed partial class SvgPainter
 
         var results = new Dictionary<string, LayerFilter>();
         LayerFilter graphic = new CropFilter(region) { Input = source }, last = graphic;
-        LayerFilter? alpha = null;
+        LayerFilter? alpha = null, nothing = null;
         foreach (var step in elements)
         {
             var name = step.Name;
@@ -261,7 +261,7 @@ internal sealed partial class SvgPainter
             LayerFilter OmitInput(SvgElement element, string attribute)
             {
                 _context.Omit($"the input '{element[attribute]}' of a filter", element.Line);
-                return new FloodFilter(Colors.Transparent) { Region = region };
+                return nothing ??= new FloodFilter(Colors.Transparent) { Region = region };
             }
 
             // The last function of a channel counts
@@ -337,7 +337,7 @@ internal sealed partial class SvgPainter
         var order = step["order"] is null ? new(3, 3) : GetTwoNumbers(step, "order") ?? default;
         var kernel = SvgText.ParseNumbers(step["kernelMatrix"], out _);
         var (columns, rows) = ((int)order.Width, (int)order.Height);
-        if (columns != order.Width || rows != order.Height || columns <= 0 || rows <= 0 || kernel.Length != columns * rows)
+        if (columns != order.Width || rows != order.Height || columns <= 0 || rows <= 0 || kernel.Length != (long)columns * rows)
         {
             return new CropFilter(area) { Input = input };
         }

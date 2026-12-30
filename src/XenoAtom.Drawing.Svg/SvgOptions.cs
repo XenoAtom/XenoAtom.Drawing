@@ -75,11 +75,14 @@ public sealed class SvgOptions
         }
     } = 32 << 20;
 
-    /// <summary>Gets the largest amount of work for a file, in elements.</summary>
-    /// <value>The default is 250,000. The slowest files that we know take about a second with it, and some hundred megabytes.</value>
+    /// <summary>Gets the largest amount of work for a file. One is about an empty element.</summary>
+    /// <value>
+    /// The default is 250,000. It is enough for about 90,000 shapes with some attributes. The slowest files that we know take a second or two with it, and some
+    /// hundred megabytes.
+    /// </value>
     /// <remarks>
     /// This is a measure of work and not an exact count. An element counts each time it is drawn, so one <c>use</c> counts as all that it repeats. Work that takes longer
-    /// than an element does counts as several ones, such as long texts and style sheets with many rules. Each file also costs a few elements by itself.
+    /// than an element does counts as several ones, such as attributes, long texts and style sheets with many rules. Each file also costs a few by itself.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
     public int MaxElements

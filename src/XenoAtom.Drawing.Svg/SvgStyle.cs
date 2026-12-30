@@ -98,9 +98,12 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
     {
         for (var search = new Search(this, name); search.TryGetNext(out _, out var text);)
         {
-            if (words.Contains(text))
+            foreach (var word in words)
             {
-                return text;
+                if (word.Equals(text, StringComparison.OrdinalIgnoreCase))
+                {
+                    return word;
+                }
             }
         }
         return words[0];
@@ -134,7 +137,11 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
         public bool TryGetNext([NotNullWhen(true)] out SvgStyle? style, out string text)
         {
             var context = start._context;
-            _value = _value?.Weaker;
+            if (_value is not null)
+            {
+                context.Spend(16); // It was not valid, and there can be very many
+                _value = _value.Weaker;
+            }
             var goesUp = _isInherited;
             var levels = 0;
             while (true)
@@ -161,7 +168,7 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
                 }
                 if (_value.Text is not ("inherit" or "unset" or "revert" or "revert-layer"))
                 {
-                    context.Spend(_value.Text.Length > 64 ? levels + _value.Text.Length : levels);
+                    context.Spend(1 + levels + (_value.Text.Length > 64 ? _value.Text.Length : 0));
                     (style, text) = (_style!, _value.Text);
                     return true;
                 }

@@ -53,6 +53,16 @@ public sealed class SvgPictureTests
     }
 
     [TestMethod]
+    [DataRow("utf-32")]
+    [DataRow("utf-32BE")]
+    public void Encoding_ThatIsNotKnown_IsNamed(string name)
+    {
+        var encoding = Encoding.GetEncoding(name);
+        byte[] data = [.. encoding.GetPreamble(), .. encoding.GetBytes("<svg/>")];
+        Assert.Contains("utf-32", Assert.ThrowsExactly<InvalidDataException>(() => SvgPicture.Parse(data)).Message);
+    }
+
+    [TestMethod]
     public void Load_ReadsAFile()
     {
         var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.svg");
@@ -88,6 +98,9 @@ public sealed class SvgPictureTests
     [DataRow("""<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg"></s:svg>""")]
     [DataRow("<svg><title>\u0001</title></svg>")]
     [DataRow("<svg><text>&#1;</text></svg>")]
+    [DataRow("""<svg xmlns:a="b" xmlns:a="c"/>""")]
+    [DataRow("""<svg xmlns:a="b"><a:b:c/></svg>""")]
+    [DataRow("""<svg xmlns:a="b"><a:/></svg>""")]
     public void DamagedFiles_AreRefused(string text)
     {
         Assert.IsFalse(SvgPicture.TryParse(text, SvgOptions.Default, out var picture, out var error));

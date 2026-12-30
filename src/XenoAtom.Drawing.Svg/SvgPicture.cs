@@ -62,7 +62,8 @@ public sealed class SvgPicture
 
     /// <summary>Loads an SVG file.</summary>
     /// <param name="path">The path of the file.</param>
-    /// <exception cref="ArgumentException"><paramref name="path"/> is <see langword="null"/>, empty or not a path.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="path"/> is empty or not a path.</exception>
     /// <exception cref="IOException">The file does not exist or cannot be read.</exception>
     /// <exception cref="UnauthorizedAccessException">The file must not be read, or is a folder.</exception>
     /// <exception cref="InvalidDataException">The file is damaged or no SVG, or needs more than <see cref="SvgOptions.Default"/> allows.</exception>
@@ -71,8 +72,8 @@ public sealed class SvgPicture
     /// <summary>Loads an SVG file.</summary>
     /// <param name="path">The path of the file.</param>
     /// <param name="options">The fonts, the color, the images of other files, and the limits.</param>
-    /// <exception cref="ArgumentException"><paramref name="path"/> is <see langword="null"/>, empty or not a path.</exception>
-    /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> or <paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="path"/> is empty or not a path.</exception>
     /// <exception cref="IOException">The file does not exist or cannot be read.</exception>
     /// <exception cref="UnauthorizedAccessException">The file must not be read, or is a folder.</exception>
     /// <exception cref="InvalidDataException">The file is damaged or no SVG, or needs more than the options allow.</exception>
@@ -133,12 +134,12 @@ public sealed class SvgPicture
     }
 
     /// <summary>Reads the bytes of an SVG file.</summary>
-    /// <param name="data">The bytes, in UTF-8, UTF-16 or Latin 1.</param>
+    /// <param name="data">The bytes, in UTF-8, UTF-16 or Latin 1. Bytes that are no character become <c>U+FFFD</c>.</param>
     /// <exception cref="InvalidDataException">The file is damaged or no SVG, or needs more than <see cref="SvgOptions.Default"/> allows.</exception>
     public static SvgPicture Parse(ReadOnlySpan<byte> data) => Parse(data, SvgOptions.Default);
 
     /// <summary>Reads the bytes of an SVG file.</summary>
-    /// <param name="data">The bytes, in UTF-8, UTF-16 or Latin 1.</param>
+    /// <param name="data">The bytes, in UTF-8, UTF-16 or Latin 1. Bytes that are no character become <c>U+FFFD</c>.</param>
     /// <param name="options">The fonts, the color, the images of other files, and the limits.</param>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidDataException">The file is damaged or no SVG, or needs more than the options allow.</exception>
@@ -169,7 +170,7 @@ public sealed class SvgPicture
     }
 
     /// <summary>Reads the bytes of an SVG file, if it is one.</summary>
-    /// <param name="data">The bytes, in UTF-8, UTF-16 or Latin 1.</param>
+    /// <param name="data">The bytes, in UTF-8, UTF-16 or Latin 1. Bytes that are no character become <c>U+FFFD</c>.</param>
     /// <param name="options">The fonts, the color, the images of other files, and the limits.</param>
     /// <param name="picture">The picture, or <see langword="null"/>.</param>
     /// <param name="error">What is wrong, for a person, or <see langword="null"/>.</param>
@@ -203,6 +204,8 @@ public sealed class SvgPicture
     {
         switch (data)
         {
+            case [0xFF, 0xFE, 0, 0, ..] or [0, 0, 0xFE, 0xFF, ..]:
+                throw CreateUnknownEncoding("utf-32");
             case [0xEF, 0xBB, 0xBF, ..]:
                 return Encoding.UTF8.GetString(data[3..]);
             case [0xFF, 0xFE, ..]:
@@ -233,7 +236,9 @@ public sealed class SvgPicture
         {
             "utf-8" or "utf8" or "us-ascii" or "ascii" => Encoding.UTF8.GetString(data),
             "iso-8859-1" or "latin1" => Encoding.Latin1.GetString(data),
-            _ => throw new InvalidDataException($"The SVG file has the encoding '{name}'. Decode it, and give the text to {nameof(Parse)}."),
+            _ => throw CreateUnknownEncoding(name),
         };
     }
+
+    private static InvalidDataException CreateUnknownEncoding(string name) => new($"The SVG file has the encoding '{name}'. Decode it, and give the text to {nameof(Parse)}.");
 }

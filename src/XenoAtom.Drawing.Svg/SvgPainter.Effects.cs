@@ -176,7 +176,8 @@ internal sealed partial class SvgPainter
         var own = GetFirst<Matrix3x2F64?>(chain, "patternTransform", text => SvgText.TryParseTransform(text, style, out var value) ? value : null) ?? Matrix3x2F64.Identity;
         var transform = SvgReader.GetTransform(style, "", node.Viewport, own);
         var source = chain.Find(static item => item.Elements.Any());
-        if (tile.IsEmpty || !tile.IsFinite || source is null || Contains(_open, element) || !transform.TryInvert(out var inverse))
+        var toTarget = transform * matrix * toPixels;
+        if (tile.IsEmpty || !SvgReader.IsFinite(tile) || !toTarget.IsFinite || source is null || Contains(_open, element) || !transform.TryInvert(out var inverse))
         {
             return;
         }
@@ -208,9 +209,13 @@ internal sealed partial class SvgPainter
         const double error = 1e-6;
         var (left, right) = (Math.Floor((covered.Left - tile.Left) / tile.Width + error), Math.Ceiling((covered.Right - tile.Left) / tile.Width - error));
         var (top, bottom) = (Math.Floor((covered.Top - tile.Top) / tile.Height + error), Math.Ceiling((covered.Bottom - tile.Top) / tile.Height - error));
+        var (columns, rows) = (right - left, bottom - top);
+        if (columns < 1 || rows < 1)
+        {
+            return;
+        }
         var isCut = SvgReader.ClipsContent(style);
-        var toTarget = transform * matrix * toPixels;
-        if (isCut && !((right - left) * (bottom - top) <= 1))
+        if (isCut && !(columns * rows <= 1))
         {
             if (GetTileImage(new(element, tile, GetTilePixels(tile, toTarget), content, size), source) is not { } image)
             {
@@ -233,7 +238,7 @@ internal sealed partial class SvgPainter
             }
             return;
         }
-        if (!((right - left) * (bottom - top) <= MaxTiles))
+        if (!(columns * rows <= MaxTiles))
         {
             style.Omit("a pattern with very many tiles that reach into each other");
             return;
@@ -251,12 +256,13 @@ internal sealed partial class SvgPainter
 
         void DrawTiles()
         {
-            for (var y = top; y < bottom; y++)
+            // A tile can be so far away that one more is the same number, so the numbers of the tiles do not count them
+            for (var row = 0; row < rows; row++)
             {
-                for (var x = left; x < right; x++)
+                for (var column = 0; column < columns; column++)
                 {
-                    _context.Spend(steps);
-                    recorder.Draw(picture, Matrix3x2F64.CreateTranslation(x * tile.Width, y * tile.Height) * transform * matrix);
+                    _context.Spend(16 + steps);
+                    recorder.Draw(picture, Matrix3x2F64.CreateTranslation((left + column) * tile.Width, (top + row) * tile.Height) * transform * matrix);
                 }
             }
         }

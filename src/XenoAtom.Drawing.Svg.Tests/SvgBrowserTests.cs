@@ -20,6 +20,20 @@ public sealed class SvgBrowserTests
     [DataRow("fill='rgb(100% 0 0)'", "ff0000")]
     [DataRow("fill='rgb(none 255 0 / 100%)'", "00ff00")]
     [DataRow("fill='rgb(100%, 0, 0)'", "0000ff")] // With commas, all are of one kind. So it is not valid, and the color is inherited
+    [DataRow("fill='RED'", "ff0000")]
+    [DataRow("fill='red' style='display:NONE'", "-")]
+    [DataRow("fill='red' display='None'", "-")]
+    [DataRow("style='fill:red;fill:INHERIT'", "0000ff")]
+    [DataRow("fill='hsl(1e39, 50%, 0%)'", "000000")]
+    [DataRow("fill='rgb(255 0 0 / 1)'", "ff0000")]
+    [DataRow("fill='rgb(255 / 0 / 0)'", "0000ff")]
+    [DataRow("fill='rgb(255, 0, 0 / 1)'", "0000ff")]
+    [DataRow("fill='rgb(255 0 0 1)'", "0000ff")]
+    [DataRow("style='font-family:\"a;b\";fill:red'", "ff0000")]
+    [DataRow("style='font-family:\"/*\";fill:red'", "ff0000")]
+    [DataRow("style='marker:url(a;b);fill:red'", "ff0000")]
+    [DataRow("style='font-family:\"a;fill:red'", "0000ff")] // A text without an end goes on to the end of the line
+    [DataRow("style='font-family:\"a&#10;b;fill:red'", "ff0000")]
     public void Values_AreReadAsInABrowser(string attributes, string color)
         => Assert.AreEqual(color, SvgFile.Draw($"<g fill='#00f'><rect width='100' height='100' {attributes}/></g>").GetHex(50, 50));
 
@@ -28,6 +42,53 @@ public sealed class SvgBrowserTests
     [DataRow("grayscale(300%) invert(2) invert(200%) sepia(0)")]
     public void FilterFunction_IsAtMostOne(string filter)
         => Assert.AreEqual(128.0, SvgFile.Draw($"<rect width='100' height='100' fill='gray' fill-opacity='0.5' filter='{filter}'/>")[50, 50].A, 1.0);
+
+    [TestMethod]
+    [DataRow("rect { font-family: \"a}b\"; fill: red }", "ff0000")]
+    [DataRow("rect[class='/*'] { fill: red }", "ff0000")]
+    [DataRow("/* ' */ rect { fill: red } /* ' */", "ff0000")]
+    [DataRow("@media x { a { b: '}' } } rect { fill: red }", "ff0000")]
+    [DataRow("rect[class = \"/*\"] { fill: red }", "ff0000")]
+    [DataRow("rect[ class ] { fill: red }", "ff0000")]
+    [DataRow("rect[class='/*' i] { fill: red }", "000000")]
+    [DataRow("rect[id=\"a,b]\"], g { fill: red }", "ff0000")]
+    [DataRow("#b, .\U0001F600 { fill: red }", "ff0000")]
+    [DataRow("> rect { fill: red }", "000000")]
+    [DataRow("rect > { fill: red }", "000000")]
+    [DataRow("svg > rect { fill: red }", "ff0000")]
+    public void Selectors_AreReadAsInABrowser(string sheet, string color)
+    {
+        var classes = sheet.Contains("\U0001F600") ? "\U0001F600" : "/*";
+        Assert.AreEqual(color, SvgFile.Draw($"<style>{sheet.Replace("<", "&lt;")}</style><rect id='a,b]' class='{classes}' width='100' height='100'/>").GetHex(50, 50));
+    }
+
+    [TestMethod]
+    [DataRow("fill='URL(#a)'")]
+    [DataRow("fill='url( \"#a\" )'")]
+    [DataRow("fill='url(&apos;#b)c&apos;) blue'")]
+    [DataRow("filter='URL(#f)'")]
+    [DataRow("filter='Invert(0) OPACITY(1)' fill='red'")]
+    public void Links_AreReadAsInABrowser(string attribute)
+    {
+        var svg = SvgFile.Read($"<linearGradient id='a'><stop stop-color='red'/></linearGradient><linearGradient id='b)c'><stop stop-color='red'/></linearGradient><filter id='f'><feFlood flood-color='red'/></filter><rect width='100' height='100' {attribute}/>");
+        Assert.AreEqual("ff0000", SvgFile.Draw(svg).GetHex(50, 50));
+        Assert.IsTrue(svg.Omissions.IsEmpty);
+    }
+
+    [TestMethod]
+    public void Link_CanHaveSpacesAround()
+        => Assert.AreEqual("ff0000", SvgFile.Draw("<defs><rect id='a' width='100' height='100' fill='red'/></defs><use href=' #a\n'/>").GetHex(50, 50));
+
+    [TestMethod]
+    [DataRow("20px / 30px")]
+    [DataRow("20px/30px")]
+    [DataRow("20px")]
+    public void Font_WithoutAFamily_IsNotValid(string font)
+    {
+        var svg = SvgFile.Read($"<text y='50' font-size='30' font-family='Noto Sans' style='font:{font}'>AA</text>");
+        CollectionAssert.AreEqual(SvgFile.Draw("<text y='50' font-size='30' font-family='Noto Sans'>AA</text>").Values, SvgFile.Draw(svg).Values);
+        Assert.IsTrue(svg.Omissions.IsEmpty);
+    }
 
     [TestMethod]
     [DataRow("media='print'", "000000")]

@@ -130,10 +130,7 @@ internal sealed partial class SvgReader : IDisposable
     /// <summary>Gets the element to which another one refers.</summary>
     public SvgElement? GetTarget(SvgElement element)
     {
-        if (element.Link is not { } link)
-        {
-            return null;
-        }
+        var link = element.Link;
         if (link is ['#', ..])
         {
             return Find(link[1..]);
@@ -314,7 +311,7 @@ internal sealed partial class SvgReader : IDisposable
     public SvgNode? ReadStepImage(SvgElement step, SizeF64 viewport, RectF64 rect)
     {
         var style = GetStyle(step);
-        if (step.Link is null or ['#', ..])
+        if (step.Link is "" or ['#', ..])
         {
             return GetTarget(step) is { } target && ReadUse(step, target, style, viewport) is { } content ? new() { Transform = GetPlace(step, style, viewport), Viewport = viewport, Children = [content] } : null;
         }
@@ -358,7 +355,7 @@ internal sealed partial class SvgReader : IDisposable
     /// <summary>Gets the image to which an element links.</summary>
     private SvgImage? GetImage(SvgElement element)
     {
-        if (element.Link is not { } link || link is "" or ['#', ..])
+        if (element.Link is var link && link is "" or ['#', ..])
         {
             return null;
         }
@@ -537,13 +534,16 @@ internal sealed partial class SvgReader : IDisposable
 
     public static RectF64? GetViewBox(SvgElement element)
         => element["viewBox"] is { } text && SvgText.ParseNumbers(text, out var isWhole) is [var x, var y, >= 0 and var width, >= 0 and var height] && isWhole
-            ? RectF64.FromSize(x, y, width, height) : null;
+           && RectF64.FromSize(x, y, width, height) is var box && IsFinite(box) ? box : null;
+
+    /// <summary>Gets whether a rectangle has a size too. Two finite sides can be too far from each other for that.</summary>
+    public static bool IsFinite(RectF64 rect) => rect.IsFinite && double.IsFinite(rect.Width) && double.IsFinite(rect.Height);
 
     private SvgShape? ReadShape(SvgElement element, SvgStyle style, SizeF64 viewport)
     {
         if (element.Name is "path" or "polyline" or "polygon")
         {
-            element.Shape ??= element.Name == "path" ? ReadPath(element["d"]) : ReadPolygon(element);
+            element.Shape ??= element.Name == "path" ? ReadPath(element.Find("d")) : ReadPolygon(element);
             return element.Shape;
         }
 
@@ -602,7 +602,7 @@ internal sealed partial class SvgReader : IDisposable
 
     private static SvgShape ReadPolygon(SvgElement element)
     {
-        var numbers = SvgText.ParseNumbers(element["points"], out _);
+        var numbers = SvgText.ParseNumbers(element.Find("points"), out _);
         if (numbers.Length < 4)
         {
             return SvgShape.Empty;

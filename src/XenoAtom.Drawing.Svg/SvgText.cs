@@ -20,6 +20,72 @@ internal static class SvgText
     /// <summary>Splits a text at its spaces and commas.</summary>
     public static string[] SplitList(string text) => text.Split([' ', ',', '\t', '\r', '\n', '\f'], StringSplitOptions.RemoveEmptyEntries);
 
+    /// <summary>
+    /// Finds a letter of CSS that means something: not one in a text between quotes, in parentheses, or after a <c>\</c>. A text without an end is none, as it ends with its line.
+    /// </summary>
+    /// <returns>The place of the first one, or -1.</returns>
+    public static int IndexOfOutside(ReadOnlySpan<char> text, params ReadOnlySpan<char> letters)
+    {
+        var depth = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var letter = text[i];
+            if (depth == 0 && letters.Contains(letter))
+            {
+                return i;
+            }
+            switch (letter)
+            {
+                case '\\':
+                    i++;
+                    break;
+                case '"' or '\'':
+                    i += GetQuotedLength(text[i..]) - 1;
+                    break;
+                case '(':
+                    depth++;
+                    break;
+                case ')':
+                    depth = Math.Max(0, depth - 1);
+                    break;
+            }
+        }
+        return -1;
+    }
+
+    /// <summary>Gets the length of a text with its quotes. One without an end goes on to the end of its line.</summary>
+    /// <param name="text">What starts with a quote.</param>
+    public static int GetQuotedLength(ReadOnlySpan<char> text)
+    {
+        for (var i = 1; i < text.Length; i++)
+        {
+            if (text[i] == text[0])
+            {
+                return i + 1;
+            }
+            if (text[i] is '\n' or '\r' or '\f')
+            {
+                return i;
+            }
+            i += text[i] == '\\' ? 1 : 0;
+        }
+        return text.Length;
+    }
+
+    /// <summary>Gets a value as CSS compares it: a single word is in small letters. Others can have names in them, so they stay as they are.</summary>
+    public static string GetValue(ReadOnlySpan<char> text)
+    {
+        text = text.Trim(Spaces);
+        foreach (var letter in text)
+        {
+            if (!char.IsAsciiLetter(letter) && letter != '-')
+            {
+                return text.ToString();
+            }
+        }
+        return text.ContainsAnyInRange('A', 'Z') ? text.ToString().ToLowerInvariant() : text.ToString();
+    }
+
     /// <summary>Reads a number at the start of a text, and removes it from there.</summary>
     public static bool TryReadNumber(ref ReadOnlySpan<char> text, out double value)
     {
@@ -150,11 +216,12 @@ internal static class SvgText
     {
         (id, rest) = ("", "");
         var link = text.AsSpan().TrimStart(Spaces);
-        if (!TryReadFunction(ref link, out var name, out var target) || !name.SequenceEqual("url"))
+        if (!TryReadFunction(ref link, out var name, out var target) || !name.Equals("url", StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
-        target = target.Trim(Spaces + "\"'");
+        target = target.Trim(Spaces);
+        target = target is ['"' or '\'', ..] && target[^1] == target[0] && target.Length > 1 ? target[1..^1].Trim(Spaces) : target;
         if (target is not ['#', ..] || target.IndexOfAny('"', '\'') >= 0)
         {
             return false;
@@ -184,6 +251,11 @@ internal static class SvgText
         var depth = 0;
         for (var i = start; i < text.Length; i++)
         {
+            if (text[i] is '"' or '\'')
+            {
+                i += GetQuotedLength(text[i..]) - 1;
+                continue;
+            }
             depth += text[i] switch { '(' => 1, ')' => -1, _ => 0 };
             if (depth == 0)
             {
@@ -266,10 +338,19 @@ internal static class SvgText
         Span<double> numbers = stackalloc double[4];
         Span<bool> isPercentage = stackalloc bool[4];
         var hasCommas = values.Contains(','); // The older way to write it, in which the parts have to be of one kind
+        var slash = values.IndexOf('/');
+        if (hasCommas && slash >= 0)
+        {
+            return false;
+        }
         var count = 0;
         foreach (var range in values.SplitAny(",/ \t\r\n\f"))
         {
             var part = values[range];
+            if (slash >= 0 && range.Start.Value == slash + 1 && count != 3)
+            {
+                return false;
+            }
             if (part.IsEmpty)
             {
                 continue;
@@ -286,9 +367,9 @@ internal static class SvgText
             }
             count++;
         }
-        if (count < 3)
+        if (count < 3 || (!hasCommas && count == 4 != slash >= 0))
         {
-            return false;
+            return false; // Without commas, the alpha comes after a slash
         }
 
         var alpha = (float)Math.Clamp(count == 3 ? 1 : isPercentage[3] ? numbers[3] / 100 : numbers[3], 0, 1);
@@ -300,7 +381,7 @@ internal static class SvgText
         }
         if (!isRgb && !isPercentage[0] && (!hasCommas || (isPercentage[1] && isPercentage[2])))
         {
-            color = Color.FromHsl((float)numbers[0], (float)Math.Clamp(numbers[1] / 100, 0, 1), (float)Math.Clamp(numbers[2] / 100, 0, 1), alpha);
+            color = Color.FromHsl(numbers[0] % 360, Math.Clamp(numbers[1] / 100, 0, 1), Math.Clamp(numbers[2] / 100, 0, 1), alpha);
             return true;
         }
         return false;

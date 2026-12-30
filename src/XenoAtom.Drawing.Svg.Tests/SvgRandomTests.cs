@@ -14,7 +14,7 @@ public sealed partial class SvgRandomTests
     private static readonly TimeSpan s_limit = TimeSpan.FromSeconds(20);
 
     private static readonly string[] s_numbers =
-        ["0", "-1", "1e308", "-1e308", "1e-308", "1e39", "4e9", "2147483648", "-2147483649", "NaN", "Infinity", "1e999", "0.000001", "100000", "1000000%", "-50%", "1e20em", "", " ", "1,2,3"];
+        ["0", "-1", "1e308", "-1e308", "1e-308", "5e153", "-1e160", "1e-100", "1e17", "1e39", "4e9", "2147483648", "-2147483649", "NaN", "Infinity", "1e999", "0.000001", "100000", "1000000%", "-50%", "1e20em", "", " ", "1,2,3"];
 
     private static readonly SvgOptions s_options = new() { Fonts = SvgFile.Fonts, MaxLength = 1 << 20, MaxElements = 5_000, MaxImageBytes = 1 << 24 };
 

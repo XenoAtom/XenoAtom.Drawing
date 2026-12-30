@@ -100,7 +100,7 @@ The defaults of `SvgOptions` limit the time and the memory that a file can take,
 | Option | Default |
 | :--- | :--- |
 | `MaxLength` | 32 MiB of text |
-| `MaxElements` | The work of 250,000 elements. One counts each time it is drawn, also through `use` |
+| `MaxElements` | 250,000 units of work, enough for about 90,000 shapes. What a `use` repeats counts each time |
 | `MaxImageBytes` | 256 MiB of pixels |
 
 A small file can still be slow to draw, for example with many large blurs. Give its picture a limit for the work of a frame, here for a target of 800 by 600 pixels:

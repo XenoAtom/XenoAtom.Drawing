@@ -4,14 +4,22 @@
 
 namespace XenoAtom.Drawing.Svg;
 
-/// <summary>An element of the file. The tree does not change after it is read.</summary>
+/// <summary>
+/// An element of the file. The tree does not change after it is read. A <c>use</c> or a link can read the same element very often, so what takes time here
+/// counts as work: all that reads a long value or many elements pays for it, and cannot forget to.
+/// </summary>
+/// <param name="context">Where the work counts.</param>
 /// <param name="name">The name without its prefix.</param>
 /// <param name="isSvg">Whether it is an element of SVG. Others are only there because a selector can name them, and something of SVG can be in them.</param>
 /// <param name="parent">The element around it, or <c>null</c> for the root.</param>
 /// <param name="line">The line in the file, from 1.</param>
-internal sealed class SvgElement(string name, bool isSvg, SvgElement? parent, int line)
+internal sealed class SvgElement(SvgContext context, string name, bool isSvg, SvgElement? parent, int line)
 {
+    /// <summary>How many letters a value can have, and how many attributes an element, before they count as work.</summary>
+    private const int FreeLength = 64;
+
     private List<object>? _nodes;
+    private string? _link;
 
     public string Name { get; } = name;
 
@@ -34,6 +42,7 @@ internal sealed class SvgElement(string name, bool isSvg, SvgElement? parent, in
         {
             foreach (var node in Nodes)
             {
+                context.Spend(4);
                 if (node is SvgElement { IsSvg: true } element)
                 {
                     yield return element;
@@ -42,24 +51,34 @@ internal sealed class SvgElement(string name, bool isSvg, SvgElement? parent, in
         }
     }
 
-    /// <summary>Gets an attribute, or <c>null</c> if it is missing.</summary>
+    /// <summary>Gets an attribute, or <c>null</c> if it is missing. A long one counts as the work to read it.</summary>
     public string? this[string name]
     {
         get
         {
-            foreach (var attribute in Attributes)
+            var value = Find(name);
+            if (value is { Length: > FreeLength })
             {
-                if (attribute.Name == name)
-                {
-                    return attribute.Value;
-                }
+                context.Spend(2 * value.Length);
             }
-            return null;
+            return value;
         }
     }
 
-    /// <summary>Gets to which element or file it links. The attribute without a prefix is the newer one, and counts first.</summary>
-    public string? Link => this["href"] ?? this["xlink:href"];
+    /// <summary>Gets to which element or file it links, or an empty text. The attribute without a prefix is the newer one, and counts first.</summary>
+    /// <remarks>It can be a whole image, so only a link to an element counts as work.</remarks>
+    public string Link
+    {
+        get
+        {
+            _link ??= (Find("href") ?? Find("xlink:href"))?.Trim([.. SvgText.Spaces]) ?? "";
+            if (_link is ['#', ..] and { Length: > FreeLength })
+            {
+                context.Spend(_link.Length);
+            }
+            return _link;
+        }
+    }
 
     /// <summary>Gets or sets what the element says itself about its properties, if somebody has asked.</summary>
     public IReadOnlyDictionary<string, SvgStyle.Declared>? Values { get; set; }
@@ -71,4 +90,21 @@ internal sealed class SvgElement(string name, bool isSvg, SvgElement? parent, in
     public SvgImage? Image { get; set; }
 
     public void Add(object node) => (_nodes ??= []).Add(node);
+
+    /// <summary>Gets an attribute without counting its length, for who only compares it, or reads it once for the whole file.</summary>
+    public string? Find(string name)
+    {
+        if (Attributes.Length > FreeLength)
+        {
+            context.Spend(Attributes.Length / 4);
+        }
+        foreach (var attribute in Attributes)
+        {
+            if (attribute.Name == name)
+            {
+                return attribute.Value;
+            }
+        }
+        return null;
+    }
 }

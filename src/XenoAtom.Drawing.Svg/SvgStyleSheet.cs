@@ -19,6 +19,9 @@ internal sealed class SvgStyleSheet
     // Classes that an element only has while somebody uses it. Without a mouse, it never has them.
     private static readonly HashSet<string> s_states = ["active", "focus", "focus-visible", "focus-within", "hover", "target", "visited"];
 
+    /// <summary>What a rule costs, for each of its selectors: it is kept and sorted.</summary>
+    private const int StepsOfRule = 128;
+
     private readonly SvgContext _context;
     private readonly List<Rule> _rules = [];
 
@@ -39,7 +42,7 @@ internal sealed class SvgStyleSheet
         {
             if (SvgStyle.IsAttribute(name))
             {
-                (values ??= [])[name] = new(value.Trim(), null);
+                (values ??= [])[name] = new(SvgText.GetValue(value), null);
             }
         }
 
@@ -49,14 +52,14 @@ internal sealed class SvgStyleSheet
         {
             if (Matches(element, rule.Steps))
             {
-                _context.Spend(rule.Declarations.Count);
+                _context.Spend(8 * rule.Declarations.Count);
                 foreach (var declaration in rule.Declarations)
                 {
                     Set(declaration);
                 }
             }
         }
-        if (element["style"] is { } style)
+        if (element.Find("style") is { } style)
         {
             foreach (var declaration in ParseDeclarations(RemoveComments(style), element.Line))
             {
@@ -129,7 +132,7 @@ internal sealed class SvgStyleSheet
         while (true)
         {
             rest = rest.TrimStart(SvgText.Spaces);
-            var end = rest.IndexOfAny('{', ';');
+            var end = SvgText.IndexOfOutside(rest, '{', ';');
             if (end < 0)
             {
                 return;
@@ -156,13 +159,16 @@ internal sealed class SvgStyleSheet
                 continue;
             }
 
-            end = rest.IndexOf('}');
+            end = SvgText.IndexOfOutside(rest, '}');
             var block = end < 0 ? rest : rest[..end];
             rest = end < 0 ? default : rest[(end + 1)..];
             var declarations = ParseDeclarations(block, line);
-            foreach (var range in selectors.Split(','))
+            for (var next = 0; next >= 0;)
             {
-                var selector = selectors[range].Trim(SvgText.Spaces);
+                next = SvgText.IndexOfOutside(selectors, ',');
+                var selector = (next < 0 ? selectors : selectors[..next]).Trim(SvgText.Spaces);
+                selectors = selectors[(next + 1)..];
+                _context.Spend(StepsOfRule + 8 * selector.Length); // Its parts need more memory than its text
                 if (TryParseSelector(selector, out var steps))
                 {
                     _rules.Add(new(steps, (Count(steps, ConditionKind.Id), Count(steps, ConditionKind.Class) + Count(steps, ConditionKind.Attribute), Count(steps, ConditionKind.Type)), declarations));
@@ -182,7 +188,7 @@ internal sealed class SvgStyleSheet
         var depth = 1;
         while (depth > 0)
         {
-            var next = text.IndexOfAny('{', '}');
+            var next = SvgText.IndexOfOutside(text, '{', '}');
             if (next < 0)
             {
                 return default;
@@ -195,34 +201,39 @@ internal sealed class SvgStyleSheet
 
     private static string RemoveComments(string text)
     {
-        var start = text.IndexOf("/*", StringComparison.Ordinal);
-        if (start < 0)
+        if (!text.Contains("/*", StringComparison.Ordinal))
         {
             return text;
         }
         var builder = new StringBuilder();
-        var end = 0;
-        while (start >= 0)
+        var start = 0;
+        for (var i = 0; i < text.Length; i++)
         {
-            builder.Append(text, end, start - end);
-            end = text.IndexOf("*/", start + 2, StringComparison.Ordinal);
-            if (end < 0)
+            if (text[i] is '"' or '\'')
             {
-                return builder.ToString();
+                i += SvgText.GetQuotedLength(text.AsSpan(i)) - 1;
             }
-            end += 2;
-            start = text.IndexOf("/*", end, StringComparison.Ordinal);
+            else if (text[i] == '/' && i + 1 < text.Length && text[i + 1] == '*')
+            {
+                builder.Append(text, start, i - start);
+                var end = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                start = end < 0 ? text.Length : end + 2;
+                i = start - 1;
+            }
         }
-        return builder.Append(text, end, text.Length - end).ToString();
+        return builder.Append(text, start, text.Length - start).ToString();
     }
 
     private List<Declaration> ParseDeclarations(ReadOnlySpan<char> text, int line)
     {
         const string importantWord = "important";
         var declarations = new List<Declaration>();
-        foreach (var range in text.Split(';'))
+        for (var next = 0; next >= 0;)
         {
-            var part = text[range];
+            next = SvgText.IndexOfOutside(text, ';');
+            var part = next < 0 ? text : text[..next];
+            text = text[(next + 1)..];
+            _context.Spend(4);
             var colon = part.IndexOf(':');
             if (colon <= 0)
             {
@@ -234,7 +245,7 @@ internal sealed class SvgStyleSheet
             value = isImportant ? value[..value.LastIndexOf('!')].TrimEnd(SvgText.Spaces) : value;
             if (name == "marker")
             {
-                var marker = value.ToString();
+                var marker = SvgText.GetValue(value);
                 declarations.AddRange([new("marker-start", marker, isImportant), new("marker-mid", marker, isImportant), new("marker-end", marker, isImportant)]);
             }
             else if (name == "font")
@@ -243,7 +254,7 @@ internal sealed class SvgStyleSheet
             }
             else if (SvgStyle.IsKnown(name))
             {
-                declarations.Add(new(name, value.ToString(), isImportant));
+                declarations.Add(new(name, SvgText.GetValue(value), isImportant));
             }
             else if (s_unknown.Contains(name) && value is not ("" or "none" or "normal" or "auto" or "initial" or "inherit"))
             {
@@ -256,9 +267,9 @@ internal sealed class SvgStyleSheet
     // `font` is: words for the style, the weight and the width in any order, then the size with the height of the line, then the families.
     private static void AddFont(ReadOnlySpan<char> value, bool isImportant, List<Declaration> declarations)
     {
-        if (value is "initial" or "inherit" or "unset" or "revert" or "revert-layer")
+        if (SvgText.GetValue(value) is "initial" or "inherit" or "unset" or "revert" or "revert-layer")
         {
-            var word = value.ToString();
+            var word = SvgText.GetValue(value);
             declarations.AddRange([new("font-style", word, isImportant), new("font-variant", word, isImportant), new("font-weight", word, isImportant), new("font-stretch", word, isImportant),
                 new("font-size", word, isImportant), new("font-family", word, isImportant), new("font-kerning", word, isImportant)]);
             return;
@@ -271,7 +282,7 @@ internal sealed class SvgStyleSheet
             {
                 return; // It is no font, or one of the system
             }
-            var word = value[..end].ToString();
+            var word = SvgText.GetValue(value[..end]);
             value = value[end..].TrimStart(SvgText.Spaces);
             switch (word)
             {
@@ -304,7 +315,11 @@ internal sealed class SvgStyleSheet
             else if (value is ['/', ..])
             {
                 value = value[1..].TrimStart(SvgText.Spaces);
-                value = value[Math.Max(0, value.IndexOfAny(SvgText.Spaces))..].TrimStart(SvgText.Spaces);
+                value = value.IndexOfAny(SvgText.Spaces) is > 0 and var space ? value[space..].TrimStart(SvgText.Spaces) : default;
+            }
+            if (value.IsEmpty)
+            {
+                return; // There has to be a family
             }
             declarations.AddRange([new("font-style", style, isImportant), new("font-variant", variant, isImportant), new("font-weight", weight, isImportant), new("font-stretch", width, isImportant),
                 new("font-size", word, isImportant), new("font-family", value.ToString(), isImportant), new("font-kerning", "auto", isImportant)]);
@@ -325,6 +340,10 @@ internal sealed class SvgStyleSheet
         while (!text.IsEmpty)
         {
             var isChild = text[0] == '>';
+            if (isChild && list.Count == 0)
+            {
+                return false;
+            }
             text = isChild ? text[1..].TrimStart(SvgText.Spaces) : text;
             var conditions = new List<Condition>();
             if (text is ['*', ..])
@@ -339,7 +358,7 @@ internal sealed class SvgStyleSheet
             while (text is ['#' or '.' or '[', ..])
             {
                 var start = text[0];
-                text = text[1..];
+                text = start == '[' ? text[1..].TrimStart(SvgText.Spaces) : text[1..];
                 var name = ReadName(ref text);
                 if (name == "")
                 {
@@ -348,12 +367,11 @@ internal sealed class SvgStyleSheet
                 string? value = null;
                 if (start == '[')
                 {
-                    var end = text.IndexOf(']');
-                    if (end < 0 || (end > 0 && text[0] != '='))
+                    var end = SvgText.IndexOfOutside(text, ']');
+                    if (end < 0 || !TryParseCondition(text[..end].Trim(SvgText.Spaces), out value))
                     {
                         return false;
                     }
-                    value = end > 0 ? text[1..end].Trim("\"'").ToString() : null;
                     text = text[(end + 1)..];
                 }
                 conditions.Add(new(start switch { '#' => ConditionKind.Id, '.' => ConditionKind.Class, _ => ConditionKind.Attribute }, name, value));
@@ -369,10 +387,32 @@ internal sealed class SvgStyleSheet
         return steps.Length > 0;
     }
 
+    /// <summary>Reads what comes after the name of an attribute: nothing, or <c>=</c> with a name or a text between quotes.</summary>
+    private static bool TryParseCondition(ReadOnlySpan<char> text, out string? value)
+    {
+        value = null;
+        if (text.IsEmpty)
+        {
+            return true;
+        }
+        if (text[0] != '=')
+        {
+            return false;
+        }
+        text = text[1..].TrimStart(SvgText.Spaces);
+        if (text is ['"' or '\'', ..])
+        {
+            value = SvgText.GetQuotedLength(text) == text.Length && text.Length > 1 && text[^1] == text[0] ? text[1..^1].ToString() : null;
+            return value is not null;
+        }
+        value = ReadName(ref text);
+        return value != "" && text.IsEmpty;
+    }
+
     private static string ReadName(ref ReadOnlySpan<char> text)
     {
         var length = 0;
-        while (length < text.Length && (char.IsLetterOrDigit(text[length]) || text[length] is '-' or '_'))
+        while (length < text.Length && (char.IsAsciiLetterOrDigit(text[length]) || text[length] is '-' or '_' or >= '\u0080'))
         {
             length++;
         }
@@ -416,6 +456,7 @@ internal sealed class SvgStyleSheet
 
     private bool Matches(SvgElement element, in Condition condition)
     {
+        _context.Spend(1);
         switch (condition.Kind)
         {
             case ConditionKind.Any:
@@ -423,11 +464,11 @@ internal sealed class SvgStyleSheet
             case ConditionKind.Type:
                 return element.Name == condition.Name;
             case ConditionKind.Id:
-                return element["id"] == condition.Name;
+                return IsEqual(element.Find("id"), condition.Name);
             case ConditionKind.Attribute:
-                return element[condition.Name] is { } value && (condition.Value is null || value == condition.Value);
+                return element.Find(condition.Name) is { } value && (condition.Value is null || IsEqual(value, condition.Value));
             default:
-                if (element["class"] is not { } names)
+                if (element.Find("class") is not { } names)
                 {
                     return false;
                 }
@@ -441,6 +482,13 @@ internal sealed class SvgStyleSheet
                 }
                 return false;
         }
+    }
+
+    // Two long texts of the same length take time
+    private bool IsEqual(string? text, string other)
+    {
+        _context.Spend(other.Length / 16);
+        return text == other;
     }
 
     private enum ConditionKind : byte

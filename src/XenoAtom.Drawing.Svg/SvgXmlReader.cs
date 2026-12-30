@@ -14,7 +14,7 @@ namespace XenoAtom.Drawing.Svg;
 /// that a short file can make long. It is much smaller in an application than the reader of .NET, which knows schemas, resolvers and more.
 /// </summary>
 /// <param name="text">The whole file.</param>
-/// <param name="context">Where to say what is left out.</param>
+/// <param name="context">Where to say what is left out, and where the work counts.</param>
 internal sealed class SvgXmlReader(string text, SvgContext context)
 {
     private const string SvgNamespace = "http://www.w3.org/2000/svg";
@@ -29,6 +29,12 @@ internal sealed class SvgXmlReader(string text, SvgContext context)
     /// <summary>The most characters that all entities of a file can become.</summary>
     private const int MaxEntityLength = 1 << 20;
 
+    /// <summary>The most letters of a name. Names are compared very often.</summary>
+    private const int MaxNameLength = 1024;
+
+    /// <summary>What it costs to read an element and to keep it, before anybody draws it.</summary>
+    private const int StepsOfElement = 32;
+
     /// <summary>The most prefixes that can be known at one place.</summary>
     private const int MaxPrefixCount = 256;
 
@@ -37,7 +43,7 @@ internal sealed class SvgXmlReader(string text, SvgContext context)
         "\0\u0001\u0002\u0003\u0004\u0005\u0006\a\b\v\f\u000E\u000F\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001A\u001B\u001C\u001D\u001E\u001F\uFFFE\uFFFF");
 
     private readonly Dictionary<string, string> _names = [];
-    private readonly Dictionary<string, string> _entities = [];
+    private readonly Dictionary<string, string?> _entities = []; // Without a value, it has elements
 
     // A default of SVG, so that a picture which was copied out of a page of HTML needs no namespace.
     private readonly List<(string Prefix, string Uri, int Depth)> _prefixes = [("", SvgNamespace, 0), ("xlink", LinkNamespace, 0), ("xml", "xml", 0)];
@@ -175,6 +181,10 @@ internal sealed class SvgXmlReader(string text, SvgContext context)
                 }
                 if (attributeName != "xml")
                 {
+                    if (_prefixes.Exists(other => other.Depth == depth && other.Prefix == (attributePrefix == "" ? "" : attributeName)))
+                    {
+                        throw Fail($"The attribute '{(attributePrefix == "" ? "xmlns" : $"xmlns:{attributeName}")}' is there twice", place);
+                    }
                     _prefixes.Add((attributePrefix == "" ? "" : attributeName, value, depth));
                 }
                 continue;
@@ -203,7 +213,8 @@ internal sealed class SvgXmlReader(string text, SvgContext context)
             }
         }
         var kind = GetKind(prefix, name, start);
-        return new(kind.Name, kind.IsSvg, parent, GetLine(start)) { Attributes = [.. attributes] };
+        context.Spend(StepsOfElement + 8 * attributes.Count);
+        return new(context, kind.Name, kind.IsSvg, parent, GetLine(start)) { Attributes = [.. attributes] };
     }
 
     private (string Name, bool IsSvg) GetKind(string prefix, string name, int start)
@@ -261,8 +272,16 @@ internal sealed class SvgXmlReader(string text, SvgContext context)
         {
             throw Fail("There is no name", start);
         }
+        if (length > MaxNameLength)
+        {
+            throw Fail($"A name has more than {MaxNameLength} letters", start);
+        }
         _position += length;
         var colon = name.IndexOf(':');
+        if (colon >= 0 && (colon == length - 1 || name[(colon + 1)..].Contains(':')))
+        {
+            throw Fail($"The name '{name}' has a colon at a wrong place", start);
+        }
         return colon < 0 ? ("", GetShared(name)) : (GetShared(name[..colon]), GetShared(name[(colon + 1)..]));
     }
 
@@ -354,7 +373,7 @@ internal sealed class SvgXmlReader(string text, SvgContext context)
             {
                 throw Fail($"The entity '{name}' is not in the file", place);
             }
-            if (value.Contains('<'))
+            if (value is null)
             {
                 if (!_hasOmittedEntity) // To count the lines takes time
                 {
@@ -429,7 +448,8 @@ internal sealed class SvgXmlReader(string text, SvgContext context)
                     SkipSpaces();
                     if (prefix == "" && _position < text.Length && text[_position] is '"' or '\'')
                     {
-                        _entities.TryAdd(name, ReadQuoted().ToString()); // The first one counts
+                        var value = ReadQuoted();
+                        _entities.TryAdd(name, value.Contains('<') ? null : value.ToString()); // The first one counts
                     }
                 }
                 SkipDeclaration();
