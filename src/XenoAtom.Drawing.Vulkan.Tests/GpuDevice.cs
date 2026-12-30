@@ -82,6 +82,18 @@ public static class GpuDevice
                 return;
             }
 
+            // MoltenVK has this extension, and Vulkan asks to enable it then. The layer does not know it.
+            if (message.Contains("VK_KHR_portability_subset is not a known extension string", StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            // MoltenVK says it for each pipeline with strips. It matters only for strips with indices, and the renderer has none.
+            if (message.Contains("Metal does not support disabling primitive restart", StringComparison.Ordinal))
+            {
+                return;
+            }
+
             // The layer is missing, or too old to check the synchronization.
             if (!IsRequired && message.Contains("The layer VK_LAYER_KHRONOS_validation is ", StringComparison.Ordinal))
             {
