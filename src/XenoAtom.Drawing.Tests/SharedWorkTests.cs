@@ -221,13 +221,19 @@ public sealed class SharedWorkTests
 
     // The helper still uses what belongs to the caller, so an interruption must not end the wait.
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
     [Timeout(120_000)]
-    public void Interruption_WaitsForTheHelperAndComesLater()
+    public void Interruption_WaitsForTheHelperAndComesLater(bool isBefore)
     {
         var work = new StoppedHelper();
         var isInterruptedLater = false;
         var caller = new Thread(() =>
         {
+            if (isBefore)
+            {
+                Thread.CurrentThread.Interrupt();
+            }
             work.Run();
             try
             {
@@ -242,7 +248,14 @@ public sealed class SharedWorkTests
         work.WaitForHelper();
         try
         {
-            caller.Interrupt();
+            if (!OperatingSystem.IsWindows())
+            {
+                AssertSleeps(caller);
+            }
+            if (!isBefore)
+            {
+                caller.Interrupt();
+            }
             Assert.IsFalse(caller.Join(50));
         }
         finally

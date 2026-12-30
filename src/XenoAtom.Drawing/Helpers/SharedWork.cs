@@ -177,47 +177,37 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
             }
             return;
         }
-        SleepUntilEnd();
+
+        // If the last chunk was done just before this, there is no signal.
+        if (Interlocked.Add(ref _unfinishedChunks, IsAsleep) != IsAsleep)
+        {
+            WaitForSignal(Timeout.Infinite);
+        }
     }
 
-    private void SleepUntilEnd()
+    // Nothing may end this wait too early, because the helpers still use what belongs to the caller. An interruption is for the next wait of the caller. A
+    // SynchronizationContext can ask to do the waits of its thread itself: it could throw an exception, or call other code of the program.
+    private void WaitForSignal(int milliseconds)
     {
-        if (Interlocked.Add(ref _unfinishedChunks, IsAsleep) == IsAsleep)
-        {
-            return; // The last chunk was done just before this, so there is no signal
-        }
+        var context = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
         var isInterrupted = false;
         while (true)
         {
             try
             {
-                WaitForSignal(Timeout.Infinite);
+                _end!.WaitOne(milliseconds);
                 break;
             }
             catch (ThreadInterruptedException)
             {
-                // The helpers still use what belongs to the caller. So the interruption is for its next wait.
                 isInterrupted = true;
             }
         }
+        SynchronizationContext.SetSynchronizationContext(context);
         if (isInterrupted)
         {
             Thread.CurrentThread.Interrupt();
-        }
-    }
-
-    // A SynchronizationContext can ask to do the waits of its thread itself. Then it could end this one with an exception, or call other code of the program.
-    private void WaitForSignal(int milliseconds)
-    {
-        var context = SynchronizationContext.Current;
-        SynchronizationContext.SetSynchronizationContext(null);
-        try
-        {
-            _end!.WaitOne(milliseconds);
-        }
-        finally
-        {
-            SynchronizationContext.SetSynchronizationContext(context);
         }
     }
 

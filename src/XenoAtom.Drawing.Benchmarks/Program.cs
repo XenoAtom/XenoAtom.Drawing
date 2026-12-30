@@ -1,3 +1,4 @@
+using System.Globalization;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Running;
@@ -188,7 +189,7 @@ if (args is ["pace", .. var paceArguments])
 // Only for the study of the pace, which starts it
 if (args is ["busy", var busyThreads])
 {
-    PaceStudy.KeepBusy(int.Parse(busyThreads));
+    PaceStudy.KeepBusy(int.Parse(busyThreads, CultureInfo.InvariantCulture));
     return 0;
 }
 
