@@ -30,6 +30,7 @@ internal static class PageList
         ("path-tools", static () => new PathToolsPage()),
         ("strokes", static () => new StrokesPage()),
         ("svg", static () => new SvgPage()),
+        ("known-svg", static () => new KnownSvgPage()),
         ("gradients", static () => new GradientsPage()),
         ("color-mixing", static () => new ColorMixingPage()),
         ("color-spaces", static () => new ColorSpacesPage()),

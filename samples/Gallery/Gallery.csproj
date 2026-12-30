@@ -33,8 +33,8 @@
     <!-- eng/images/day.py writes it -->
     <None Update="Images\*" CopyToOutputDirectory="PreserveNewest" />
 
-    <!-- Drawn for this page, under the license of the repository -->
-    <None Update="Svg\*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Drawn for a page, under the license of the repository. Svg/Known has files of others, and its readme.md has their licenses -->
+    <None Update="Svg\**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\img\XenoAtom.Drawing.svg" LinkBase="Svg" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
