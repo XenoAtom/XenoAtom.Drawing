@@ -37,13 +37,13 @@ internal sealed partial class FrameBuilder
         if (inner.Width < MinInnerSize || inner.Height < MinInnerSize)
         {
             AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, draw, isOpaque: false, clip);
-            AddEffect(pixels, Layers.AddGroup(), firstDraw);
+            AddShadowUse(pixels, draw, firstDraw, clip);
             return;
         }
 
         // Only the edge changes from pixel to pixel. The middle is one color, or nothing.
         AddAround(inner, pixels, draw, clip);
-        AddEffect(pixels, Layers.AddGroup(), firstDraw);
+        AddShadowUse(pixels, draw, firstDraw, clip);
         if (!shadow.IsInner)
         {
             var isOpaque = false;
@@ -53,5 +53,29 @@ internal sealed partial class FrameBuilder
             }
             AddSolid(inner.Offset(new(-pixels.Left, -pixels.Top)), pixels.TopLeft, draw, isOpaque, clip);
         }
+    }
+
+    private void AddShadowUse(Rect32 pixels, int draw, int firstDraw, int clip)
+    {
+        if (CanBeShadowArea(pixels, draw, clip))
+        {
+            Layers.AddUse(new() { Mode = BlendMode.SourceOver, Way = BlendWay.Area, FirstDraw = firstDraw, EndDraw = Draws.Count, Pixels = pixels, Group = Layers.AddGroup() });
+            return;
+        }
+        AddEffect(pixels, Layers.AddGroup(), firstDraw);
+    }
+
+    private const int DefaultMinShadowAreaPixels = 64 * 64;
+
+    private bool CanBeShadowArea(Rect32 pixels, int draw, int clip)
+    {
+        if (!(Draws[draw].Color.W < 0) || _isSeamless || _isBlended || HasTiles(clip))
+        {
+            return false;
+        }
+        ref readonly var state = ref _clips.UnsafeGetRefAt(clip);
+        var visible = Rect32.Intersect(pixels, state.Pixels);
+        var minPixels = MinAreaPixels == DefaultMinAreaPixels ? DefaultMinShadowAreaPixels : MinAreaPixels;
+        return (long)visible.Width * visible.Height >= minPixels && state.Solid.Contains(visible) && visible.IntersectsWith(state.Drawn);
     }
 }

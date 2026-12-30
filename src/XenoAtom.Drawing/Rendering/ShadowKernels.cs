@@ -43,7 +43,19 @@ internal static class ShadowKernels
     // A frame ends the shadow at 3 standard deviations, and what is left there would be an edge. So the ends of the curve become 0 and 1.
     private const float End = 0.00158f;
 
-    // The places and weights of a sum of Gauss and Legendre with 7 nodes.
+    // The places and weights of a sum of Gauss and Legendre with 2, 3, 5 and 7 nodes.
+    private static ReadOnlySpan<float> Nodes2 => [-0.57735027f, 0.57735027f];
+
+    private static ReadOnlySpan<float> Weights2 => [1, 1];
+
+    private static ReadOnlySpan<float> Nodes3 => [-0.77459667f, 0, 0.77459667f];
+
+    private static ReadOnlySpan<float> Weights3 => [0.55555556f, 0.88888889f, 0.55555556f];
+
+    private static ReadOnlySpan<float> Nodes5 => [-0.90617985f, -0.53846931f, 0, 0.53846931f, 0.90617985f];
+
+    private static ReadOnlySpan<float> Weights5 => [0.23692689f, 0.47862867f, 0.56888889f, 0.47862867f, 0.23692689f];
+
     private static ReadOnlySpan<float> Nodes => [-0.94910791f, -0.74153119f, -0.40584515f, 0, 0.40584515f, 0.74153119f, 0.94910791f];
 
     private static ReadOnlySpan<float> Weights => [0.12948497f, 0.27970539f, 0.38183005f, 0.41795918f, 0.38183005f, 0.27970539f, 0.12948497f];
@@ -128,11 +140,31 @@ internal static class ShadowKernels
         var hasSumOfColumns = 0;
         for (var row = box.Top & ~3; row <= box.LastRow; row += BlockSize)
         {
-            var y = LeaveMiddle((Vector128.Create((float)(top + row)) + centers) * paint.Matrix.W + Vector128.Create(paint.Offset.Y), turned.Middle);
+            var rawY = (Vector128.Create((float)(top + row)) + centers) * paint.Matrix.W + Vector128.Create(paint.Offset.Y);
+            var isStraightY = Vector128.LessThanOrEqualAll(Vector128.Abs(rawY), turned.Straight);
+            var y = LeaveMiddle(rawY, turned.Middle);
+            Vector128<float> boxY = default;
+            var hasBoxY = false;
             var hasRows = false;
             for (var column = box.Left & ~3; column <= box.LastColumn; column += BlockSize)
             {
-                var x = LeaveMiddle((Vector128.Create((float)(left + column)) + centers) * paint.Matrix.X + Vector128.Create(paint.Offset.X), shape.Middle);
+                var rawX = (Vector128.Create((float)(left + column)) + centers) * paint.Matrix.X + Vector128.Create(paint.Offset.X);
+                if (isStraightY || Vector128.LessThanOrEqualAll(Vector128.Abs(rawX), shape.Straight))
+                {
+                    if (!hasBoxY)
+                    {
+                        boxY = GetNormal(rawY - shape.HalfHeight, rawY + shape.HalfHeight);
+                        hasBoxY = true;
+                    }
+                    var boxX = GetNormal(rawX - shape.HalfWidth, rawX + shape.HalfWidth);
+                    ref var straight = ref Unsafe.Add(ref result, column * TileSize + row);
+                    Finish(boxY * boxX[0]).StoreUnsafe(ref straight);
+                    Finish(boxY * boxX[1]).StoreUnsafe(ref straight, TileSize);
+                    Finish(boxY * boxX[2]).StoreUnsafe(ref straight, 2 * TileSize);
+                    Finish(boxY * boxX[3]).StoreUnsafe(ref straight, 3 * TileSize);
+                    continue;
+                }
+                var x = LeaveMiddle(rawX, shape.Middle);
                 var isTurned0 = IsSumOfColumns(Vector128.Create(x[0]), y, shape);
                 var isTurned1 = IsSumOfColumns(Vector128.Create(x[1]), y, shape);
                 var isTurned2 = IsSumOfColumns(Vector128.Create(x[2]), y, shape);
@@ -216,6 +248,11 @@ internal static class ShadowKernels
         if (isNear.AsInt32() == Vector128<int>.Zero)
         {
             return shape.IsSumOfColumns;
+        }
+        if (shape.IsCircular)
+        {
+            // On a circle the nearest point is in the direction of the radius from the center.
+            return Vector128.ConditionalSelect(isNear, Vector128.LessThan(placeX, placeY), shape.IsSumOfColumns);
         }
 
         // The nearest point of the corner's curve decides. One step towards it from the middle of the curve is enough: around the center of the circle
@@ -329,7 +366,7 @@ internal static class ShadowKernels
         // The rows of two corners beside each other. y goes from the start of the corners at 0 to the end of the rectangle at the height of the larger one.
         private void AddCorners(Vector128<float> y, Vector128<float> halfWidth, in Radius left, in Radius right, Vector128<float> height)
         {
-            if (!(height.ToScalar() > 0))
+            if (!(height.ToScalar() > 0) || Vector128.LessThanOrEqualAll(y, Vector128.Create(-Distance)))
             {
                 return;
             }
@@ -343,17 +380,50 @@ internal static class ShadowKernels
                 var to = VectorMath.Asin(Vector128.MinNative(end / height, Vector128<float>.One));
                 Vector128<float> middle = (from + to) * 0.5f, reach = (to - from) * 0.5f;
                 var scale = reach * height * 0.39894228f & hasRows;
-                for (var i = 0; i < Nodes.Length; i++)
+                var maxCorner = Vector128.MaxNative(end - first, Vector128.MaxNative(left.X, right.X));
+                ReadOnlySpan<float> nodes;
+                ReadOnlySpan<float> weights;
+                if (Vector128.LessThanOrEqualAll(maxCorner, Vector128.Create(0.6f)))
                 {
-                    var angle = middle + reach * Nodes[i];
-                    var row = height * VectorMath.Sin(angle);
+                    nodes = Nodes2;
+                    weights = Weights2;
+                }
+                else if (Vector128.LessThanOrEqualAll(maxCorner, Vector128.Create(1.2f)))
+                {
+                    nodes = Nodes3;
+                    weights = Weights3;
+                }
+                else if (Vector128.LessThanOrEqualAll(maxCorner, Vector128.Create(2.6f)))
+                {
+                    nodes = Nodes5;
+                    weights = Weights5;
+                }
+                else
+                {
+                    nodes = Nodes;
+                    weights = Weights;
+                }
+                for (var i = 0; i < nodes.Length; i++)
+                {
+                    var angle = middle + reach * nodes[i];
+                    var sine = VectorMath.Sin(angle);
+                    var cosine = Vector128.Sqrt(Vector128.MaxNative(Vector128<float>.One - sine * sine, Vector128<float>.Zero));
+                    var row = height * sine;
                     var distance = row - y;
-                    var weight = VectorMath.Exp(distance * distance * -0.5f) * VectorMath.Sin(Vector128.Create(MathF.PI / 2) - angle) * Weights[i];
+                    var weight = VectorMath.Exp(distance * distance * -0.5f) * cosine * weights[i];
                     AddRow(weight * scale, row - height, halfWidth, left, right);
                 }
             }
-            AddRow(GetNormal(-y, first - y) & Vector128.GreaterThan(first, Vector128<float>.Zero), first - height, halfWidth, left, right);
-            AddRow(GetNormal(end - y, height - y) & Vector128.LessThan(end, height), end - height, halfWidth, left, right);
+            var hasBefore = Vector128.GreaterThan(first, Vector128<float>.Zero);
+            if (hasBefore.AsInt32() != Vector128<int>.Zero)
+            {
+                AddRow(GetNormal(-y, first - y) & hasBefore, first - height, halfWidth, left, right);
+            }
+            var hasAfter = Vector128.LessThan(end, height);
+            if (hasAfter.AsInt32() != Vector128<int>.Zero)
+            {
+                AddRow(GetNormal(end - y, height - y) & hasAfter, end - height, halfWidth, left, right);
+            }
         }
 
         // Adds a row without what the corners take from it. The distance goes from the end of the rectangle to the row.
@@ -420,6 +490,8 @@ internal static class ShadowKernels
 
         public readonly bool HasCorners = GetMax(radiusX) > 0 && GetMax(radiusY) > 0;
 
+        public readonly bool IsCircular = radiusX == radiusY;
+
         /// <summary>The height of the larger one of the upper corners.</summary>
         public readonly Vector128<float> TopCorners = Vector128.Create(GetMax(radiusX) > 0 ? MathF.Max(radiusY.X, radiusY.Y) : 0);
 
@@ -431,6 +503,9 @@ internal static class ShadowKernels
 
         /// <summary>Along a row, how far from its middle neither the sides nor the corners change anything.</summary>
         public readonly Vector128<float> Middle = Vector128.Create(MathF.Max(halfSize.X - GetMax(radiusX) - Distance, 0));
+
+        /// <summary>Along a row, how far from its middle the corners are at least four standard deviations away (negative if none).</summary>
+        public readonly Vector128<float> Straight = Vector128.Create(halfSize.X - GetMax(radiusX) - Distance);
 
         /// <summary>What <see cref="ShadowKernels.IsSumOfColumns"/> gives far away from the corners.</summary>
         public readonly Vector128<float> IsSumOfColumns = GetMax(radiusX) > GetMax(radiusY) ? Vector128<float>.AllBitsSet : Vector128<float>.Zero;

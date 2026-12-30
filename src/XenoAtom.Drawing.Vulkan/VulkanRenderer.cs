@@ -918,7 +918,8 @@ public sealed partial class VulkanRenderer : IDisposable
                 var uses = _frame.Layers.GetUses(pass);
                 foreach (ref readonly var use in uses)
                 {
-                    if (use.Way == BlendWay.Effect)
+                    if (use.Way == BlendWay.Effect
+                        || (use.Way == BlendWay.Area && GetContentOfArea(_frame.Draws[use.FirstDraw].Color) is AreaContent.Shadow or AreaContent.InnerShadow))
                     {
                         GetPipelineOfEffects(pass, target, hasSubpixels && pass.Page is null); // The first frame then has the same one for its shapes
                         break;
@@ -1151,7 +1152,15 @@ public sealed partial class VulkanRenderer : IDisposable
                         var content = (int)GetContentOfArea(color);
                         if ((WaitsForAreas ? GetItem(areas, content) : HasExactPipelines ? null : areas.TryGet(content)) is not { } area)
                         {
-                            DrawShapes(batch, instances, first, end);
+                            if (content is (int)AreaContent.Shadow or (int)AreaContent.InnerShadow)
+                            {
+                                effects ??= GetPipelineOfEffects(pass, target, hasSubpixels);
+                                DrawWith(effects, batch, first, end);
+                            }
+                            else
+                            {
+                                DrawShapes(batch, instances, first, end);
+                            }
                             return;
                         }
                         SetPipeline(area.Others, area.HasImages, batch);
@@ -1349,6 +1358,8 @@ public sealed partial class VulkanRenderer : IDisposable
             GpuPaintKind.LinearStops => paint.End.X == 1 ? AreaContent.OnePiece : AreaContent.Linear,
             GpuPaintKind.CircleStops => AreaContent.Circle,
             GpuPaintKind.SweepStops => AreaContent.Sweep,
+            GpuPaintKind.Shadow => AreaContent.Shadow,
+            GpuPaintKind.InnerShadow => AreaContent.InnerShadow,
             GpuPaintKind.Image => (GpuImageFilter)(paint.Flags >> 20 & 0xF) == GpuImageFilter.Nearest ? AreaContent.Nearest : AreaContent.Image,
             GpuPaintKind.Layer => AreaContent.Layer,
             _ => AreaContent.AllPaints,
@@ -1484,13 +1495,22 @@ public sealed partial class VulkanRenderer : IDisposable
                 AreaContent.Circle => GpuPaintKind.CircleStops,
                 AreaContent.Radial => GpuPaintKind.RadialStops,
                 AreaContent.Sweep => GpuPaintKind.SweepStops,
+                AreaContent.Shadow => GpuPaintKind.Shadow,
+                AreaContent.InnerShadow => GpuPaintKind.InnerShadow,
                 AreaContent.Image or AreaContent.Nearest => GpuPaintKind.Image,
                 AreaContent.Layer => GpuPaintKind.Layer,
                 _ => default,
             };
+            var baseContent = content switch
+            {
+                AreaContent.Radial or AreaContent.AllPaints => FrameContent.AllPaints,
+                AreaContent.Shadow or AreaContent.InnerShadow => FrameContent.Gradients,
+                _ => FrameContent.Images,
+            };
+            var hasEffects = content is AreaContent.Shadow or AreaContent.InnerShadow or AreaContent.AllPaints;
             SpecializationConstant[] constants =
             [
-                .. GetConstants(content is AreaContent.Radial or AreaContent.AllPaints ? FrameContent.AllPaints : FrameContent.Images, blendSpace, isClipped, output),
+                .. GetConstants(baseContent, blendSpace, isClipped, output, hasEffects: hasEffects),
                 new(3, content == AreaContent.OnePiece), new(6, (uint)kind), new(9, content == AreaContent.Nearest),
             ];
             return new(null, CreatePipeline(blend, test, hasImages ? _areaShadersWithImages : _areaShaders, constants, hasImages, isArea: true), hasImages);
@@ -1505,9 +1525,9 @@ public sealed partial class VulkanRenderer : IDisposable
         });
     }
 
-    private SpecializationConstant[] GetConstants(FrameContent content, BlendSpace blendSpace, bool isClipped, OutputDescription output, bool blends = true) =>
+    private SpecializationConstant[] GetConstants(FrameContent content, BlendSpace blendSpace, bool isClipped, OutputDescription output, bool blends = true, bool hasEffects = false) =>
     [
-        new(0, content >= FrameContent.Gradients), new(1, content >= FrameContent.AllPaints), new(2, content >= FrameContent.Effects),
+        new(0, content >= FrameContent.Gradients), new(1, content >= FrameContent.AllPaints), new(2, hasEffects || content >= FrameContent.Effects),
         new(4, content >= FrameContent.AllPaints),
         new(5, blendSpace switch { BlendSpace.Linear => isClipped ? 0u : 3u, BlendSpace.EncodedSrgb => isClipped ? 1u : 4u, _ => isClipped ? 5u : 6u }),
         new(7, content >= FrameContent.Clips), TargetPlan.GetBlendBits(output, blends), new(10, FiltersInShader),
@@ -1534,6 +1554,8 @@ public sealed partial class VulkanRenderer : IDisposable
         Circle,
         Radial,
         Sweep,
+        Shadow,
+        InnerShadow,
         Image,
         Nearest,
         Layer,

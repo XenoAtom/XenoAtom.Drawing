@@ -438,10 +438,32 @@ public sealed class ShadowRenderingTests
             // Only the edge has the pipeline for shadows, not the middle or another shape of the frame.
             builder.Layers.Complete(builder.Draws.Count);
             var use = builder.Layers.GetUses(builder.Layers.Passes[0])[0];
-            Assert.AreEqual((1, BlendWay.Effect, 0, 1), (builder.Layers.GetUses(builder.Layers.Passes[0]).Length, use.Way, use.FirstDraw, use.EndDraw));
+            var expectedWay = shadow.IsInner ? BlendWay.Effect : BlendWay.Area;
+            Assert.AreEqual((1, expectedWay, 0, 1), (builder.Layers.GetUses(builder.Layers.Passes[0]).Length, use.Way, use.FirstDraw, use.EndDraw));
             Assert.IsFalse(builder.Paints.HasGradients);
             return (builder.Solids.Count, builder.Instances.Count, builder.Draws.Count);
         }
+    }
+
+    [TestMethod]
+    [DataRow(false, 24)]
+    [DataRow(true, 0)]
+    [DataRow(true, 24)]
+    public void ShadowAreaAndEffect_DrawTheSamePixels(bool isInner, double radius)
+    {
+        var shape = new RoundedRectF64(new(40, 40, 220, 200), radius);
+        var shadow = new Shadow { Color = s_color, Blur = 32, IsInner = isInner };
+        var recorder = new PictureRecorder();
+        recorder.DrawShadow(shape, shadow);
+
+        using var target = new GpuTarget(256, 256, format: PixelFormat.R16_G16_B16_A16_Float);
+        using var rented = RendererPool.Rent(out var renderer);
+        renderer.MinAreaPixels = long.MaxValue;
+        var withEffect = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        renderer.MinAreaPixels = 1;
+        renderer.WaitsForAreas = true;
+        var withArea = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        CollectionAssert.AreEqual(withEffect, withArea);
     }
 
     [TestMethod]

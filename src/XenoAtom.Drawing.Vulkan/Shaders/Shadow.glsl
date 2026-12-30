@@ -1,6 +1,11 @@
 // How much a pixel gets of a rounded rectangle after a blur with a normal distribution. All lengths are in standard deviations.
 
-// The places and weights of a sum of Gauss and Legendre with 7 nodes.
+// The places and weights of a sum of Gauss and Legendre with 2, 3, 5 and 7 nodes.
+const float ShadowNodes2[2] = float[](-0.57735027, 0.57735027);
+const float ShadowNodes3[3] = float[](-0.77459667, 0, 0.77459667);
+const float ShadowWeights3[3] = float[](0.55555556, 0.88888889, 0.55555556);
+const float ShadowNodes5[5] = float[](-0.90617985, -0.53846931, 0, 0.53846931, 0.90617985);
+const float ShadowWeights5[5] = float[](0.23692689, 0.47862867, 0.56888889, 0.47862867, 0.23692689);
 const float ShadowNodes[7] = float[](-0.94910791, -0.74153119, -0.40584515, 0, 0.40584515, 0.74153119, 0.94910791);
 const float ShadowWeights[7] = float[](0.12948497, 0.27970539, 0.38183005, 0.41795918, 0.38183005, 0.27970539, 0.12948497);
 
@@ -33,17 +38,31 @@ float GetNormal(float from, float to)
 
 // A row of the rectangle, from its middle to the left and to the right, without what the corners take from it. y goes from the start of the
 // corners at 0 to the end of the rectangle at the height of the larger corner.
-float GetShadowOfRow(float x, float halfWidth, vec4 radius, float height, float y)
+float GetShadowOfRow(float x, float halfWidth, vec4 radius, float height, float y, bool skipLeft, bool skipRight)
 {
-    precise vec2 corner = clamp((y - height + radius.zw) * Reciprocal(max(radius.zw, 1e-6)), 0, 1);
-    precise vec2 cut = radius.xy * (1 - sqrt(1 - corner * corner));
-    precise float left = x - halfWidth + cut.y, right = x + halfWidth - cut.x;
-    return GetNormal(left, right);
+    precise float right = 1.0;
+    if (!skipRight)
+    {
+        precise float corner = clamp((y - height + radius.z) * Reciprocal(max(radius.z, 1e-6)), 0, 1);
+        precise float cut = radius.x * (1 - sqrt(1 - corner * corner));
+        right = GetNormal(x + halfWidth - cut);
+    }
+    precise float left = 0.0;
+    if (!skipLeft)
+    {
+        precise float corner = clamp((y - height + radius.w) * Reciprocal(max(radius.w, 1e-6)), 0, 1);
+        precise float cut = radius.y * (1 - sqrt(1 - corner * corner));
+        left = GetNormal(x - halfWidth + cut);
+    }
+    precise float value = right - left;
+    return value;
 }
 
 // The rows of two corners beside each other. radius has the widths of the left and the right one, and their heights.
 float GetShadowOfCorners(float x, float y, float halfWidth, vec4 radius, float height, float fullRow)
 {
+    bool skipRight = x + halfWidth - radius.x >= 5.5;
+    bool skipLeft = x - halfWidth + radius.y <= -5.5;
     precise float result = 0;
     precise float first = clamp(y - ShadowReach, 0, height), end = clamp(y + ShadowReach, 0, height);
     if (first < end)
@@ -52,18 +71,52 @@ float GetShadowOfCorners(float x, float y, float halfWidth, vec4 radius, float h
         float inverse = Reciprocal(max(height, 1.17549435e-38));
         precise float from = asin(min(first * inverse, 1)), to = asin(min(end * inverse, 1));
         precise float middle = (from + to) * 0.5, reach = (to - from) * 0.5;
-        for (int i = 0; i < 7; i++)
+        precise float maxCorner = max(end - first, max(radius.x, radius.y));
+        if (maxCorner <= 0.6)
         {
-            precise float angle = MultiplyAdd(reach, ShadowNodes[i], middle);
-            precise float row = height * sin(angle), distance = row - y;
-            precise float weight = ShadowWeights[i] * exp(-0.5 * distance * distance) * cos(angle);
-            result = MultiplyAdd(weight, GetShadowOfRow(x, halfWidth, radius, height, row), result);
+            for (int i = 0; i < 2; i++)
+            {
+                precise float angle = MultiplyAdd(reach, ShadowNodes2[i], middle);
+                precise float row = height * sin(angle), distance = row - y;
+                precise float weight = exp(-0.5 * distance * distance) * cos(angle);
+                result = MultiplyAdd(weight, GetShadowOfRow(x, halfWidth, radius, height, row, skipLeft, skipRight), result);
+            }
+        }
+        else if (maxCorner <= 1.2)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                precise float angle = MultiplyAdd(reach, ShadowNodes3[i], middle);
+                precise float row = height * sin(angle), distance = row - y;
+                precise float weight = ShadowWeights3[i] * exp(-0.5 * distance * distance) * cos(angle);
+                result = MultiplyAdd(weight, GetShadowOfRow(x, halfWidth, radius, height, row, skipLeft, skipRight), result);
+            }
+        }
+        else if (maxCorner <= 2.6)
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                precise float angle = MultiplyAdd(reach, ShadowNodes5[i], middle);
+                precise float row = height * sin(angle), distance = row - y;
+                precise float weight = ShadowWeights5[i] * exp(-0.5 * distance * distance) * cos(angle);
+                result = MultiplyAdd(weight, GetShadowOfRow(x, halfWidth, radius, height, row, skipLeft, skipRight), result);
+            }
+        }
+        else
+        {
+            for (int i = 0; i < 7; i++)
+            {
+                precise float angle = MultiplyAdd(reach, ShadowNodes[i], middle);
+                precise float row = height * sin(angle), distance = row - y;
+                precise float weight = ShadowWeights[i] * exp(-0.5 * distance * distance) * cos(angle);
+                result = MultiplyAdd(weight, GetShadowOfRow(x, halfWidth, radius, height, row, skipLeft, skipRight), result);
+            }
         }
         result *= reach * height * 0.39894228;
     }
     if (first > 0)
     {
-        result = MultiplyAdd(GetNormal(-y, first - y), GetShadowOfRow(x, halfWidth, radius, height, first), result);
+        result = MultiplyAdd(GetNormal(-y, first - y), GetShadowOfRow(x, halfWidth, radius, height, first, skipLeft, skipRight), result);
     }
     if (end < height)
     {
@@ -71,7 +124,7 @@ float GetShadowOfCorners(float x, float y, float halfWidth, vec4 radius, float h
         float row = fullRow;
         if (end != 0)
         {
-            row = GetShadowOfRow(x, halfWidth, radius, height, end);
+            row = GetShadowOfRow(x, halfWidth, radius, height, end, skipLeft, skipRight);
         }
         result = MultiplyAdd(GetNormal(end - y, height - y), row, result);
     }
@@ -109,6 +162,14 @@ bool IsSumOfColumns(vec2 position, vec2 halfSize, vec4 radiusX, vec4 radiusY)
 // A place counts from the middle of the rectangle. The radii are in the order top left, top right, bottom right, bottom left.
 float GetShadow(vec2 position, vec2 halfSize, vec4 radiusX, vec4 radiusY)
 {
+    float maxRX = max(max(radiusX.x, radiusX.y), max(radiusX.z, radiusX.w));
+    float maxRY = max(max(radiusY.x, radiusY.y), max(radiusY.z, radiusY.w));
+    if (abs(position.x) <= halfSize.x - maxRX - 5.5 || abs(position.y) <= halfSize.y - maxRY - 5.5)
+    {
+        precise vec2 boxFirst = position - halfSize, boxLast = position + halfSize;
+        precise float box = GetNormal(boxFirst.x, boxLast.x) * GetNormal(boxFirst.y, boxLast.y);
+        return clamp((box - 0.00158) * (1.0 / (1 - 2 * 0.00158)), 0, 1);
+    }
     if (IsSumOfColumns(position, halfSize, radiusX, radiusY))
     {
         position = position.yx;
