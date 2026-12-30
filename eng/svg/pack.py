@@ -14,9 +14,6 @@ LOGOS = {"e74138c5", "ca6816a5"}
 
 # Why a file is left out: the first that applies
 REASONS = [
-    ("DTD or entities", r"<!DOCTYPE"),
-    ("markers", r"<marker\b|\bmarker(-\w+)?\s*[=:]"),
-    ("`context-fill`, `context-stroke`", r"context-(fill|stroke)"),
     ("an address on the internet", r"href\s*=\s*[\"']https?:(?!//www\.w3\.org/TR/)"),
     ("GIF, WebP, svgz", r"data:image/(gif|webp)|\.(gif|webp|svgz)[\"']"),
     ("SVG as an image", r"data:image/svg|<(\w+:)?(image|feImage)\b[^>]*\.svg[\"']"),

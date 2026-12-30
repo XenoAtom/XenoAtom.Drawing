@@ -34,5 +34,6 @@
 
     <!-- Real fonts, to draw their glyphs. -->
     <ProjectReference Include="..\XenoAtom.Drawing.Text\XenoAtom.Drawing.Text.csproj" />
+    <ProjectReference Include="..\XenoAtom.Drawing.Svg\XenoAtom.Drawing.Svg.csproj" />
   </ItemGroup>
 </Project>

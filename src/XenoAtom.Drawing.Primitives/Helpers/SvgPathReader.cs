@@ -23,6 +23,9 @@ internal ref struct SvgPathReader(ReadOnlySpan<char> text, PathBuilder builder)
     private PointF64 _control;
     private char _curve;
 
+    /// <summary>Gets a list for the verbs inside of an arc, where one of its curves goes on with the next one, or <c>null</c>. The text has no point there.</summary>
+    public List<int>? InnerVerbs { get; init; }
+
     /// <summary>Gets where the reader is. After an error, this is the character that cannot be there, or the number that is too large.</summary>
     public int Position { get; private set; }
 
@@ -208,6 +211,10 @@ internal ref struct SvgPathReader(ReadOnlySpan<char> text, PathBuilder builder)
             for (var i = 0; i < points.Length; i += 3)
             {
                 _builder.CubicTo(points[i], points[i + 1], points[i + 2]);
+                if (i + 3 < points.Length)
+                {
+                    InnerVerbs?.Add(_builder.Verbs.Length - 1);
+                }
             }
         }
         else if (end != _current)

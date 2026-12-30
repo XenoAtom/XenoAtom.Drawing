@@ -1,0 +1,321 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Globalization;
+
+namespace XenoAtom.Drawing.Svg;
+
+/// <summary>Reads a value of an attribute. The text of the style gives the units.</summary>
+internal delegate bool SvgParser<T>(string text, SvgStyle style, out T value);
+
+/// <summary>Reads the values of attributes: numbers, lengths, transforms and colors. Each number is finite.</summary>
+internal static class SvgText
+{
+    public const string Spaces = " \t\r\n\f";
+
+    /// <summary>Splits a text at its spaces.</summary>
+    public static string[] Split(string text) => text.Split([' ', '\t', '\r', '\n', '\f'], StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>Splits a text at its spaces and commas.</summary>
+    public static string[] SplitList(string text) => text.Split([' ', ',', '\t', '\r', '\n', '\f'], StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>Reads a number at the start of a text, and removes it from there.</summary>
+    public static bool TryReadNumber(ref ReadOnlySpan<char> text, out double value)
+    {
+        value = 0;
+        var i = text is ['+' or '-', ..] ? 1 : 0;
+        var digits = CountDigits(text[i..]);
+        i += digits;
+        if (i < text.Length && text[i] == '.' && (digits > 0 || CountDigits(text[(i + 1)..]) > 0))
+        {
+            i += 1 + CountDigits(text[(i + 1)..]);
+        }
+        else if (digits == 0)
+        {
+            return false;
+        }
+        if (i < text.Length && text[i] is 'e' or 'E')
+        {
+            var exponent = i + 1 < text.Length && text[i + 1] is '+' or '-' ? i + 2 : i + 1;
+            var count = CountDigits(text[Math.Min(exponent, text.Length)..]);
+            i = count > 0 ? exponent + count : i; // Without digits, it is the start of a unit
+        }
+        if (!double.TryParse(text[..i], NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out value) || !double.IsFinite(value))
+        {
+            return false;
+        }
+        text = text[i..];
+        return true;
+
+        static int CountDigits(ReadOnlySpan<char> text)
+        {
+            var count = text.IndexOfAnyExceptInRange('0', '9');
+            return count < 0 ? text.Length : count;
+        }
+    }
+
+    /// <summary>Reads the numbers before the first thing that is none.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="isWhole">Whether there is nothing else in the text.</param>
+    public static double[] ParseNumbers(ReadOnlySpan<char> text, out bool isWhole)
+    {
+        var numbers = new List<double>();
+        text = text.TrimStart(Spaces + ",");
+        while (TryReadNumber(ref text, out var number))
+        {
+            numbers.Add(number);
+            text = text.TrimStart(Spaces + ",");
+        }
+        isWhole = text.IsEmpty;
+        return [.. numbers];
+    }
+
+    public static bool TryParseNumber(ReadOnlySpan<char> text, out double value)
+    {
+        text = text.Trim(Spaces);
+        return TryReadNumber(ref text, out value) && text.IsEmpty;
+    }
+
+    public static bool TryParseNumber(string text, SvgStyle style, out double value) => TryParseNumber(text, out value);
+
+    /// <summary>Reads an opacity or an offset: a number from 0 to 1, or its percentage.</summary>
+    public static bool TryParseShare(string text, SvgStyle style, out double value)
+    {
+        var number = text.AsSpan().TrimEnd(Spaces);
+        var isPercentage = number.EndsWith('%');
+        var isNumber = TryParseNumber(isPercentage ? number[..^1] : number, out value);
+        value = Math.Clamp(isPercentage ? value / 100 : value, 0, 1);
+        return isNumber;
+    }
+
+    /// <summary>Reads a length in the unit of the picture.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="style">The style with the size of the font.</param>
+    /// <param name="whole">What 100 % is, or <c>NaN</c> if there can be no percentage.</param>
+    /// <param name="value">The length.</param>
+    public static bool TryParseLength(string text, SvgStyle style, double whole, out double value)
+    {
+        var rest = text.AsSpan().Trim(Spaces);
+        if (!TryReadNumber(ref rest, out value))
+        {
+            return false;
+        }
+        if (rest.IsEmpty)
+        {
+            return true;
+        }
+
+        Span<char> unit = stackalloc char[8];
+        var length = rest.ToLowerInvariant(unit);
+        switch (length < 0 ? default : unit[..length])
+        {
+            case "px":
+                return true;
+            case "%":
+                value *= whole / 100;
+                break;
+            case "em":
+                value *= style.FontSize;
+                break;
+            case "ex":
+                value *= style.FontSize / 2; // What CSS allows for a font without this height
+                break;
+            case "in":
+                value *= 96;
+                break;
+            case "cm":
+                value *= 96 / 2.54;
+                break;
+            case "mm":
+                value *= 96 / 25.4;
+                break;
+            case "pt":
+                value *= 96 / 72.0;
+                break;
+            case "pc":
+                value *= 16;
+                break;
+            case "q" or "rem" or "ch" or "ic" or "cap" or "lh" or "rlh" or "vw" or "vh" or "vi" or "vb" or "vmin" or "vmax":
+                style.Omit($"the unit '{rest}'");
+                return false;
+            default:
+                return false;
+        }
+        return double.IsFinite(value);
+    }
+
+    /// <summary>Reads a link to another element, and what comes after it.</summary>
+    public static bool TryParseLink(string text, out string id, out string rest)
+    {
+        (id, rest) = ("", "");
+        var link = text.AsSpan().TrimStart(Spaces);
+        if (!TryReadFunction(ref link, out var name, out var target) || !name.SequenceEqual("url"))
+        {
+            return false;
+        }
+        target = target.Trim(Spaces + "\"'");
+        if (target is not ['#', ..] || target.IndexOfAny('"', '\'') >= 0)
+        {
+            return false;
+        }
+        (id, rest) = (target[1..].ToString(), link.Trim(Spaces).ToString());
+        return true;
+    }
+
+    /// <summary>Reads a name with its values in parentheses at the start of a text, and removes it from there. Other parentheses can be in it.</summary>
+    public static bool TryReadFunction(ref ReadOnlySpan<char> text, out ReadOnlySpan<char> name, out ReadOnlySpan<char> values)
+    {
+        name = values = default;
+        var start = text.IndexOf('(');
+        if (start <= 0)
+        {
+            return false;
+        }
+        name = text[..start].TrimEnd(Spaces);
+        foreach (var letter in name)
+        {
+            if (!char.IsAsciiLetter(letter) && letter != '-')
+            {
+                return false;
+            }
+        }
+
+        var depth = 0;
+        for (var i = start; i < text.Length; i++)
+        {
+            depth += text[i] switch { '(' => 1, ')' => -1, _ => 0 };
+            if (depth == 0)
+            {
+                values = text[(start + 1)..i];
+                text = text[(i + 1)..];
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static bool TryParseTransform(string text, SvgStyle style, out Matrix3x2F64 matrix)
+    {
+        matrix = Matrix3x2F64.Identity;
+        var rest = text.AsSpan().Trim(Spaces);
+        if (rest is "none")
+        {
+            return true;
+        }
+        for (; !rest.IsEmpty; rest = rest.TrimStart(Spaces + ","))
+        {
+            if (!TryReadFunction(ref rest, out var name, out var values))
+            {
+                return false;
+            }
+            var numbers = ParseNumbers(values, out var isWhole);
+            Matrix3x2F64? step = (name.ToString(), numbers) switch
+            {
+                ("matrix", [var a, var b, var c, var d, var e, var f]) => new(a, b, c, d, e, f),
+                ("translate", [var x]) => Matrix3x2F64.CreateTranslation(x, 0),
+                ("translate", [var x, var y]) => Matrix3x2F64.CreateTranslation(x, y),
+                ("scale", [var x]) => Matrix3x2F64.CreateScale(x),
+                ("scale", [var x, var y]) => Matrix3x2F64.CreateScale(x, y),
+                ("rotate", [var angle]) => Matrix3x2F64.CreateRotation(double.DegreesToRadians(angle)),
+                ("rotate", [var angle, var x, var y]) => Matrix3x2F64.CreateRotation(double.DegreesToRadians(angle), new(x, y)),
+                ("skewX", [var angle]) => Matrix3x2F64.CreateSkew(double.DegreesToRadians(angle), 0),
+                ("skewY", [var angle]) => Matrix3x2F64.CreateSkew(0, double.DegreesToRadians(angle)),
+                _ => null,
+            };
+            if (step is null || !isWhole)
+            {
+                if (values.ContainsAnyInRange('a', 'z') || values.Contains('%'))
+                {
+                    style.Omit("a transform with units");
+                }
+                return false;
+            }
+            matrix = step.Value * matrix;
+        }
+        return matrix.IsFinite;
+    }
+
+    /// <summary>Reads a color of CSS, with <c>rgb</c>, <c>hsl</c> and <c>currentColor</c>.</summary>
+    public static bool TryParseColor(string text, SvgStyle style, out Color color)
+    {
+        color = default;
+        var rest = text.AsSpan().Trim(Spaces);
+        if (rest.Equals("currentColor", StringComparison.OrdinalIgnoreCase))
+        {
+            color = style.CurrentColor;
+            return true;
+        }
+        if (!rest.Contains('('))
+        {
+            var isKnown = ColorRgba8.TryParse(rest, out var bytes);
+            color = bytes;
+            return isKnown;
+        }
+        if (!TryReadFunction(ref rest, out var name, out var values) || !rest.IsEmpty)
+        {
+            return false;
+        }
+
+        var isRgb = name.Equals("rgb", StringComparison.OrdinalIgnoreCase) || name.Equals("rgba", StringComparison.OrdinalIgnoreCase);
+        if (!isRgb && !name.Equals("hsl", StringComparison.OrdinalIgnoreCase) && !name.Equals("hsla", StringComparison.OrdinalIgnoreCase))
+        {
+            style.Omit($"a color as '{name}'");
+            return false;
+        }
+        Span<double> numbers = stackalloc double[4];
+        Span<bool> isPercentage = stackalloc bool[4];
+        var count = 0;
+        foreach (var range in values.SplitAny(",/ \t\r\n\f"))
+        {
+            var part = values[range];
+            if (part.IsEmpty)
+            {
+                continue;
+            }
+            if (count == 4)
+            {
+                return false;
+            }
+            isPercentage[count] = part.EndsWith('%');
+            if (!TryParseNumber(isPercentage[count] ? part[..^1] : part, out numbers[count]))
+            {
+                return false;
+            }
+            count++;
+        }
+        if (count < 3)
+        {
+            return false;
+        }
+
+        var alpha = (float)Math.Clamp(count == 3 ? 1 : isPercentage[3] ? numbers[3] / 100 : numbers[3], 0, 1);
+        if (isRgb && isPercentage[0] == isPercentage[1] && isPercentage[0] == isPercentage[2])
+        {
+            // Browsers round to whole bytes
+            var scale = isPercentage[0] ? 2.55 : 1;
+            color = Color.FromSrgb(ToByte(numbers[0] * scale), ToByte(numbers[1] * scale), ToByte(numbers[2] * scale)).WithAlpha(alpha);
+            return true;
+        }
+        if (!isRgb && isPercentage[1] && isPercentage[2])
+        {
+            color = Color.FromHsl((float)numbers[0], (float)Math.Clamp(numbers[1] / 100, 0, 1), (float)Math.Clamp(numbers[2] / 100, 0, 1), alpha);
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Reads an angle in degrees. Without a unit, it has to be allowed.</summary>
+    public static bool TryParseAngle(string text, bool allowsNumber, out double degrees)
+    {
+        var rest = text.AsSpan().Trim(Spaces);
+        if (!TryReadNumber(ref rest, out degrees))
+        {
+            return false;
+        }
+        degrees *= rest switch { "deg" => 1, "grad" => 0.9, "rad" => 180 / Math.PI, "turn" => 360, "" when allowsNumber || degrees == 0 => 1, _ => double.NaN };
+        return double.IsFinite(degrees);
+    }
+
+    private static byte ToByte(double value) => (byte)Math.Clamp(Math.Round(value, MidpointRounding.AwayFromZero), 0, 255);
+}

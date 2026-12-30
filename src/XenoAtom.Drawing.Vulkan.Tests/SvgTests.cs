@@ -24,18 +24,14 @@ public sealed class SvgTests
         // XENOATOM_DRAWING_SVG_OUTPUT is a folder for all results and for pictures of what differs, in a folder for each renderer
         var folder = Environment.GetEnvironmentVariable("XENOATOM_DRAWING_SVG_OUTPUT");
         folder = folder is null ? null : Directory.CreateDirectory(Path.Combine(folder, $"{kind}")).FullName;
-        var results = SvgSuite.Run((picture, size, space) =>
+        var results = SvgSuite.Run((picture, size) =>
         {
-            var options = new RenderOptions { BlendSpace = space };
+            var options = new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb };
             if (renderer is null)
             {
                 var pixels = new ColorRgba8[size.Width * size.Height];
                 bitmapRenderer.Render(new BitmapSpan(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, MemoryMarshal.AsBytes(pixels.AsSpan()), size.Width * 4), picture, options);
                 return ToPremultiplied(pixels);
-            }
-            if (space == BlendSpace.Linear)
-            {
-                return ToPremultiplied(MemoryMarshal.Cast<byte, ColorRgba8>(renderer.RenderToBitmap(picture, size, options).Pixels).ToArray());
             }
             target ??= new(size.Width, size.Height, hasDepth: true, PixelFormat.R8_G8_B8_A8_UNorm);
             return target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, picture, options));
@@ -54,7 +50,7 @@ public sealed class SvgTests
 
         // Without the counts, nobody would see that the reader gives up a file
         int Count(SvgOutcome outcome) => results.Count(result => result.Outcome == outcome);
-        Assert.AreEqual((1135, 145, 31), (Count(SvgOutcome.Same), Count(SvgOutcome.Explained), Count(SvgOutcome.NotSupported)));
+        Assert.AreEqual((1241, 156, 27), (Count(SvgOutcome.Same), Count(SvgOutcome.Explained), Count(SvgOutcome.NotSupported)));
 
         // As in the target of the GPU: the numbers of sRGB are multiplied
         static ColorRgba8[] ToPremultiplied(ColorRgba8[] pixels)

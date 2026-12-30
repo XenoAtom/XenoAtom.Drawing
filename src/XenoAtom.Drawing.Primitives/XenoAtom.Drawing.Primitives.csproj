@@ -15,6 +15,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="XenoAtom.Drawing.Primitives.Tests" />
     <InternalsVisibleTo Include="XenoAtom.Drawing" />
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Svg" />
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Svg.Tests" />
     <InternalsVisibleTo Include="XenoAtom.Drawing.Text" />
     <InternalsVisibleTo Include="XenoAtom.Drawing.Text.Words" />
     <InternalsVisibleTo Include="XenoAtom.Drawing.Vulkan" />

@@ -1,20 +1,22 @@
-using System.Runtime.InteropServices;
-using System.Xml.Linq;
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
 
-namespace XenoAtom.Drawing.Testing.Svg;
+using System.Runtime.InteropServices;
+
+namespace XenoAtom.Drawing.Svg;
 
 internal sealed partial class SvgPainter
 {
     /// <summary>Gets the paint of a shape, or <c>null</c> for none and for a pattern.</summary>
-    private Paint? GetPaint(SvgNode node, SvgStyle style, string name, string initial, out XElement? pattern)
+    private Paint? GetPaint(SvgNode node, SvgStyle style, string name, out SvgElement? pattern)
     {
         pattern = null;
-        TryParse(initial, style, out var first);
-        var (link, color) = style.Get(name, first, (string text, SvgStyle _, out (string?, Color?) value) => TryParse(text, style, out value));
+        var (link, color) = style.Get(name, (null, name == "fill" ? Colors.Black : null), (string text, SvgStyle _, out (string?, Color?) value) => TryParsePaint(text, style, out value));
         var paint = color is { } own ? own : (Paint?)null;
-        if (link is not null && reader.Find(link) is { } element)
+        if (link is not null && reader.Find(link) is { IsSvg: true } element)
         {
-            switch (element.Name.LocalName)
+            switch (element.Name)
             {
                 case "linearGradient" or "radialGradient":
                     paint = CreateGradient(element, node, paint);
@@ -25,28 +27,38 @@ internal sealed partial class SvgPainter
             }
         }
         return paint?.MultiplyOpacity(GetOpacity(style, name));
+    }
 
-        // The color after a link is for a link that leads to nothing
-        static bool TryParse(string text, SvgStyle style, out (string? Link, Color? Color) value)
+    // The color after a link is for a link that leads to nothing.
+    private bool TryParsePaint(string text, SvgStyle style, out (string? Link, Color? Color) value)
+    {
+        value = default;
+        if (SvgText.TryParseLink(text, out var id, out var rest))
         {
-            value = default;
-            if (SvgText.TryParseLink(text, out var id, out var rest))
-            {
-                value.Link = id;
-                text = rest == "" ? "none" : rest;
-            }
-            else if (text.StartsWith("url(", StringComparison.OrdinalIgnoreCase))
-            {
-                throw new SvgNotSupportedException("a paint in another file");
-            }
-            if (text == "none")
-            {
-                return true;
-            }
-            var isColor = SvgText.TryParseColor(text, style, out var color);
-            value.Color = color;
-            return isColor;
+            value.Link = id;
+            text = rest == "" ? "none" : rest;
         }
+        else if (text.StartsWith("url(", StringComparison.OrdinalIgnoreCase))
+        {
+            style.Omit("a paint in another file");
+            text = text.LastIndexOf(')') is > 0 and var end && text[(end + 1)..].Trim() is { Length: > 0 } other ? other : "none";
+        }
+        switch (text)
+        {
+            case "none":
+                return true;
+            case "context-fill" or "context-stroke":
+                var paint = text == "context-fill" ? _markerFill : _markerStroke;
+                value.Color = paint.Color;
+                if (!_isInMarker || !paint.IsColor)
+                {
+                    style.Omit(_isInMarker ? $"'{text}' of a gradient or a pattern" : $"'{text}' outside of a marker");
+                }
+                return true;
+        }
+        var isColor = SvgText.TryParseColor(text, style, out var color);
+        value.Color = color;
+        return isColor;
     }
 
     /// <summary>Gets the opacity of <c>fill</c> or <c>stroke</c>.</summary>
@@ -56,7 +68,7 @@ internal sealed partial class SvgPainter
     /// <param name="element">The gradient.</param>
     /// <param name="node">The shape that has it.</param>
     /// <param name="fallback">What a shape without an area gets, if the gradient is relative to its size.</param>
-    private Paint? CreateGradient(XElement element, SvgNode node, Paint? fallback)
+    private Paint? CreateGradient(SvgElement element, SvgNode node, Paint? fallback)
     {
         var chain = reader.GetChain(element, "linearGradient", "radialGradient");
         var style = reader.GetStyle(element);
@@ -83,10 +95,10 @@ internal sealed partial class SvgPainter
             transform *= Matrix3x2F64.CreateScale(bounds.Width, bounds.Height) * Matrix3x2F64.CreateTranslation((SizeF64)bounds.TopLeft);
         }
 
-        var sameKind = chain.Where(other => other.Name == element.Name).ToList();
-        double? Get(string name, double whole) => GetFirst<double?>(sameKind, name, text => SvgText.TryParseLength(text, style.FontSize, whole, out var value) && (value >= 0 || name is not ("r" or "fr")) ? value : null);
-        var (width, height, diagonal) = (viewport.Width, viewport.Height, Math.Sqrt((viewport.Width * viewport.Width + viewport.Height * viewport.Height) / 2));
-        if (element.Name.LocalName == "linearGradient")
+        var sameKind = chain.FindAll(other => other.Name == element.Name);
+        double? Get(string name, double whole) => GetFirst<double?>(sameKind, name, text => SvgText.TryParseLength(text, style, whole, out var value) && (value >= 0 || name is not ("r" or "fr")) ? value : null);
+        var (width, height, diagonal) = (viewport.Width, viewport.Height, SvgReader.GetDiagonal(viewport));
+        if (element.Name == "linearGradient")
         {
             var (start, end) = (new PointF64(Get("x1", width) ?? 0, Get("y1", height) ?? 0), new PointF64(Get("x2", width) ?? width, Get("y2", height) ?? 0));
             return new LinearGradient(start, end, CollectionsMarshal.AsSpan(stops)) { Interpolation = interpolation, IsAlphaSeparate = true, Spread = spread, Transform = transform };
@@ -97,20 +109,38 @@ internal sealed partial class SvgPainter
             { Interpolation = interpolation, IsAlphaSeparate = true, Spread = spread, Transform = transform };
     }
 
-    private List<GradientStop> ReadStops(List<XElement> chain)
+    // The first gradient that has some.
+    private List<GradientStop> ReadStops(List<SvgElement> chain)
     {
         var stops = new List<GradientStop>();
-        foreach (var element in chain.Select(element => element.Elements(SvgReader.Namespace + "stop")).FirstOrDefault(stops => stops.Any()) ?? [])
+        for (var i = 0; i < chain.Count && stops.Count == 0; i++)
         {
-            var style = reader.GetStyle(element);
-            var color = style.Get("stop-color", Colors.Black, SvgText.TryParseColor);
-            var offset = GetFirst<double?>([element], "offset", text => SvgText.TryParseShare(text, style, out var value) ? value : null) ?? 0;
-            stops.Add(new(stops.Count == 0 ? offset : Math.Max(offset, stops[^1].Offset), color.WithAlpha(color.A * (float)style.Get("stop-opacity", 1.0, SvgText.TryParseShare))));
+            foreach (var element in chain[i].Elements)
+            {
+                _context.Spend(32);
+                if (element.Name != "stop")
+                {
+                    continue;
+                }
+                var style = reader.GetStyle(element);
+                var color = style.Get("stop-color", Colors.Black, SvgText.TryParseColor);
+                var offset = element["offset"] is { } text && SvgText.TryParseShare(text, style, out var share) ? share : 0;
+                stops.Add(new(stops.Count == 0 ? offset : Math.Max(offset, stops[^1].Offset), color.WithAlpha(color.A * (float)style.Get("stop-opacity", 1.0, SvgText.TryParseShare))));
+            }
         }
         return stops;
     }
 
     /// <summary>Gets an attribute from the first element that has it. A wrong value is as none, but the other elements do not count then.</summary>
-    private static T? GetFirst<T>(IReadOnlyList<XElement> chain, string name, Func<string, T?> parse)
-        => chain.Select(element => element.Attribute(name)).OfType<XAttribute>().FirstOrDefault() is { } attribute ? parse(attribute.Value) : default;
+    private static T? GetFirst<T>(List<SvgElement> chain, string name, Func<string, T?> parse)
+    {
+        foreach (var element in chain)
+        {
+            if (element[name] is { } text)
+            {
+                return parse(text);
+            }
+        }
+        return default;
+    }
 }

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\Library.props" />
+
+  <PropertyGroup>
+    <Description>Reads SVG files into pictures of XenoAtom.Drawing: shapes, text, gradients, patterns, masks and filters. It has limits for files that you do not trust.</Description>
+    <PackageTags>svg;vector;graphics;2d;drawing;icon;image</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\XenoAtom.Drawing\XenoAtom.Drawing.csproj" />
+    <ProjectReference Include="..\XenoAtom.Drawing.Text\XenoAtom.Drawing.Text.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Svg.Tests" />
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Testing" />
+  </ItemGroup>
+</Project>

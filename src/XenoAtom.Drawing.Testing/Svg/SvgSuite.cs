@@ -1,13 +1,14 @@
 using System.IO.Compression;
+using XenoAtom.Drawing.Svg;
+using XenoAtom.Drawing.Text;
 
 namespace XenoAtom.Drawing.Testing.Svg;
 
 /// <summary>Draws a picture into transparent pixels.</summary>
 /// <param name="picture">The picture.</param>
 /// <param name="size">The number of pixels.</param>
-/// <param name="space">Which numbers it mixes.</param>
-/// <returns>The pixels: the numbers of sRGB, which are multiplied by their alpha.</returns>
-public delegate ColorRgba8[] SvgRenderer(Picture picture, Size32 size, BlendSpace space);
+/// <returns>The pixels, which mix the numbers of sRGB as SVG says: the numbers of sRGB, which are multiplied by their alpha.</returns>
+public delegate ColorRgba8[] SvgRenderer(Picture picture, Size32 size);
 
 /// <summary>What became of a file.</summary>
 public enum SvgOutcome
@@ -21,14 +22,14 @@ public enum SvgOutcome
     /// <summary>The picture differs, or that list says so and it does not.</summary>
     Different,
 
-    /// <summary>The reader does not understand the file.</summary>
+    /// <summary>The picture differs, and the reader says what it has left out.</summary>
     NotSupported,
 }
 
 /// <summary>What became of a file of the suite.</summary>
 /// <param name="Name">The name, without its extension.</param>
 /// <param name="Outcome">The result.</param>
-/// <param name="Text">How much differs, see <c>SvgComparison</c>, or what the reader does not understand.</param>
+/// <param name="Text">How much differs, see <c>SvgComparison</c>, or what the reader has left out.</param>
 public sealed record SvgResult(string Name, SvgOutcome Outcome, string Text)
 {
     /// <summary>Gets how much differs, if the file is drawn. See <see cref="SvgComparison.Values"/>.</summary>
@@ -40,9 +41,7 @@ public static class SvgSuite
 {
     private const int TargetLength = 2048;
 
-    // SVG mixes the numbers of sRGB, but a mask can ask for linear light, and the library takes the luminance of the numbers that the frame mixes. In this file
-    // nothing else is mixed, so all of the frame can be in linear light.
-    private static bool IsInLinearLight(string name) => name == "masking/mask/color-interpolation=linearRGB";
+    private static readonly FontCollection s_fonts = FontCollection.FromFaces(FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans)));
 
     /// <summary>Draws all files, many of them into each picture, and compares them.</summary>
     /// <param name="render">The renderer.</param>
@@ -53,33 +52,17 @@ public static class SvgSuite
         var differences = File.ReadLines(Path.Combine(folder, "differences.txt")).Where(line => !line.StartsWith('#')).Select(line => line.Split(": ", 3)).ToDictionary(parts => parts[0], parts => parts[1]);
         using var archive = ZipFile.OpenRead(Path.Combine(folder, "resvg.zip"));
         var results = new List<SvgResult>();
-        var batch = new List<(string Name, Bitmap Expected, Point32 Place)>();
+        var batch = new List<(string Name, Bitmap Expected, Point32 Place, string Omissions)>();
         var recorder = new PictureRecorder();
         var (x, y, rowHeight) = (0, 0, 0);
-        var space = BlendSpace.EncodedSrgb;
         foreach (var entry in archive.Entries.Where(entry => entry.Name.EndsWith(".svg")).OrderBy(entry => entry.FullName, StringComparer.Ordinal))
         {
             var name = entry.FullName[..^4];
             var expected = Bitmap.Decode(Read(archive.GetEntry(name + ".png")!)).ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
-            if (IsInLinearLight(name) != (space == BlendSpace.Linear))
-            {
-                Finish();
-                space = space == BlendSpace.Linear ? BlendSpace.EncodedSrgb : BlendSpace.Linear;
-            }
-            Picture picture;
-            try
-            {
-                var reader = new SvgReader(Read(entry));
-                var own = new PictureRecorder();
-                new SvgPainter(reader, own, space).Draw(reader.Read(expected.Size), Matrix3x2F64.Identity);
-                picture = own.Finish();
-            }
-            catch (SvgNotSupportedException ex)
-            {
-                results.Add(differences.ContainsKey(name) ? new(name, SvgOutcome.Different, $"in the list of differences, but not drawn: {ex.Message}")
-                    : new(name, SvgOutcome.NotSupported, ex.Message));
-                continue;
-            }
+            // The width of the picture that is expected says how large resvg has drawn the file
+            var data = Read(entry);
+            var scale = expected.Width / SvgPicture.Parse(data, CreateOptions(1)).Size.Width;
+            var svg = SvgPicture.Parse(data, CreateOptions(scale));
 
             if (x + expected.Width > TargetLength)
             {
@@ -93,9 +76,9 @@ public static class SvgSuite
             using (recorder.Clip(new RectF64(x, y, x + expected.Width, y + expected.Height)))
             using (recorder.Layer(1)) // The modes of a file never see another one
             {
-                recorder.Draw(picture, Matrix3x2F64.CreateTranslation(x, y));
+                recorder.Draw(svg.Picture, Matrix3x2F64.CreateScale(scale, expected.Height / svg.Size.Height) * Matrix3x2F64.CreateTranslation(x, y));
             }
-            batch.Add((name, expected, place));
+            batch.Add((name, expected, place, string.Join(", ", svg.Omissions.ToArray().Select(omission => omission.Feature))));
             (x, rowHeight) = (x + expected.Width, Math.Max(rowHeight, expected.Height));
         }
         Finish();
@@ -110,13 +93,15 @@ public static class SvgSuite
 
         void Finish()
         {
-            var pixels = render(recorder.Finish(), new(TargetLength, TargetLength), space);
-            foreach (var (name, expected, place) in batch)
+            var pixels = render(recorder.Finish(), new(TargetLength, TargetLength));
+            foreach (var (name, expected, place, omissions) in batch)
             {
                 var comparison = new SvgComparison(expected, pixels.AsSpan(place.Y * TargetLength + place.X), TargetLength);
 
                 // A renderer can be just inside of a limit where another one is just outside. So for a file of the list, only its numbers count.
-                var result = !differences.TryGetValue(name, out var numbers) ? new SvgResult(name, comparison.IsSame ? SvgOutcome.Same : SvgOutcome.Different, comparison.ToString())
+                var result = !differences.TryGetValue(name, out var numbers) ? comparison.IsSame ? new SvgResult(name, SvgOutcome.Same, comparison.ToString())
+                        : omissions == "" ? new(name, SvgOutcome.Different, comparison.ToString())
+                        : new(name, SvgOutcome.NotSupported, omissions)
                     : comparison.IsAs(numbers) ? new(name, SvgOutcome.Explained, comparison.ToString())
                     : new(name, SvgOutcome.Different, $"{comparison}, but {numbers} in the list of differences");
                 results.Add(result with { Values = comparison.Values });
@@ -129,6 +114,16 @@ public static class SvgSuite
             (x, y, rowHeight) = (0, 0, 0);
         }
     }
+
+    /// <summary>Gets all files of the suite, for tests that change them.</summary>
+    public static List<(string Name, byte[] Data)> ReadFiles()
+    {
+        using var archive = ZipFile.OpenRead(Path.Combine(AppContext.BaseDirectory, "Svg", "Suite", "resvg.zip"));
+        return [.. archive.Entries.Where(entry => entry.Name.EndsWith(".svg")).OrderBy(entry => entry.FullName, StringComparer.Ordinal).Select(entry => (entry.FullName[..^4], Read(entry)))];
+    }
+
+    // The font of the tests has the same outlines and widths as the one of resvg, but fewer characters. A text without a size has the one of resvg.
+    private static SvgOptions CreateOptions(double scale) => new() { Fonts = s_fonts, MediumFontSize = 12, PatternScale = scale };
 
     private static byte[] Read(ZipArchiveEntry entry)
     {
