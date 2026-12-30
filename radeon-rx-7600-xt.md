@@ -1,30 +1,57 @@
-# AMD Ryzen 9 9950X
+# AMD Radeon RX 7600 XT
 
-- Processor: AMD Ryzen 9 9950X
+- Processor: AMD Ryzen 9 9950X, which is not measured
 - GPU 0: NVIDIA GeForce RTX 4070, a GPU with memory of its own, driver NVIDIA 610.88, Vulkan 1.4.341.0, which is not measured. To choose it: --adapter 0
 - GPU 1: AMD Radeon(TM) Graphics, a GPU that shares the memory of the processor, driver AMD proprietary driver 2026.04.17 (AMD proprietary shader compiler), Vulkan 1.4.315.0, which is not measured. To choose it: --adapter 1
 - GPU 2: AMD Radeon RX 7600 XT, a GPU with memory of its own, driver AMD proprietary driver 2026.04.17 (LLPC), Vulkan 1.4.315.0
 
 What other programs used meanwhile:
 
-- AMD Radeon RX 7600 XT: 0.7 cores of the processor (msedgewebview2 0.2, alta 0.1, MsMpEng 0.1) and 2.2 % of this GPU (msedgewebview2 2.2 %). The process System of Windows used 0.1 cores and 0.0 %
+- AMD Radeon RX 7600 XT: 1.1 cores of the processor (msedgewebview2 0.3, alta 0.1, VBCSCompiler 0.1) and 8.4 % of this GPU (msedgewebview2 6.7 %, dwm 1.3 %, msedge 0.4 %). The process System of Windows used 0.1 cores and 1.1 %
 
 > [!WARNING]
 > Other programs used too much of the computer during these parts, so they must be measured again:
 >
-> - XenoAtom, sRGB numbers on AMD Radeon RX 7600 XT: 12.0 cores of the processor (Get-AppxVersion 0.2, msedgewebview2 0.2, powershell 0.2) and 4.5 % of this GPU (msedgewebview2 4.4 %, WindowsTerminal 0.1 %). The process System of Windows used 0.1 cores and 0.1 %
+> - Skia Ganesh on AMD Radeon RX 7600 XT: 2.2 cores of the processor (MsMpEng 0.5, alta 0.2, powershell 0.2) and 1.5 % of this GPU (dwm 0.8 %, msedgewebview2 0.8 %). The process System of Windows used 0.4 cores and 0.4 %
+> - Layers on AMD Radeon RX 7600 XT: 0.9 cores of the processor (msedgewebview2 0.2, alta 0.1, MsMpEng 0.1) and 8.2 % of this GPU (msedgewebview2 6.5 %, dwm 1.2 %, msedge 0.5 %). The process System of Windows used 0.1 cores and 0.7 %
+> - Nothing on AMD Radeon RX 7600 XT: 1.0 cores of the processor (msedgewebview2 0.3, alta 0.1, dwm 0.1) and 7.3 % of this GPU (msedgewebview2 6.4 %, dwm 0.9 %). The process System of Windows used 0.1 cores and 2.1 %
+> - Map on AMD Radeon RX 7600 XT: 3.8 cores of the processor (VBCSCompiler 2.4, MSBuild 0.2, msedgewebview2 0.2) and 4.5 % of this GPU (dwm 1.5 %, msedge 1.5 %, msedgewebview2 1.0 %). The process System of Windows used 0.1 cores and 0.7 %
+> - Moving shapes on AMD Radeon RX 7600 XT: 1.2 cores of the processor (MsMpEng 0.2, msedgewebview2 0.2, alta 0.1) and 7.5 % of this GPU (dwm 6.2 %, msedgewebview2 1.1 %, msedge 0.1 %). The process System of Windows used 0.1 cores and 0.2 %
+> - Mixed shapes on AMD Radeon RX 7600 XT: 1.1 cores of the processor (msedge 0.3, msedgewebview2 0.2, alta 0.1) and 5.9 % of this GPU (dwm 3.0 %, msedge 2.2 %, msedgewebview2 0.8 %). The process System of Windows used 0.1 cores and 0.8 %
+> - Mixed, repeated ground on AMD Radeon RX 7600 XT: 1.0 cores of the processor (msedgewebview2 0.2, msedge 0.1, alta 0.1) and 6.3 % of this GPU (msedge 2.6 %, dwm 2.1 %, msedgewebview2 1.6 %). The process System of Windows used 0.1 cores and 1.2 %
+> - Mixed, often a rare thing on AMD Radeon RX 7600 XT: 0.9 cores of the processor (msedgewebview2 0.3, alta 0.2, MsMpEng 0.1) and 6.5 % of this GPU (msedgewebview2 5.5 %, dwm 1.0 %). The process System of Windows used 0.1 cores and 1.8 %
+> - Editor on AMD Radeon RX 7600 XT: 1.2 cores of the processor (msedgewebview2 0.3, alta 0.3, MsMpEng 0.1) and 16.0 % of this GPU (msedgewebview2 15.2 %, dwm 0.7 %). The process System of Windows used 0.1 cores and 2.0 %
+> - Page on AMD Radeon RX 7600 XT: 1.0 cores of the processor (msedgewebview2 0.3, alta 0.2, MsMpEng 0.1) and 6.2 % of this GPU (msedgewebview2 5.0 %, dwm 1.1 %). The process System of Windows used 0.1 cores and 1.1 %
+> - Cut pictures on AMD Radeon RX 7600 XT: 0.8 cores of the processor (msedgewebview2 0.2, MsMpEng 0.1, alta 0.1) and 5.5 % of this GPU (msedgewebview2 4.6 %, dwm 0.8 %). The process System of Windows used 0.1 cores and 0.3 %
+> - Small groups on AMD Radeon RX 7600 XT: 1.1 cores of the processor (msedgewebview2 0.4, alta 0.2, dwm 0.1) and 14.4 % of this GPU (msedgewebview2 12.6 %, dwm 1.3 %, msedge 0.4 %). The process System of Windows used 0.1 cores and 3.1 %
+> - Nested layers on AMD Radeon RX 7600 XT: 1.3 cores of the processor (msedgewebview2 0.4, alta 0.2, msedge 0.2) and 12.8 % of this GPU (msedgewebview2 10.3 %, msedge 1.3 %, dwm 1.2 %). The process System of Windows used 0.1 cores and 2.4 %
+> - Blended cards on AMD Radeon RX 7600 XT: 1.3 cores of the processor (alta 0.4, msedgewebview2 0.3, MsMpEng 0.1) and 7.5 % of this GPU (msedgewebview2 5.0 %, msedge 1.4 %, dwm 1.1 %). The process System of Windows used 0.1 cores and 1.2 %
+> - Shadows on AMD Radeon RX 7600 XT: 0.8 cores of the processor (msedgewebview2 0.2, alta 0.1, MsMpEng 0.1) and 7.1 % of this GPU (msedgewebview2 6.2 %, dwm 0.8 %). The process System of Windows used 0.1 cores and 0.2 %
+> - Soft icons on AMD Radeon RX 7600 XT: 0.4 cores of the processor (msedgewebview2 0.2, alta 0.1, dwm 0.1) and 7.2 % of this GPU (msedgewebview2 6.3 %, dwm 0.9 %). The process System of Windows used 0.1 cores and 0.7 %
+> - Blurred window on AMD Radeon RX 7600 XT: 0.8 cores of the processor (msedgewebview2 0.2, alta 0.1, MsMpEng 0.1) and 7.7 % of this GPU (msedgewebview2 6.8 %, dwm 0.9 %). The process System of Windows used 0.1 cores and 0.5 %
+> - Slanted blur on AMD Radeon RX 7600 XT: 0.7 cores of the processor (msedgewebview2 0.2, alta 0.1, MsMpEng 0.1) and 7.9 % of this GPU (msedgewebview2 7.0 %, dwm 0.8 %). The process System of Windows used 0.1 cores and 0.1 %
+> - Glass cards on AMD Radeon RX 7600 XT: 1.1 cores of the processor (msedgewebview2 0.2, MsMpEng 0.1, alta 0.1) and 7.2 % of this GPU (msedgewebview2 6.1 %, dwm 0.9 %, Fork 0.1 %). The process System of Windows used 0.1 cores and 0.2 %
+> - Seamless map on AMD Radeon RX 7600 XT: 1.1 cores of the processor (msedgewebview2 0.3, alta 0.2, dwm 0.1) and 8.8 % of this GPU (msedgewebview2 7.6 %, dwm 1.1 %, Fork 0.1 %). The process System of Windows used 0.1 cores and 1.8 %
+> - Web article on AMD Radeon RX 7600 XT: 1.1 cores of the processor (msedgewebview2 0.3, alta 0.2, MsMpEng 0.1) and 12.9 % of this GPU (msedgewebview2 11.1 %, dwm 1.7 %, Fork 0.1 %). The process System of Windows used 0.1 cores and 1.3 %
+> - Web shop on AMD Radeon RX 7600 XT: 0.8 cores of the processor (msedgewebview2 0.2, alta 0.1, dwm 0.1) and 9.2 % of this GPU (msedgewebview2 6.5 %, msedge 1.5 %, dwm 1.2 %). The process System of Windows used 0.1 cores and 0.5 %
+> - Web tables on AMD Radeon RX 7600 XT: 1.1 cores of the processor (msedgewebview2 0.3, alta 0.2, MsMpEng 0.1) and 12.1 % of this GPU (msedgewebview2 11.0 %, dwm 1.0 %). The process System of Windows used 0.1 cores and 1.4 %
+> - Web feed on AMD Radeon RX 7600 XT: 1.1 cores of the processor (msedgewebview2 0.3, alta 0.2, MsMpEng 0.1) and 13.9 % of this GPU (msedgewebview2 13.0 %, dwm 0.9 %). The process System of Windows used 0.1 cores and 1.9 %
+> - Web animations on AMD Radeon RX 7600 XT: 1.6 cores of the processor (msedgewebview2 0.5, alta 0.3, MsMpEng 0.2) and 14.4 % of this GPU (msedgewebview2 13.6 %, dwm 0.8 %). The process System of Windows used 0.1 cores and 2.8 %
+> - Web game on AMD Radeon RX 7600 XT: 1.3 cores of the processor (msedgewebview2 0.5, alta 0.3, dwm 0.1) and 13.4 % of this GPU (msedgewebview2 12.3 %, dwm 1.0 %). The process System of Windows used 0.1 cores and 1.9 %
+> - Seamless layers on AMD Radeon RX 7600 XT: 1.2 cores of the processor (msedgewebview2 0.6, alta 0.1, dwm 0.1) and 8.0 % of this GPU (msedgewebview2 7.0 %, dwm 0.9 %). The process System of Windows used 0.2 cores and 1.8 %
+> - Pipelines on AMD Radeon RX 7600 XT: 1.3 cores of the processor (msedgewebview2 0.5, MsMpEng 0.1, alta 0.1) and 14.3 % of this GPU (msedgewebview2 13.4 %, dwm 0.9 %). The process System of Windows used 0.2 cores and 2.1 %
 
-Written by `dotnet run -c Release -- all` on 2026-12-30. [This page](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/benchmarks.md) says how to read it. Where a number has a range in brackets, it is the median of several blocks, and the range of all of them.
+Written by `dotnet run -c Release -- gpu` on 2026-12-30. [This page](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/benchmarks.md) says how to read it. Where a number has a range in brackets, it is the median of several blocks, and the range of all of them.
 
 ## The computer
 
 - BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10251)
 - AMD Ryzen 9 9950X 4.29GHz, 1 CPU, 32 logical and 16 physical cores
-- Memory: 61.64 GB Total, 40.25 GB Available
+- Memory: 61.64 GB Total, 34.66 GB Available
 - .NET SDK 11.0.101
-- .NET 11.0.1, SkiaSharp 4.159.0, XenoAtom.Graphics 1.4.0
+- .NET 11.0.1, SkiaSharp 4.159.0, XenoAtom.Graphics 1.7.0
 - Skia: on Vulkan, with the device and the queue of ours
-- Commit: 5f237478d802cf841a7bca6279c386b045216ba0
+- Commit: f91e3ebc2cdb6d3d493d1aa64b9a2067972a5e54
 
 ## AMD Radeon RX 7600 XT
 
@@ -32,14 +59,14 @@ AMD Radeon RX 7600 XT, a GPU with memory of its own, driver AMD proprietary driv
 
 ### The clock of the GPU
 
-**The clock of the GPU was steady with 5 ms of work before each frame: 4 times as much changes a further layer by 0.2 %.**
+**The clock of the GPU was steady with 5 ms of work before each frame: 4 times as much changes a further layer by 0.4 %.**
 
 A GPU lowers its clock when it has little to do. So it works right before each frame that is measured, for the same time with all renderers, and this work does not count. The check draws the least that is possible, in ns for each pixel:
 
 | Work before the frame | The first layer | Each further layer |
 |---|--:|--:|
-| 5 ms | 0.0117 (0.0114 to 0.0118) | 0.0106 (0.0106 to 0.0111) |
-| 20 ms | 0.0111 (0.0108 to 0.0117) | 0.0107 (0.0106 to 0.0110) |
+| 5 ms | 0.0117 (0.0096 to 0.0118) | 0.0107 (0.0106 to 0.0110) |
+| 20 ms | 0.0115 (0.0114 to 0.0134) | 0.0107 (0.0105 to 0.0110) |
 
 ### What our large shader costs
 
@@ -47,13 +74,13 @@ One transparent color over the whole target, in ns of the GPU for each pixel. Th
 
 |  | The first layer | times the least | Each further layer | times the least |
 |---|--:|--:|--:|--:|
-| The least | 0.0113 (0.0111 to 0.0118) | **1.0** | 0.0106 (0.0105 to 0.0110) | **1.0** |
-| The least, sRGB numbers | 0.0112 (0.0110 to 0.0114) | **1.0** | 0.0107 (0.0104 to 0.0117) | **1.0** |
-| XenoAtom | 0.0123 (0.0111 to 0.0136) | **1.1** | 0.0107 (0.0105 to 0.0118) | **1.0** |
-| XenoAtom, no depth | 0.0114 (0.0111 to 0.0125) | **1.0** | 0.0107 (0.0105 to 0.0115) | **1.0** |
-| XenoAtom, sRGB numbers | 0.0120 (0.0113 to 0.0134) | **1.1** | 0.0107 (0.0105 to 0.0120) | **1.0** |
-| Skia Ganesh | 0.0110 (0.0097 to 0.0117) | **1.0** | 0.0106 (0.0104 to 0.0116) | **1.0** |
-| Skia Graphite, 4 samples | 0.0124 (0.0111 to 0.0127) | **1.1** | 0.0107 (0.0104 to 0.0118) | **1.0** |
+| The least | 0.0113 (0.0102 to 0.0122) | **1.0** | 0.0106 (0.0106 to 0.0114) | **1.0** |
+| The least, sRGB numbers | 0.0105 (0.0100 to 0.0122) | **1.0** | 0.0106 (0.0105 to 0.0113) | **1.0** |
+| XenoAtom | 0.0125 (0.0121 to 0.0130) | **1.1** | 0.0107 (0.0106 to 0.0111) | **1.0** |
+| XenoAtom, no depth | 0.0112 (0.0101 to 0.0123) | **1.0** | 0.0107 (0.0106 to 0.0114) | **1.0** |
+| XenoAtom, sRGB numbers | 0.0126 (0.0115 to 0.0131) | **1.2** | 0.0107 (0.0105 to 0.0113) | **1.0** |
+| Skia Ganesh | 0.0105 (0.0091 to 0.0125) | **1.0** | 0.0106 (0.0105 to 0.0114) | **1.0** |
+| Skia Graphite, 4 samples | 0.0124 (0.0113 to 0.0142) | **1.2** | 0.0106 (0.0105 to 0.0114) | **1.0** |
 
 ### The time of a pixel
 
@@ -61,50 +88,50 @@ Layers over the whole target, in ns of the GPU for each pixel: the first layer /
 
 | Layer | The least | The least, sRGB numbers | XenoAtom | XenoAtom, no depth | XenoAtom, sRGB numbers | Skia Ganesh | Skia Graphite, 4 samples |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| Alpha 0.5: one color | 0.0113 (0.0111 to 0.0118) / 0.0106 (0.0105 to 0.0110) | 0.0112 (0.0110 to 0.0114) / 0.0107 (0.0104 to 0.0117) | 0.0123 (0.0111 to 0.0136) / 0.0107 (0.0105 to 0.0118) | 0.0114 (0.0111 to 0.0125) / 0.0107 (0.0105 to 0.0115) | 0.0120 (0.0113 to 0.0134) / 0.0107 (0.0105 to 0.0120) | 0.0110 (0.0097 to 0.0117) / 0.0106 (0.0104 to 0.0116) | 0.0124 (0.0111 to 0.0127) / 0.0107 (0.0104 to 0.0118) |
-| Alpha 0.5: linear, 2 colors, Linear |  |  | 0.0121 (0.0112 to 0.0133) / 0.0107 (0.0106 to 0.0116) | 0.0112 (0.0100 to 0.0116) / 0.0108 (0.0106 to 0.0119) | 0.0136 (0.0127 to 0.0140) / 0.0120 (0.0118 to 0.0131) | 0.0110 (0.0104 to 0.0114) / 0.0106 (0.0105 to 0.0114) | 0.0112 (0.0106 to 0.0125) / 0.0107 (0.0106 to 0.0117) |
-| Alpha 0.5: linear, 2 colors, EncodedSrgb |  |  | 0.0138 (0.0137 to 0.0139) / 0.0121 (0.0120 to 0.0121) | 0.0127 (0.0117 to 0.0127) / 0.0120 (0.0120 to 0.0121) | 0.0121 (0.0110 to 0.0122) / 0.0106 (0.0106 to 0.0106) | 0.0108 (0.0100 to 0.0123) / 0.0106 (0.0105 to 0.0106) | 0.0114 (0.0102 to 0.0136) / 0.0106 (0.0106 to 0.0107) |
-| Alpha 0.5: linear, 2 colors, Oklab |  |  | 0.0119 (0.0110 to 0.0119) / 0.0106 (0.0106 to 0.0107) | 0.0111 (0.0103 to 0.0112) / 0.0106 (0.0106 to 0.0107) | 0.0134 (0.0125 to 0.0135) / 0.0118 (0.0118 to 0.0119) | 0.0104 (0.0100 to 0.0108) / 0.0105 (0.0105 to 0.0105) | 0.0112 (0.0108 to 0.0125) / 0.0106 (0.0106 to 0.0107) |
-| Alpha 0.5: linear, 2 colors, Oklch |  |  | 0.0136 (0.0127 to 0.0138) / 0.0121 (0.0120 to 0.0121) | 0.0125 (0.0117 to 0.0126) / 0.0120 (0.0119 to 0.0121) | 0.0135 (0.0129 to 0.0135) / 0.0119 (0.0119 to 0.0120) | 0.0103 (0.0102 to 0.0123) / 0.0106 (0.0106 to 0.0107) | 0.0114 (0.0110 to 0.0119) / 0.0107 (0.0106 to 0.0107) |
-| Alpha 0.5: linear, 2 colors, Lab |  |  | 0.0120 (0.0110 to 0.0121) / 0.0107 (0.0106 to 0.0107) | 0.0111 (0.0102 to 0.0113) / 0.0107 (0.0107 to 0.0108) | 0.0138 (0.0129 to 0.0140) / 0.0124 (0.0124 to 0.0125) | 0.0104 (0.0102 to 0.0123) / 0.0105 (0.0105 to 0.0106) | 0.0123 (0.0113 to 0.0133) / 0.0106 (0.0106 to 0.0107) |
-| Alpha 0.5: linear, 2 colors, Lch |  |  | 0.0137 (0.0134 to 0.0138) / 0.0121 (0.0120 to 0.0122) | 0.0126 (0.0126 to 0.0127) / 0.0121 (0.0119 to 0.0121) | 0.0140 (0.0131 to 0.0140) / 0.0126 (0.0124 to 0.0126) | 0.0109 (0.0103 to 0.0124) / 0.0107 (0.0106 to 0.0108) | 0.0109 (0.0103 to 0.0115) / 0.0108 (0.0107 to 0.0109) |
-| Alpha 0.5: linear, 2 colors, Hsl |  |  | 0.0138 (0.0129 to 0.0139) / 0.0122 (0.0122 to 0.0123) | 0.0128 (0.0127 to 0.0129) / 0.0122 (0.0121 to 0.0122) | 0.0136 (0.0134 to 0.0137) / 0.0122 (0.0121 to 0.0122) | 0.0109 (0.0102 to 0.0124) / 0.0107 (0.0106 to 0.0107) | 0.0109 (0.0104 to 0.0122) / 0.0108 (0.0107 to 0.0108) |
-| Alpha 0.5: linear, 2 colors, Hwb |  |  | 0.0139 (0.0138 to 0.0140) / 0.0122 (0.0122 to 0.0122) | 0.0129 (0.0127 to 0.0129) / 0.0122 (0.0121 to 0.0122) | 0.0135 (0.0125 to 0.0137) / 0.0122 (0.0121 to 0.0122) | 0.0106 (0.0094 to 0.0111) / 0.0107 (0.0107 to 0.0107) | 0.0124 (0.0103 to 0.0125) / 0.0108 (0.0108 to 0.0108) |
-| Alpha 0.5: linear, 2 colors, DisplayP3 |  |  | 0.0138 (0.0125 to 0.0139) / 0.0121 (0.0121 to 0.0122) | 0.0123 (0.0116 to 0.0127) / 0.0121 (0.0121 to 0.0121) | 0.0133 (0.0123 to 0.0136) / 0.0120 (0.0120 to 0.0120) | 0.0105 (0.0103 to 0.0110) / 0.0107 (0.0107 to 0.0107) | 0.0109 (0.0105 to 0.0120) / 0.0108 (0.0108 to 0.0108) |
-| Alpha 0.5: linear, 2 colors, A98Rgb |  |  | 0.0137 (0.0133 to 0.0140) / 0.0121 (0.0121 to 0.0122) | 0.0127 (0.0126 to 0.0127) / 0.0121 (0.0121 to 0.0121) | 0.0125 (0.0125 to 0.0134) / 0.0120 (0.0120 to 0.0120) | 0.0105 (0.0104 to 0.0110) / 0.0107 (0.0107 to 0.0107) | 0.0117 (0.0111 to 0.0136) / 0.0108 (0.0108 to 0.0108) |
-| Alpha 0.5: linear, 2 colors, ProPhotoRgb |  |  | 0.0138 (0.0128 to 0.0139) / 0.0121 (0.0121 to 0.0122) | 0.0127 (0.0120 to 0.0128) / 0.0121 (0.0121 to 0.0122) | 0.0135 (0.0134 to 0.0135) / 0.0120 (0.0120 to 0.0121) | 0.0110 (0.0104 to 0.0111) / 0.0107 (0.0107 to 0.0107) | 0.0112 (0.0110 to 0.0119) / 0.0109 (0.0108 to 0.0109) |
-| Alpha 0.5: linear, 2 colors, Rec2020 |  |  | 0.0138 (0.0131 to 0.0139) / 0.0122 (0.0122 to 0.0122) | 0.0127 (0.0127 to 0.0127) / 0.0122 (0.0122 to 0.0122) | 0.0130 (0.0130 to 0.0137) / 0.0121 (0.0121 to 0.0121) | 0.0112 (0.0105 to 0.0114) / 0.0108 (0.0108 to 0.0108) | 0.0123 (0.0106 to 0.0136) / 0.0108 (0.0108 to 0.0109) |
-| Alpha 0.5: linear, 2 stops |  |  | 0.0121 (0.0113 to 0.0126) / 0.0107 (0.0106 to 0.0114) | 0.0111 (0.0109 to 0.0119) / 0.0107 (0.0106 to 0.0113) | 0.0129 (0.0117 to 0.0137) / 0.0115 (0.0113 to 0.0120) | 0.0103 (0.0093 to 0.0110) / 0.0107 (0.0105 to 0.0112) | 0.0114 (0.0110 to 0.0117) / 0.0106 (0.0105 to 0.0113) |
-| Alpha 0.5: linear, 8 stops |  |  | 0.0135 (0.0126 to 0.0139) / 0.0120 (0.0120 to 0.0128) | 0.0127 (0.0126 to 0.0140) / 0.0120 (0.0120 to 0.0129) | 0.0138 (0.0130 to 0.0144) / 0.0123 (0.0123 to 0.0129) | 0.0114 (0.0108 to 0.0127) / 0.0108 (0.0108 to 0.0117) | 0.0163 (0.0162 to 0.0176) / 0.0165 (0.0164 to 0.0178) |
-| Alpha 0.5: radial, 8 stops |  |  | 0.0172 (0.0171 to 0.0183) / 0.0157 (0.0157 to 0.0168) | 0.0164 (0.0162 to 0.0176) / 0.0157 (0.0157 to 0.0169) | 0.0175 (0.0165 to 0.0188) / 0.0158 (0.0158 to 0.0171) | 0.0117 (0.0111 to 0.0140) / 0.0110 (0.0109 to 0.0119) | 0.0208 (0.0206 to 0.0241) / 0.0213 (0.0213 to 0.0228) |
-| Alpha 0.5: two circles, 8 stops |  |  | 0.0136 (0.0132 to 0.0149) / 0.0114 (0.0111 to 0.0124) | 0.0122 (0.0120 to 0.0133) / 0.0120 (0.0118 to 0.0132) | 0.0137 (0.0119 to 0.0149) / 0.0115 (0.0113 to 0.0126) | 0.0065 (0.0050 to 0.0084) / 0.0063 (0.0062 to 0.0068) | 0.0094 (0.0092 to 0.0105) / 0.0103 (0.0100 to 0.0110) |
-| Alpha 0.5: sweep, 8 stops |  |  | 0.0194 (0.0186 to 0.0212) / 0.0180 (0.0178 to 0.0195) | 0.0185 (0.0179 to 0.0199) / 0.0180 (0.0179 to 0.0192) | 0.0194 (0.0193 to 0.0213) / 0.0180 (0.0179 to 0.0196) | 0.0115 (0.0106 to 0.0120) / 0.0110 (0.0110 to 0.0120) | 0.0224 (0.0219 to 0.0247) / 0.0222 (0.0221 to 0.0235) |
-| Alpha 0.5: linear, 256 stops |  |  | 0.0148 (0.0147 to 0.0154) / 0.0130 (0.0130 to 0.0136) | 0.0140 (0.0138 to 0.0141) / 0.0130 (0.0130 to 0.0133) | 0.0200 (0.0199 to 0.0205) / 0.0179 (0.0179 to 0.0185) | 0.0227 (0.0219 to 0.0232) / 0.0239 (0.0234 to 0.0242) | 0.0247 (0.0239 to 0.0249) / 0.0237 (0.0236 to 0.0242) |
-| Alpha 0.5: image, with its own size |  |  | 0.0260 (0.0258 to 0.0261) / 0.0229 (0.0229 to 0.0229) | 0.0240 (0.0236 to 0.0241) / 0.0223 (0.0223 to 0.0223) | 0.0253 (0.0247 to 0.0254) / 0.0209 (0.0208 to 0.0209) | 0.0256 (0.0250 to 0.0258) / 0.0100 (0.0098 to 0.0111) | 0.0268 (0.0259 to 0.0285) / 0.0099 (0.0097 to 0.0109) |
-| Alpha 0.5: image, enlarged 3 times |  |  | 0.0135 (0.0131 to 0.0144) / 0.0109 (0.0107 to 0.0118) | 0.0127 (0.0125 to 0.0130) / 0.0109 (0.0108 to 0.0118) | 0.0169 (0.0168 to 0.0176) / 0.0145 (0.0144 to 0.0156) | 0.0129 (0.0113 to 0.0135) / 0.0108 (0.0107 to 0.0118) | 0.0126 (0.0123 to 0.0148) / 0.0109 (0.0107 to 0.0118) |
-| Alpha 0.5: image, reduced to 2/3 |  |  | 0.0593 (0.0590 to 0.0596) / 0.0527 (0.0527 to 0.0528) | 0.0564 (0.0563 to 0.0566) / 0.0524 (0.0523 to 0.0524) | 0.0579 (0.0578 to 0.0581) / 0.0519 (0.0518 to 0.0525) | 0.0571 (0.0552 to 0.0584) / 0.0091 (0.0088 to 0.0102) | 0.0631 (0.0630 to 0.0649) / 0.0084 (0.0082 to 0.0095) |
-| Opaque: one color |  |  | 0.0005 (-0.0004 to 0.0005) / 0.0053 (0.0052 to 0.0057) | -0.0000 (-0.0001 to 0.0007) / 0.0108 (0.0107 to 0.0116) | 0.0005 (0.0004 to 0.0006) / 0.0053 (0.0052 to 0.0058) | 0.0003 (-0.0022 to 0.0008) / -0.0000 (-0.0001 to 0.0001) | 0.0001 (-0.0015 to 0.0014) / 0.0000 (-0.0001 to 0.0001) |
-| Opaque: linear, 2 colors, Linear |  |  | 0.0148 (0.0144 to 0.0158) / 0.0047 (0.0046 to 0.0050) | 0.0106 (0.0105 to 0.0116) / 0.0107 (0.0106 to 0.0115) | 0.0165 (0.0162 to 0.0179) / 0.0046 (0.0046 to 0.0050) | 0.0062 (0.0047 to 0.0071) / 0.0054 (0.0053 to 0.0058) | 0.0055 (0.0046 to 0.0064) / -0.0000 (-0.0000 to -0.0000) |
-| Opaque: linear, 2 colors, EncodedSrgb |  |  | 0.0173 (0.0161 to 0.0174) / 0.0045 (0.0045 to 0.0045) | 0.0125 (0.0117 to 0.0126) / 0.0116 (0.0116 to 0.0116) | 0.0129 (0.0119 to 0.0130) / 0.0047 (0.0047 to 0.0047) | 0.0047 (0.0044 to 0.0049) / 0.0053 (0.0053 to 0.0053) | 0.0059 (0.0038 to 0.0060) / -0.0000 (-0.0000 to -0.0000) |
-| Opaque: linear, 2 colors, Oklab |  |  | 0.0147 (0.0142 to 0.0147) / 0.0047 (0.0046 to 0.0047) | 0.0104 (0.0097 to 0.0107) / 0.0106 (0.0106 to 0.0106) | 0.0157 (0.0147 to 0.0158) / 0.0046 (0.0046 to 0.0046) | 0.0042 (0.0041 to 0.0065) / 0.0053 (0.0053 to 0.0053) | 0.0049 (0.0047 to 0.0060) / -0.0000 (-0.0000 to -0.0000) |
-| Opaque: linear, 2 colors, Oklch |  |  | 0.0180 (0.0180 to 0.0181) / 0.0045 (0.0045 to 0.0045) | 0.0123 (0.0122 to 0.0124) / 0.0118 (0.0118 to 0.0118) | 0.0154 (0.0144 to 0.0155) / 0.0046 (0.0046 to 0.0046) | 0.0062 (0.0043 to 0.0065) / 0.0053 (0.0053 to 0.0053) | 0.0043 (0.0043 to 0.0048) / -0.0000 (-0.0000 to -0.0000) |
-| Opaque: linear, 2 colors, Lab |  |  | 0.0146 (0.0134 to 0.0148) / 0.0047 (0.0046 to 0.0047) | 0.0106 (0.0105 to 0.0106) / 0.0106 (0.0106 to 0.0106) | 0.0168 (0.0162 to 0.0169) / 0.0045 (0.0045 to 0.0046) | 0.0048 (0.0047 to 0.0049) / 0.0053 (0.0053 to 0.0053) | 0.0047 (0.0043 to 0.0061) / -0.0000 (-0.0000 to -0.0000) |
-| Opaque: linear, 2 colors, Lch |  |  | 0.0180 (0.0179 to 0.0181) / 0.0045 (0.0045 to 0.0045) | 0.0122 (0.0121 to 0.0122) / 0.0118 (0.0117 to 0.0118) | 0.0166 (0.0156 to 0.0167) / 0.0045 (0.0045 to 0.0045) | 0.0044 (0.0043 to 0.0052) / 0.0053 (0.0053 to 0.0053) | 0.0046 (0.0042 to 0.0048) / -0.0000 (-0.0000 to -0.0000) |
-| Opaque: linear, 2 colors, Hsl |  |  | 0.0172 (0.0167 to 0.0174) / 0.0045 (0.0045 to 0.0045) | 0.0124 (0.0118 to 0.0125) / 0.0116 (0.0116 to 0.0117) | 0.0155 (0.0153 to 0.0163) / 0.0045 (0.0045 to 0.0045) | 0.0048 (0.0042 to 0.0051) / 0.0053 (0.0053 to 0.0053) | 0.0059 (0.0038 to 0.0060) / -0.0000 (-0.0000 to -0.0000) |
-| Opaque: linear, 2 colors, Hwb |  |  | 0.0172 (0.0165 to 0.0173) / 0.0045 (0.0045 to 0.0045) | 0.0124 (0.0119 to 0.0125) / 0.0116 (0.0116 to 0.0116) | 0.0162 (0.0154 to 0.0163) / 0.0045 (0.0045 to 0.0045) | 0.0049 (0.0035 to 0.0064) / 0.0053 (0.0053 to 0.0053) | 0.0044 (0.0041 to 0.0059) / -0.0000 (-0.0000 to -0.0000) |
-| Opaque: linear, 2 colors, DisplayP3 |  |  | 0.0180 (0.0174 to 0.0180) / 0.0045 (0.0045 to 0.0045) | 0.0122 (0.0121 to 0.0123) / 0.0118 (0.0118 to 0.0118) | 0.0156 (0.0155 to 0.0157) / 0.0046 (0.0046 to 0.0046) | 0.0048 (0.0044 to 0.0053) / 0.0053 (0.0053 to 0.0053) | 0.0042 (0.0037 to 0.0060) / -0.0000 (-0.0000 to -0.0000) |
-| Opaque: linear, 2 colors, A98Rgb |  |  | 0.0179 (0.0179 to 0.0180) / 0.0045 (0.0045 to 0.0045) | 0.0123 (0.0122 to 0.0124) / 0.0118 (0.0118 to 0.0118) | 0.0155 (0.0154 to 0.0156) / 0.0046 (0.0046 to 0.0046) | 0.0050 (0.0043 to 0.0054) / 0.0053 (0.0053 to 0.0053) | 0.0044 (0.0037 to 0.0061) / -0.0000 (-0.0000 to -0.0000) |
-| Opaque: linear, 2 colors, ProPhotoRgb |  |  | 0.0181 (0.0179 to 0.0181) / 0.0045 (0.0045 to 0.0045) | 0.0122 (0.0112 to 0.0123) / 0.0118 (0.0118 to 0.0118) | 0.0161 (0.0157 to 0.0162) / 0.0045 (0.0045 to 0.0045) | 0.0050 (0.0043 to 0.0064) / 0.0053 (0.0053 to 0.0053) | 0.0060 (0.0046 to 0.0060) / -0.0000 (-0.0000 to -0.0000) |
-| Opaque: linear, 2 colors, Rec2020 |  |  | 0.0179 (0.0167 to 0.0181) / 0.0045 (0.0045 to 0.0045) | 0.0123 (0.0122 to 0.0123) / 0.0118 (0.0117 to 0.0118) | 0.0155 (0.0150 to 0.0156) / 0.0046 (0.0045 to 0.0046) | 0.0050 (0.0037 to 0.0062) / 0.0053 (0.0053 to 0.0053) | 0.0048 (0.0037 to 0.0060) / -0.0000 (-0.0000 to -0.0000) |
-| Opaque: linear, 2 stops |  |  | 0.0134 (0.0131 to 0.0140) / 0.0047 (0.0047 to 0.0050) | 0.0106 (0.0105 to 0.0110) / 0.0106 (0.0106 to 0.0113) | 0.0160 (0.0159 to 0.0164) / 0.0046 (0.0046 to 0.0048) | 0.0052 (0.0046 to 0.0065) / 0.0053 (0.0053 to 0.0057) | 0.0040 (0.0035 to 0.0048) / -0.0000 (-0.0000 to -0.0000) |
-| Opaque: linear, 8 stops |  |  | 0.0180 (0.0175 to 0.0193) / 0.0046 (0.0045 to 0.0049) | 0.0122 (0.0121 to 0.0133) / 0.0118 (0.0116 to 0.0125) | 0.0161 (0.0159 to 0.0172) / 0.0046 (0.0046 to 0.0050) | 0.0048 (0.0046 to 0.0057) / 0.0056 (0.0054 to 0.0060) | 0.0113 (0.0111 to 0.0144) / -0.0000 (-0.0000 to -0.0000) |
-| Opaque: radial, 8 stops |  |  | 0.0211 (0.0209 to 0.0223) / 0.0044 (0.0044 to 0.0046) | 0.0160 (0.0160 to 0.0173) / 0.0156 (0.0154 to 0.0165) | 0.0189 (0.0186 to 0.0202) / 0.0045 (0.0045 to 0.0049) | 0.0053 (0.0050 to 0.0070) / 0.0058 (0.0057 to 0.0062) | 0.0176 (0.0167 to 0.0190) / -0.0000 (-0.0000 to -0.0000) |
-| Opaque: two circles, 8 stops |  |  | 0.0132 (0.0129 to 0.0141) / 0.0114 (0.0112 to 0.0121) | 0.0123 (0.0118 to 0.0126) / 0.0115 (0.0113 to 0.0119) | 0.0130 (0.0129 to 0.0141) / 0.0114 (0.0111 to 0.0118) | 0.0055 (0.0044 to 0.0086) / 0.0059 (0.0058 to 0.0062) | 0.0099 (0.0093 to 0.0105) / 0.0102 (0.0100 to 0.0106) |
-| Opaque: sweep, 8 stops |  |  | 0.0241 (0.0241 to 0.0258) / 0.0043 (0.0043 to 0.0045) | 0.0183 (0.0178 to 0.0196) / 0.0180 (0.0179 to 0.0191) | 0.0211 (0.0202 to 0.0222) / 0.0045 (0.0044 to 0.0048) | 0.0110 (0.0108 to 0.0120) / 0.0108 (0.0107 to 0.0115) | 0.0184 (0.0183 to 0.0219) / -0.0000 (-0.0000 to 0.0000) |
-| Opaque: linear, 256 stops |  |  | 0.0184 (0.0182 to 0.0194) / 0.0045 (0.0045 to 0.0048) | 0.0134 (0.0127 to 0.0144) / 0.0124 (0.0123 to 0.0130) | 0.0225 (0.0221 to 0.0233) / 0.0043 (0.0043 to 0.0044) | 0.0213 (0.0197 to 0.0222) / 0.0219 (0.0217 to 0.0228) | 0.0207 (0.0187 to 0.0212) / -0.0000 (-0.0001 to -0.0000) |
-| Opaque: image, with its own size |  |  | 0.0306 (0.0295 to 0.0308) / 0.0039 (0.0038 to 0.0043) | 0.0260 (0.0256 to 0.0263) / 0.0275 (0.0275 to 0.0275) | 0.0308 (0.0303 to 0.0316) / 0.0039 (0.0038 to 0.0042) | 0.0256 (0.0249 to 0.0277) / 0.0044 (0.0043 to 0.0048) | 0.0232 (0.0232 to 0.0246) / 0.0003 (0.0003 to 0.0003) |
-| Opaque: image, enlarged 3 times |  |  | 0.0300 (0.0298 to 0.0317) / 0.0039 (0.0038 to 0.0042) | 0.0120 (0.0118 to 0.0127) / 0.0107 (0.0105 to 0.0116) | 0.0322 (0.0319 to 0.0334) / 0.0038 (0.0037 to 0.0041) | 0.0090 (0.0088 to 0.0108) / 0.0051 (0.0051 to 0.0055) | 0.0058 (0.0055 to 0.0060) / -0.0002 (-0.0002 to -0.0002) |
-| Opaque: image, reduced to 2/3 |  |  | 0.0738 (0.0735 to 0.0753) / 0.0013 (0.0012 to 0.0020) | 0.0593 (0.0588 to 0.0595) / 0.0609 (0.0608 to 0.0609) | 0.0736 (0.0734 to 0.0751) / 0.0013 (0.0010 to 0.0019) | 0.0594 (0.0581 to 0.0608) / 0.0038 (0.0037 to 0.0043) | 0.0603 (0.0600 to 0.0615) / 0.0003 (0.0003 to 0.0003) |
+| Alpha 0.5: one color | 0.0113 (0.0102 to 0.0122) / 0.0106 (0.0106 to 0.0114) | 0.0105 (0.0100 to 0.0122) / 0.0106 (0.0105 to 0.0113) | 0.0125 (0.0121 to 0.0130) / 0.0107 (0.0106 to 0.0111) | 0.0112 (0.0101 to 0.0123) / 0.0107 (0.0106 to 0.0114) | 0.0126 (0.0115 to 0.0131) / 0.0107 (0.0105 to 0.0113) | 0.0105 (0.0091 to 0.0125) / 0.0106 (0.0105 to 0.0114) | 0.0124 (0.0113 to 0.0142) / 0.0106 (0.0105 to 0.0114) |
+| Alpha 0.5: linear, 2 colors, Linear |  |  | 0.0121 (0.0111 to 0.0133) / 0.0107 (0.0107 to 0.0109) | 0.0111 (0.0102 to 0.0116) / 0.0107 (0.0107 to 0.0109) | 0.0138 (0.0114 to 0.0143) / 0.0119 (0.0119 to 0.0121) | 0.0106 (0.0102 to 0.0122) / 0.0106 (0.0106 to 0.0107) | 0.0120 (0.0103 to 0.0139) / 0.0107 (0.0106 to 0.0109) |
+| Alpha 0.5: linear, 2 colors, EncodedSrgb |  |  | 0.0137 (0.0135 to 0.0139) / 0.0121 (0.0120 to 0.0121) | 0.0127 (0.0120 to 0.0128) / 0.0120 (0.0120 to 0.0121) | 0.0120 (0.0112 to 0.0121) / 0.0106 (0.0106 to 0.0107) | 0.0109 (0.0098 to 0.0123) / 0.0105 (0.0105 to 0.0106) | 0.0113 (0.0101 to 0.0125) / 0.0106 (0.0106 to 0.0107) |
+| Alpha 0.5: linear, 2 colors, Oklab |  |  | 0.0121 (0.0109 to 0.0172) / 0.0107 (0.0104 to 0.0107) | 0.0114 (0.0113 to 0.0119) / 0.0107 (0.0107 to 0.0107) | 0.0135 (0.0117 to 0.0141) / 0.0119 (0.0119 to 0.0120) | 0.0103 (0.0085 to 0.0123) / 0.0106 (0.0105 to 0.0106) | 0.0108 (0.0103 to 0.0132) / 0.0107 (0.0106 to 0.0107) |
+| Alpha 0.5: linear, 2 colors, Oklch |  |  | 0.0139 (0.0125 to 0.0147) / 0.0120 (0.0119 to 0.0120) | 0.0116 (0.0114 to 0.0126) / 0.0120 (0.0119 to 0.0120) | 0.0134 (0.0124 to 0.0136) / 0.0119 (0.0119 to 0.0119) | 0.0108 (0.0096 to 0.0124) / 0.0106 (0.0106 to 0.0106) | 0.0123 (0.0105 to 0.0125) / 0.0106 (0.0106 to 0.0107) |
+| Alpha 0.5: linear, 2 colors, Lab |  |  | 0.0119 (0.0110 to 0.0122) / 0.0107 (0.0107 to 0.0108) | 0.0112 (0.0112 to 0.0121) / 0.0107 (0.0107 to 0.0107) | 0.0140 (0.0134 to 0.0142) / 0.0125 (0.0125 to 0.0125) | 0.0110 (0.0096 to 0.0111) / 0.0106 (0.0106 to 0.0106) | 0.0107 (0.0104 to 0.0123) / 0.0107 (0.0106 to 0.0107) |
+| Alpha 0.5: linear, 2 colors, Lch |  |  | 0.0136 (0.0127 to 0.0137) / 0.0120 (0.0120 to 0.0121) | 0.0119 (0.0114 to 0.0132) / 0.0120 (0.0120 to 0.0120) | 0.0138 (0.0129 to 0.0140) / 0.0125 (0.0125 to 0.0125) | 0.0102 (0.0099 to 0.0111) / 0.0106 (0.0106 to 0.0106) | 0.0109 (0.0107 to 0.0132) / 0.0107 (0.0107 to 0.0107) |
+| Alpha 0.5: linear, 2 colors, Hsl |  |  | 0.0130 (0.0123 to 0.0144) / 0.0121 (0.0121 to 0.0121) | 0.0122 (0.0116 to 0.0133) / 0.0121 (0.0121 to 0.0121) | 0.0125 (0.0124 to 0.0131) / 0.0121 (0.0121 to 0.0121) | 0.0103 (0.0100 to 0.0109) / 0.0106 (0.0106 to 0.0106) | 0.0106 (0.0102 to 0.0118) / 0.0107 (0.0106 to 0.0107) |
+| Alpha 0.5: linear, 2 colors, Hwb |  |  | 0.0129 (0.0128 to 0.0138) / 0.0121 (0.0121 to 0.0122) | 0.0122 (0.0118 to 0.0127) / 0.0121 (0.0121 to 0.0121) | 0.0134 (0.0126 to 0.0135) / 0.0121 (0.0121 to 0.0121) | 0.0103 (0.0103 to 0.0108) / 0.0106 (0.0106 to 0.0106) | 0.0113 (0.0111 to 0.0125) / 0.0107 (0.0106 to 0.0107) |
+| Alpha 0.5: linear, 2 colors, DisplayP3 |  |  | 0.0134 (0.0127 to 0.0138) / 0.0120 (0.0120 to 0.0121) | 0.0126 (0.0121 to 0.0126) / 0.0120 (0.0120 to 0.0120) | 0.0133 (0.0122 to 0.0138) / 0.0119 (0.0118 to 0.0120) | 0.0113 (0.0103 to 0.0123) / 0.0106 (0.0106 to 0.0107) | 0.0123 (0.0114 to 0.0126) / 0.0106 (0.0106 to 0.0107) |
+| Alpha 0.5: linear, 2 colors, A98Rgb |  |  | 0.0137 (0.0130 to 0.0137) / 0.0120 (0.0120 to 0.0120) | 0.0126 (0.0114 to 0.0127) / 0.0120 (0.0120 to 0.0120) | 0.0128 (0.0124 to 0.0134) / 0.0119 (0.0119 to 0.0119) | 0.0110 (0.0103 to 0.0111) / 0.0106 (0.0106 to 0.0106) | 0.0125 (0.0095 to 0.0136) / 0.0107 (0.0106 to 0.0107) |
+| Alpha 0.5: linear, 2 colors, ProPhotoRgb |  |  | 0.0136 (0.0130 to 0.0142) / 0.0120 (0.0120 to 0.0121) | 0.0122 (0.0114 to 0.0126) / 0.0120 (0.0120 to 0.0121) | 0.0135 (0.0124 to 0.0135) / 0.0119 (0.0119 to 0.0119) | 0.0104 (0.0100 to 0.0122) / 0.0106 (0.0106 to 0.0106) | 0.0114 (0.0105 to 0.0135) / 0.0107 (0.0106 to 0.0107) |
+| Alpha 0.5: linear, 2 colors, Rec2020 |  |  | 0.0137 (0.0124 to 0.0140) / 0.0120 (0.0120 to 0.0120) | 0.0123 (0.0117 to 0.0127) / 0.0120 (0.0120 to 0.0120) | 0.0128 (0.0124 to 0.0132) / 0.0119 (0.0119 to 0.0119) | 0.0108 (0.0100 to 0.0120) / 0.0106 (0.0105 to 0.0106) | 0.0110 (0.0104 to 0.0130) / 0.0106 (0.0106 to 0.0107) |
+| Alpha 0.5: linear, 2 stops |  |  | 0.0127 (0.0123 to 0.0163) / 0.0106 (0.0103 to 0.0106) | 0.0117 (0.0110 to 0.0146) / 0.0106 (0.0104 to 0.0106) | 0.0133 (0.0127 to 0.0159) / 0.0114 (0.0112 to 0.0114) | 0.0110 (0.0106 to 0.0141) / 0.0105 (0.0103 to 0.0106) | 0.0140 (0.0126 to 0.0171) / 0.0105 (0.0103 to 0.0106) |
+| Alpha 0.5: linear, 8 stops |  |  | 0.0134 (0.0129 to 0.0140) / 0.0118 (0.0117 to 0.0118) | 0.0127 (0.0120 to 0.0128) / 0.0118 (0.0117 to 0.0118) | 0.0133 (0.0128 to 0.0138) / 0.0121 (0.0120 to 0.0121) | 0.0111 (0.0106 to 0.0114) / 0.0106 (0.0106 to 0.0107) | 0.0172 (0.0154 to 0.0175) / 0.0161 (0.0161 to 0.0162) |
+| Alpha 0.5: radial, 8 stops |  |  | 0.0172 (0.0159 to 0.0175) / 0.0155 (0.0154 to 0.0156) | 0.0156 (0.0151 to 0.0168) / 0.0156 (0.0155 to 0.0157) | 0.0172 (0.0166 to 0.0181) / 0.0157 (0.0155 to 0.0157) | 0.0109 (0.0103 to 0.0125) / 0.0109 (0.0107 to 0.0109) | 0.0217 (0.0205 to 0.0238) / 0.0210 (0.0209 to 0.0212) |
+| Alpha 0.5: two circles, 8 stops |  |  | 0.0136 (0.0132 to 0.0137) / 0.0113 (0.0112 to 0.0116) | 0.0125 (0.0120 to 0.0128) / 0.0119 (0.0119 to 0.0120) | 0.0138 (0.0131 to 0.0140) / 0.0115 (0.0114 to 0.0116) | 0.0066 (0.0065 to 0.0084) / 0.0063 (0.0063 to 0.0064) | 0.0093 (0.0083 to 0.0112) / 0.0102 (0.0101 to 0.0103) |
+| Alpha 0.5: sweep, 8 stops |  |  | 0.0195 (0.0186 to 0.0196) / 0.0181 (0.0177 to 0.0183) | 0.0186 (0.0171 to 0.0188) / 0.0181 (0.0178 to 0.0183) | 0.0195 (0.0189 to 0.0197) / 0.0181 (0.0176 to 0.0182) | 0.0116 (0.0107 to 0.0132) / 0.0111 (0.0108 to 0.0112) | 0.0222 (0.0213 to 0.0238) / 0.0225 (0.0221 to 0.0226) |
+| Alpha 0.5: linear, 256 stops |  |  | 0.0148 (0.0139 to 0.0154) / 0.0129 (0.0129 to 0.0132) | 0.0137 (0.0129 to 0.0140) / 0.0130 (0.0129 to 0.0131) | 0.0196 (0.0186 to 0.0199) / 0.0178 (0.0177 to 0.0180) | 0.0228 (0.0219 to 0.0242) / 0.0238 (0.0228 to 0.0242) | 0.0249 (0.0233 to 0.0260) / 0.0235 (0.0233 to 0.0239) |
+| Alpha 0.5: image, with its own size |  |  | 0.0260 (0.0258 to 0.0262) / 0.0229 (0.0229 to 0.0229) | 0.0240 (0.0239 to 0.0241) / 0.0223 (0.0223 to 0.0224) | 0.0254 (0.0244 to 0.0254) / 0.0209 (0.0208 to 0.0209) | 0.0248 (0.0228 to 0.0258) / 0.0101 (0.0099 to 0.0109) | 0.0271 (0.0263 to 0.0285) / 0.0101 (0.0098 to 0.0105) |
+| Alpha 0.5: image, enlarged 3 times |  |  | 0.0159 (0.0126 to 0.0234) / 0.0107 (0.0104 to 0.0112) | 0.0147 (0.0120 to 0.0192) / 0.0107 (0.0104 to 0.0115) | 0.0177 (0.0159 to 0.0229) / 0.0143 (0.0141 to 0.0156) | 0.0143 (0.0124 to 0.0205) / 0.0106 (0.0103 to 0.0117) | 0.0133 (0.0118 to 0.0200) / 0.0106 (0.0103 to 0.0117) |
+| Alpha 0.5: image, reduced to 2/3 |  |  | 0.0596 (0.0591 to 0.0597) / 0.0527 (0.0527 to 0.0544) | 0.0565 (0.0554 to 0.0566) / 0.0524 (0.0524 to 0.0530) | 0.0582 (0.0575 to 0.0582) / 0.0518 (0.0518 to 0.0524) | 0.0567 (0.0565 to 0.0579) / 0.0093 (0.0090 to 0.0100) | 0.0635 (0.0626 to 0.0655) / 0.0085 (0.0083 to 0.0093) |
+| Opaque: one color |  |  | 0.0005 (-0.0009 to 0.0008) / 0.0053 (0.0052 to 0.0057) | -0.0001 (-0.0007 to 0.0002) / 0.0110 (0.0108 to 0.0117) | 0.0005 (0.0004 to 0.0009) / 0.0053 (0.0053 to 0.0058) | 0.0003 (-0.0009 to 0.0019) / 0.0000 (-0.0000 to 0.0000) | 0.0002 (0.0000 to 0.0025) / -0.0000 (-0.0001 to 0.0000) |
+| Opaque: linear, 2 colors, Linear |  |  | 0.0148 (0.0136 to 0.0149) / 0.0047 (0.0047 to 0.0047) | 0.0103 (0.0099 to 0.0107) / 0.0108 (0.0108 to 0.0108) | 0.0165 (0.0157 to 0.0165) / 0.0046 (0.0046 to 0.0046) | 0.0051 (0.0045 to 0.0064) / 0.0054 (0.0054 to 0.0054) | 0.0040 (0.0033 to 0.0050) / -0.0000 (-0.0000 to 0.0000) |
+| Opaque: linear, 2 colors, EncodedSrgb |  |  | 0.0174 (0.0164 to 0.0178) / 0.0046 (0.0045 to 0.0046) | 0.0125 (0.0115 to 0.0126) / 0.0118 (0.0117 to 0.0118) | 0.0129 (0.0121 to 0.0132) / 0.0047 (0.0047 to 0.0048) | 0.0046 (0.0042 to 0.0052) / 0.0054 (0.0053 to 0.0054) | 0.0045 (0.0038 to 0.0059) / -0.0000 (-0.0000 to -0.0000) |
+| Opaque: linear, 2 colors, Oklab |  |  | 0.0147 (0.0143 to 0.0148) / 0.0047 (0.0047 to 0.0047) | 0.0108 (0.0106 to 0.0108) / 0.0108 (0.0107 to 0.0108) | 0.0159 (0.0148 to 0.0160) / 0.0047 (0.0046 to 0.0047) | 0.0063 (0.0045 to 0.0065) / 0.0054 (0.0054 to 0.0054) | 0.0052 (0.0044 to 0.0061) / -0.0000 (-0.0000 to -0.0000) |
+| Opaque: linear, 2 colors, Oklch |  |  | 0.0180 (0.0164 to 0.0183) / 0.0045 (0.0045 to 0.0046) | 0.0121 (0.0111 to 0.0127) / 0.0119 (0.0119 to 0.0120) | 0.0155 (0.0147 to 0.0158) / 0.0046 (0.0046 to 0.0046) | 0.0051 (0.0043 to 0.0061) / 0.0054 (0.0053 to 0.0054) | 0.0043 (0.0040 to 0.0062) / -0.0000 (-0.0000 to -0.0000) |
+| Opaque: linear, 2 colors, Lab |  |  | 0.0145 (0.0138 to 0.0147) / 0.0047 (0.0047 to 0.0047) | 0.0106 (0.0098 to 0.0109) / 0.0107 (0.0107 to 0.0108) | 0.0169 (0.0169 to 0.0172) / 0.0046 (0.0046 to 0.0046) | 0.0049 (0.0042 to 0.0052) / 0.0054 (0.0053 to 0.0054) | 0.0050 (0.0043 to 0.0061) / -0.0000 (-0.0000 to -0.0000) |
+| Opaque: linear, 2 colors, Lch |  |  | 0.0173 (0.0170 to 0.0177) / 0.0045 (0.0045 to 0.0045) | 0.0123 (0.0121 to 0.0124) / 0.0119 (0.0119 to 0.0120) | 0.0165 (0.0162 to 0.0168) / 0.0046 (0.0045 to 0.0046) | 0.0046 (0.0042 to 0.0052) / 0.0054 (0.0053 to 0.0054) | 0.0039 (0.0038 to 0.0049) / -0.0000 (-0.0000 to 0.0000) |
+| Opaque: linear, 2 colors, Hsl |  |  | 0.0167 (0.0164 to 0.0173) / 0.0046 (0.0045 to 0.0046) | 0.0117 (0.0109 to 0.0129) / 0.0117 (0.0117 to 0.0117) | 0.0160 (0.0154 to 0.0164) / 0.0046 (0.0045 to 0.0046) | 0.0047 (0.0036 to 0.0052) / 0.0053 (0.0053 to 0.0054) | 0.0038 (0.0027 to 0.0040) / -0.0000 (-0.0000 to -0.0000) |
+| Opaque: linear, 2 colors, Hwb |  |  | 0.0169 (0.0164 to 0.0174) / 0.0046 (0.0046 to 0.0046) | 0.0125 (0.0117 to 0.0126) / 0.0118 (0.0117 to 0.0118) | 0.0164 (0.0155 to 0.0165) / 0.0046 (0.0046 to 0.0046) | 0.0044 (0.0036 to 0.0051) / 0.0054 (0.0054 to 0.0054) | 0.0040 (0.0032 to 0.0044) / -0.0000 (-0.0000 to -0.0000) |
+| Opaque: linear, 2 colors, DisplayP3 |  |  | 0.0172 (0.0165 to 0.0183) / 0.0045 (0.0045 to 0.0045) | 0.0116 (0.0111 to 0.0124) / 0.0120 (0.0120 to 0.0120) | 0.0156 (0.0152 to 0.0157) / 0.0046 (0.0046 to 0.0046) | 0.0051 (0.0044 to 0.0065) / 0.0054 (0.0054 to 0.0054) | 0.0044 (0.0035 to 0.0061) / -0.0000 (-0.0000 to 0.0000) |
+| Opaque: linear, 2 colors, A98Rgb |  |  | 0.0181 (0.0172 to 0.0184) / 0.0045 (0.0045 to 0.0046) | 0.0122 (0.0115 to 0.0126) / 0.0119 (0.0119 to 0.0120) | 0.0153 (0.0147 to 0.0158) / 0.0046 (0.0046 to 0.0046) | 0.0046 (0.0042 to 0.0053) / 0.0054 (0.0053 to 0.0054) | 0.0037 (0.0029 to 0.0062) / -0.0000 (-0.0000 to -0.0000) |
+| Opaque: linear, 2 colors, ProPhotoRgb |  |  | 0.0183 (0.0182 to 0.0186) / 0.0045 (0.0045 to 0.0045) | 0.0124 (0.0112 to 0.0127) / 0.0119 (0.0119 to 0.0120) | 0.0163 (0.0163 to 0.0164) / 0.0046 (0.0046 to 0.0046) | 0.0052 (0.0042 to 0.0065) / 0.0054 (0.0054 to 0.0054) | 0.0039 (0.0031 to 0.0041) / -0.0000 (-0.0000 to -0.0000) |
+| Opaque: linear, 2 colors, Rec2020 |  |  | 0.0182 (0.0181 to 0.0183) / 0.0045 (0.0045 to 0.0046) | 0.0116 (0.0114 to 0.0125) / 0.0120 (0.0119 to 0.0120) | 0.0157 (0.0148 to 0.0159) / 0.0046 (0.0046 to 0.0046) | 0.0047 (0.0039 to 0.0063) / 0.0054 (0.0054 to 0.0054) | 0.0046 (0.0040 to 0.0061) / -0.0000 (-0.0000 to -0.0000) |
+| Opaque: linear, 2 stops |  |  | 0.0133 (0.0128 to 0.0138) / 0.0047 (0.0047 to 0.0047) | 0.0108 (0.0101 to 0.0110) / 0.0107 (0.0106 to 0.0107) | 0.0153 (0.0150 to 0.0160) / 0.0046 (0.0046 to 0.0046) | 0.0047 (0.0044 to 0.0066) / 0.0054 (0.0053 to 0.0054) | 0.0037 (0.0030 to 0.0058) / -0.0000 (-0.0000 to -0.0000) |
+| Opaque: linear, 8 stops |  |  | 0.0172 (0.0160 to 0.0178) / 0.0045 (0.0045 to 0.0045) | 0.0122 (0.0113 to 0.0124) / 0.0117 (0.0117 to 0.0117) | 0.0161 (0.0152 to 0.0166) / 0.0046 (0.0046 to 0.0046) | 0.0047 (0.0041 to 0.0052) / 0.0055 (0.0055 to 0.0055) | 0.0113 (0.0109 to 0.0117) / -0.0000 (-0.0000 to -0.0000) |
+| Opaque: radial, 8 stops |  |  | 0.0199 (0.0197 to 0.0209) / 0.0044 (0.0044 to 0.0044) | 0.0151 (0.0148 to 0.0163) / 0.0154 (0.0153 to 0.0154) | 0.0184 (0.0178 to 0.0188) / 0.0045 (0.0045 to 0.0045) | 0.0045 (0.0043 to 0.0050) / 0.0057 (0.0057 to 0.0057) | 0.0169 (0.0157 to 0.0174) / -0.0000 (-0.0000 to -0.0000) |
+| Opaque: two circles, 8 stops |  |  | 0.0130 (0.0123 to 0.0131) / 0.0113 (0.0112 to 0.0114) | 0.0118 (0.0109 to 0.0126) / 0.0115 (0.0114 to 0.0115) | 0.0132 (0.0117 to 0.0134) / 0.0113 (0.0112 to 0.0113) | 0.0050 (0.0042 to 0.0057) / 0.0059 (0.0059 to 0.0059) | 0.0096 (0.0088 to 0.0107) / 0.0101 (0.0101 to 0.0102) |
+| Opaque: sweep, 8 stops |  |  | 0.0236 (0.0225 to 0.0237) / 0.0042 (0.0042 to 0.0042) | 0.0180 (0.0169 to 0.0181) / 0.0177 (0.0176 to 0.0178) | 0.0208 (0.0204 to 0.0210) / 0.0044 (0.0044 to 0.0044) | 0.0108 (0.0100 to 0.0123) / 0.0105 (0.0105 to 0.0105) | 0.0178 (0.0176 to 0.0184) / -0.0000 (-0.0000 to -0.0000) |
+| Opaque: linear, 256 stops |  |  | 0.0176 (0.0176 to 0.0184) / 0.0045 (0.0045 to 0.0045) | 0.0132 (0.0124 to 0.0135) / 0.0123 (0.0123 to 0.0123) | 0.0222 (0.0213 to 0.0224) / 0.0043 (0.0043 to 0.0043) | 0.0207 (0.0205 to 0.0214) / 0.0217 (0.0216 to 0.0218) | 0.0198 (0.0187 to 0.0207) / -0.0000 (-0.0001 to 0.0000) |
+| Opaque: image, with its own size |  |  | 0.0307 (0.0300 to 0.0309) / 0.0039 (0.0039 to 0.0039) | 0.0261 (0.0251 to 0.0262) / 0.0275 (0.0275 to 0.0276) | 0.0308 (0.0298 to 0.0309) / 0.0039 (0.0039 to 0.0039) | 0.0260 (0.0252 to 0.0280) / 0.0044 (0.0043 to 0.0044) | 0.0232 (0.0228 to 0.0235) / 0.0003 (0.0003 to 0.0003) |
+| Opaque: image, enlarged 3 times |  |  | 0.0294 (0.0289 to 0.0317) / 0.0040 (0.0039 to 0.0043) | 0.0115 (0.0113 to 0.0128) / 0.0109 (0.0107 to 0.0117) | 0.0327 (0.0314 to 0.0348) / 0.0038 (0.0038 to 0.0042) | 0.0089 (0.0088 to 0.0092) / 0.0053 (0.0051 to 0.0056) | 0.0057 (0.0054 to 0.0072) / -0.0002 (-0.0002 to -0.0002) |
+| Opaque: image, reduced to 2/3 |  |  | 0.0739 (0.0728 to 0.0751) / 0.0015 (0.0013 to 0.0017) | 0.0594 (0.0586 to 0.0597) / 0.0608 (0.0608 to 0.0609) | 0.0743 (0.0736 to 0.0756) / 0.0013 (0.0007 to 0.0016) | 0.0594 (0.0583 to 0.0609) / 0.0038 (0.0038 to 0.0044) | 0.0599 (0.0597 to 0.0616) / 0.0003 (0.0003 to 0.0003) |
 
 ### The scenes: the GPU
 
@@ -112,116 +139,116 @@ Milliseconds for a frame, with the copies to its buffers.
 
 | Scene | Changed | XenoAtom | XenoAtom, no depth | XenoAtom, sRGB numbers | Skia Ganesh | Skia Graphite, 4 samples | Skia Graphite, exact edges |
 |---|---|--:|--:|--:|--:|--:|--:|
-| Nothing | nothing | 0.049 (0.049 to 0.056) | 0.049 (0.049 to 0.060) | 0.055 (0.049 to 0.060) | 0.053 (0.042 to 0.061) | 0.054 (0.041 to 0.055) | 0.056 (0.055 to 0.060) |
-| Nothing | the place | 0.052 (0.049 to 0.057), 95 %: 0.070 | 0.050 (0.049 to 0.056), 95 %: 0.063 | 0.049 (0.049 to 0.053), 95 %: 0.058 | 0.056 (0.050 to 0.063), 95 %: 0.067 | 0.056 (0.049 to 0.062), 95 %: 0.067 | 0.050 (0.049 to 0.055), 95 %: 0.061 |
-| Nothing | all | 0.050 (0.049 to 0.052) | 0.056 (0.049 to 0.060) | 0.056 (0.049 to 0.057) | 0.050 (0.048 to 0.058) | 0.055 (0.049 to 0.056) | 0.049 (0.049 to 0.058) |
-| Nothing | first frame | 0.049 (0.049 to 0.054) | 0.056 (0.049 to 0.059) | 0.049 (0.049 to 0.056) | 0.055 (0.049 to 0.061) | 0.055 (0.041 to 0.061) | 0.052 (0.050 to 0.059) |
-| Dashboard | nothing | 0.148 (0.148 to 0.149) | 0.177 (0.175 to 0.177) | 0.149 (0.148 to 0.150) | 0.199 (0.180 to 0.211) | 0.768 (0.767 to 0.769) | 1.789 (1.783 to 2.099) |
-| Dashboard | the place | 0.113 (0.059 to 0.141), 95 %: 0.157 | 0.124 (0.074 to 0.175), 95 %: 0.175 | 0.112 (0.058 to 0.144), 95 %: 0.153 | 0.190 (0.118 to 0.264), 95 %: 0.406 | 0.652 (0.365 to 0.770), 95 %: 0.771 | 1.304 (0.672 to 2.136), 95 %: 2.136 |
-| Dashboard | all | 0.544 (0.531 to 0.547) | 0.617 (0.594 to 0.621) | 0.536 (0.527 to 0.537) | 1.422 (1.371 to 1.486) | 0.811 (0.797 to 0.869) | 1.885 (1.681 to 2.087) |
-| Dashboard | first frame | 0.480 (0.476 to 0.484) | 0.517 (0.511 to 0.520) | 0.473 (0.472 to 0.478) | 1.419 (1.418 to 1.421) | 0.769 (0.764 to 0.769) | 1.791 (1.790 to 2.101) |
-| List | nothing | 0.209 (0.209 to 0.210) | 0.356 (0.354 to 0.360) | 0.211 (0.210 to 0.212) | 0.137 (0.135 to 0.146) | 0.575 (0.574 to 0.577) | 0.167 (0.157 to 0.188) |
-| List | the place | 0.204 (0.201 to 0.206), 95 %: 0.209 | 0.356 (0.353 to 0.366), 95 %: 0.374 | 0.204 (0.201 to 0.207), 95 %: 0.210 | 0.140 (0.138 to 0.144), 95 %: 0.273 | 0.627 (0.622 to 0.632), 95 %: 0.639 | 0.159 (0.143 to 0.173), 95 %: 0.318 |
-| List | all | 0.355 (0.341 to 0.360) | 0.630 (0.604 to 0.683) | 0.357 (0.341 to 0.363) | 0.151 (0.143 to 0.169) | 0.832 (0.810 to 0.862) | 0.338 (0.318 to 0.480) |
-| List | first frame | 0.512 (0.511 to 0.517) | 0.852 (0.622 to 0.944) | 0.515 (0.513 to 0.521) | 0.304 (0.274 to 0.305) | 0.724 (0.720 to 0.858) | 0.392 (0.320 to 0.394) |
-| Icons | nothing | 0.100 (0.097 to 0.108) | 0.101 (0.097 to 0.103) | 0.101 (0.101 to 0.104) | 0.523 (0.522 to 0.523) | 1.083 (1.077 to 1.246) | 0.420 (0.411 to 0.423) |
-| Icons | the place | 0.066 (0.059 to 0.103), 95 %: 0.115 | 0.059 (0.049 to 0.075), 95 %: 0.079 | 0.073 (0.060 to 0.093), 95 %: 0.125 | 0.350 (0.136 to 0.500), 95 %: 0.500 | 0.755 (0.394 to 1.063), 95 %: 1.063 | 0.234 (0.123 to 0.425), 95 %: 0.425 |
-| Icons | all | 0.678 (0.660 to 0.715) | 0.692 (0.690 to 0.714) | 0.676 (0.657 to 0.680) | 0.585 (0.578 to 0.595) | 1.505 (1.411 to 1.555) | 1.284 (1.207 to 1.330) |
-| Icons | first frame | 0.417 (0.414 to 0.419) | 0.417 (0.415 to 0.438) | 0.423 (0.420 to 0.436) | 0.524 (0.523 to 0.525) | 1.085 (1.081 to 1.236) | 0.417 (0.277 to 0.421) |
-| Map | nothing | 0.333 (0.332 to 0.333) | 0.343 (0.340 to 0.344) | 0.338 (0.336 to 0.338) | 2.882 (2.874 to 2.886) | 1.228 (1.225 to 1.229) | 7.526 (7.064 to 8.367) |
-| Map | the place | 0.377 (0.220 to 0.380), 95 %: 0.401 | 0.387 (0.244 to 0.401), 95 %: 0.412 | 0.380 (0.230 to 0.401), 95 %: 0.407 | 2.885 (2.151 to 2.988), 95 %: 3.013 | 1.250 (0.905 to 1.269), 95 %: 1.405 | 15.787 (13.546 to 16.220), 95 %: 16.242 |
-| Map | all | 0.781 (0.754 to 0.797) | 0.907 (0.879 to 0.919) | 0.797 (0.778 to 0.813) | 15.573 (15.477 to 15.793) | 1.588 (1.335 to 1.657) | 16.609 (16.477 to 16.841) |
-| Map | first frame | 1.362 (1.360 to 1.367) | 1.544 (1.542 to 1.548) | 1.402 (1.400 to 1.403) | 15.749 (15.715 to 15.761) | 1.570 (1.564 to 1.574) | 16.497 (16.480 to 16.519) |
-| Moving shapes | nothing | 0.188 (0.186 to 0.191) | 0.184 (0.178 to 0.193) | 0.240 (0.226 to 0.265) | 1.637 (1.636 to 2.271) | 2.114 (2.101 to 2.117) | 1.227 (1.225 to 2.035) |
-| Moving shapes | the place | 0.207 (0.199 to 0.220), 95 %: 0.365 | 0.203 (0.196 to 0.212), 95 %: 0.351 | 0.265 (0.253 to 0.297), 95 %: 0.379 | 1.635 (1.633 to 1.639), 95 %: 2.283 | 2.113 (2.112 to 2.115), 95 %: 2.117 | 1.227 (1.224 to 2.012), 95 %: 2.015 |
-| Moving shapes | what moves | 0.365 (0.355 to 0.395) | 0.395 (0.360 to 0.424) | 0.490 (0.418 to 0.510) | 3.264 (3.159 to 3.402) | 2.264 (2.257 to 2.274) | 2.514 (1.520 to 2.568) |
-| Moving shapes | first frame | 0.452 (0.402 to 0.502) | 0.509 (0.444 to 0.569) | 0.582 (0.534 to 0.583) | 1.637 (1.632 to 1.640) | 2.114 (2.112 to 2.118) | 1.228 (1.226 to 2.042) |
-| Mixed shapes | what moves | 0.659 (0.642 to 0.740) | 0.729 (0.714 to 0.771) | 0.676 (0.665 to 0.722) | 5.397 (5.384 to 5.463) | 3.325 (3.224 to 3.467) | 2.039 (1.997 to 3.838) |
-| Mixed, repeated ground | what moves | 0.817 (0.794 to 0.857) | 0.880 (0.861 to 0.891) | 0.868 (0.868 to 0.888) | 6.015 (5.888 to 6.029) | 3.897 (3.849 to 3.963) | 2.155 (2.042 to 4.172) |
-| Mixed, clip by a path | what moves | 0.790 (0.770 to 0.814) | 0.839 (0.823 to 0.862) | 0.888 (0.795 to 1.002) | 6.395 (6.329 to 6.460) | 3.433 (3.336 to 3.515) | 2.350 (2.263 to 3.796) |
-| Mixed, often a rare thing | what moves | 1.169 (1.126 to 1.218) | 1.264 (1.239 to 1.276) | 1.183 (1.159 to 1.191) | 6.126 (6.050 to 6.151) | 3.781 (3.770 to 3.829) | 2.513 (2.495 to 3.900) |
-| Editor | nothing | 0.065 (0.065 to 0.071) | 0.070 (0.070 to 0.070) | 0.064 (0.063 to 0.068) | 0.061 (0.057 to 0.075) | 0.145 (0.129 to 0.350) | 0.145 (0.142 to 0.356) |
-| Editor | the place | 0.059 (0.057 to 0.059), 95 %: 0.059 | 0.063 (0.062 to 0.067), 95 %: 0.067 | 0.057 (0.056 to 0.060), 95 %: 0.075 | 0.057 (0.049 to 0.082), 95 %: 0.082 | 0.125 (0.120 to 0.129), 95 %: 0.133 | 0.124 (0.109 to 0.131), 95 %: 0.132 |
-| Editor | all | 0.297 (0.212 to 0.301) | 0.344 (0.289 to 0.357) | 0.226 (0.172 to 0.307) | 0.184 (0.175 to 0.195) | 0.400 (0.383 to 0.457) | 0.390 (0.382 to 0.455) |
-| Editor | first frame | 0.131 (0.131 to 0.318) | 0.140 (0.140 to 0.283) | 0.128 (0.118 to 0.315) | 0.279 (0.273 to 0.282) | 0.359 (0.358 to 0.363) | 0.363 (0.359 to 0.364) |
-| Page | nothing | 0.085 (0.085 to 0.093) | 0.081 (0.081 to 0.089) | 0.082 (0.081 to 0.082) | 0.077 (0.060 to 0.078) | 0.093 (0.090 to 0.107) | 0.105 (0.099 to 0.125) |
-| Page | the place | 0.081 (0.072 to 0.082), 95 %: 0.082 | 0.079 (0.074 to 0.080), 95 %: 0.084 | 0.079 (0.070 to 0.079), 95 %: 0.081 | 0.065 (0.059 to 0.070), 95 %: 0.114 | 0.098 (0.090 to 0.105), 95 %: 0.168 | 0.101 (0.096 to 0.127), 95 %: 0.167 |
-| Page | all | 0.215 (0.208 to 0.339) | 0.306 (0.236 to 0.733) | 0.223 (0.188 to 0.343) | 0.161 (0.145 to 0.174) | 0.319 (0.271 to 0.331) | 0.291 (0.244 to 0.387) |
-| Page | first frame | 0.174 (0.173 to 0.347) | 0.336 (0.168 to 0.521) | 0.167 (0.167 to 0.338) | 0.123 (0.123 to 0.343) | 0.179 (0.178 to 0.179) | 0.179 (0.178 to 0.180) |
-| Cut pictures | nothing | 0.761 (0.748 to 0.795) | 0.802 (0.789 to 0.811) | 0.770 (0.743 to 0.795) | 1.322 (1.319 to 1.323) | 0.981 (0.971 to 0.988) | 2.138 (1.939 to 2.146) |
-| Cut pictures | the place | 0.761 (0.746 to 0.806), 95 %: 0.807 | 0.810 (0.788 to 0.824), 95 %: 0.845 | 0.769 (0.752 to 0.798), 95 %: 0.806 | 1.337 (1.216 to 1.379), 95 %: 1.390 | 1.026 (0.993 to 1.033), 95 %: 1.046 | 2.176 (1.781 to 2.197), 95 %: 2.255 |
-| Cut pictures | all | 0.937 (0.915 to 0.949) | 1.008 (1.002 to 1.009) | 0.954 (0.925 to 0.978) | 1.415 (1.361 to 1.419) | 1.460 (1.450 to 1.476) | 2.825 (2.801 to 2.845) |
-| Cut pictures | first frame | 0.783 (0.768 to 0.820) | 0.829 (0.809 to 0.835) | 0.780 (0.775 to 0.814) | 1.288 (1.284 to 1.322) | 0.971 (0.958 to 1.050) | 2.109 (2.089 to 2.142) |
-| Fading rows | nothing | 0.306 (0.305 to 0.308) | 0.300 (0.298 to 0.302) | 0.307 (0.306 to 0.307) | 0.293 (0.284 to 0.296) | 0.627 (0.615 to 0.635) | 0.426 (0.421 to 0.443) |
-| Fading rows | the place | 0.312 (0.309 to 0.313), 95 %: 0.320 | 0.302 (0.300 to 0.303), 95 %: 0.313 | 0.309 (0.305 to 0.311), 95 %: 0.318 | 0.290 (0.284 to 0.294), 95 %: 0.472 | 0.632 (0.627 to 0.638), 95 %: 0.658 | 0.437 (0.431 to 0.449), 95 %: 0.767 |
-| Fading rows | all | 0.534 (0.527 to 0.548) | 0.500 (0.493 to 0.516) | 0.536 (0.526 to 0.548) | 0.362 (0.351 to 0.374) | 0.922 (0.857 to 0.948) | 0.701 (0.685 to 0.787) |
-| Fading rows | first frame | 0.744 (0.735 to 1.090) | 0.727 (0.727 to 0.951) | 0.745 (0.740 to 0.927) | 0.596 (0.594 to 0.600) | 1.186 (1.185 to 1.268) | 0.839 (0.778 to 0.841) |
-| Small groups | nothing | 0.286 (0.285 to 0.303) | 0.279 (0.278 to 0.281) | 0.281 (0.280 to 0.282) | 0.846 (0.830 to 1.064) | 2.083 (2.042 to 2.398) | 1.431 (1.402 to 1.727) |
-| Small groups | the place | 0.285 (0.278 to 0.295), 95 %: 0.295 | 0.268 (0.267 to 0.279), 95 %: 0.285 | 0.280 (0.270 to 0.283), 95 %: 0.285 | 0.844 (0.818 to 0.883), 95 %: 1.386 | 2.031 (1.982 to 2.095), 95 %: 2.162 | 1.401 (1.383 to 1.440), 95 %: 1.788 |
-| Small groups | all | 0.443 (0.427 to 0.449) | 0.405 (0.403 to 0.417) | 0.425 (0.419 to 0.436) | 0.917 (0.899 to 1.041) | 2.176 (2.101 to 2.207) | 2.254 (2.119 to 2.370) |
-| Small groups | first frame | 0.341 (0.337 to 0.359) | 0.331 (0.330 to 0.335) | 0.334 (0.334 to 0.335) | 0.846 (0.844 to 0.855) | 2.103 (2.088 to 2.165) | 1.395 (1.389 to 1.429) |
-| Nested layers | nothing | 0.798 (0.797 to 0.804) | 0.791 (0.790 to 0.795) | 0.795 (0.792 to 0.796) | 0.459 (0.458 to 0.460) | 0.726 (0.723 to 0.731) | 0.725 (0.723 to 0.728) |
-| Nested layers | the place | 0.802 (0.801 to 0.809), 95 %: 0.810 | 0.797 (0.796 to 0.801), 95 %: 0.801 | 0.799 (0.797 to 0.802), 95 %: 0.807 | 0.461 (0.460 to 0.462), 95 %: 0.463 | 0.726 (0.725 to 0.730), 95 %: 0.739 | 0.724 (0.721 to 0.725), 95 %: 0.738 |
-| Nested layers | all | 0.797 (0.780 to 0.826) | 0.796 (0.769 to 0.820) | 0.797 (0.774 to 0.819) | 0.483 (0.473 to 0.499) | 0.789 (0.768 to 0.819) | 0.786 (0.767 to 0.813) |
-| Nested layers | first frame | 0.798 (0.798 to 0.806) | 0.792 (0.790 to 0.794) | 0.793 (0.792 to 0.794) | 0.459 (0.458 to 0.461) | 0.726 (0.725 to 0.733) | 0.724 (0.722 to 0.734) |
-| Blended cards | nothing | 0.570 (0.569 to 0.577) | 0.572 (0.570 to 0.574) | 0.560 (0.559 to 0.562) | 0.497 (0.491 to 0.501) | 0.894 (0.881 to 0.916) | 0.930 (0.926 to 0.938) |
-| Blended cards | the place | 0.579 (0.577 to 0.586), 95 %: 0.602 | 0.580 (0.579 to 0.584), 95 %: 0.607 | 0.570 (0.568 to 0.572), 95 %: 0.597 | 0.497 (0.493 to 0.514), 95 %: 0.521 | 0.883 (0.879 to 0.920), 95 %: 0.927 | 0.936 (0.921 to 0.983), 95 %: 1.044 |
-| Blended cards | all | 0.603 (0.574 to 0.618) | 0.602 (0.577 to 0.617) | 0.578 (0.565 to 0.610) | 0.535 (0.526 to 0.540) | 0.934 (0.923 to 0.965) | 0.997 (0.982 to 1.015) |
-| Blended cards | first frame | 0.602 (0.600 to 0.607) | 0.604 (0.602 to 0.606) | 0.587 (0.585 to 0.589) | 0.491 (0.488 to 0.496) | 0.879 (0.875 to 0.890) | 0.934 (0.933 to 0.950) |
-| Shadows | nothing | 0.451 (0.447 to 0.457) | 1.066 (1.049 to 1.089) | 0.446 (0.445 to 0.455) | 0.243 (0.242 to 0.243) | 0.271 (0.269 to 0.274) | 0.265 (0.264 to 0.267) |
-| Shadows | the place | 0.444 (0.442 to 0.452), 95 %: 0.480 | 1.053 (1.045 to 1.075), 95 %: 1.102 | 0.440 (0.439 to 0.449), 95 %: 0.472 | 0.244 (0.241 to 0.247), 95 %: 0.259 | 0.270 (0.264 to 0.272), 95 %: 0.280 | 0.264 (0.263 to 0.271), 95 %: 0.273 |
-| Shadows | all | 0.482 (0.466 to 0.498) | 1.105 (1.068 to 1.142) | 0.477 (0.463 to 0.487) | 1.600 (1.440 to 1.838) | 0.289 (0.278 to 0.298) | 0.289 (0.281 to 0.295) |
-| Shadows | first frame | 0.451 (0.445 to 0.453) | 1.079 (1.065 to 1.083) | 0.446 (0.445 to 0.447) | 0.243 (0.241 to 0.247) | 0.271 (0.269 to 0.273) | 0.267 (0.265 to 0.268) |
-| Soft icons | nothing | 0.367 (0.367 to 0.378) | 0.370 (0.368 to 0.379) | 0.370 (0.368 to 0.372) | 4.207 (3.955 to 4.226) | 6.475 (5.986 to 6.649) | 6.247 (5.838 to 6.434) |
-| Soft icons | the place | 0.345 (0.329 to 0.356), 95 %: 0.357 | 0.337 (0.324 to 0.354), 95 %: 0.356 | 0.351 (0.344 to 0.363), 95 %: 0.366 | 4.223 (4.169 to 4.303), 95 %: 4.489 | 6.125 (5.063 to 7.129), 95 %: 7.129 | 6.391 (4.413 to 6.415), 95 %: 6.683 |
-| Soft icons | all | 0.518 (0.496 to 0.531) | 0.518 (0.490 to 0.523) | 0.518 (0.489 to 0.525) | 4.362 (3.902 to 5.029) | 6.692 (6.074 to 7.403) | 7.538 (7.437 to 8.829) |
-| Soft icons | first frame | 0.440 (0.437 to 0.451) | 0.441 (0.438 to 0.450) | 0.443 (0.441 to 0.447) | 4.215 (4.213 to 4.225) | 6.847 (6.358 to 7.136) | 6.085 (5.410 to 6.402) |
-| Blurred window | nothing | 0.686 (0.684 to 0.688) | 0.760 (0.758 to 0.762) | 0.673 (0.672 to 0.674) | 0.364 (0.357 to 0.445) | 1.450 (1.447 to 1.454) | 2.186 (2.181 to 2.191) |
-| Blurred window | the place | 0.667 (0.628 to 0.690), 95 %: 0.704 | 0.740 (0.700 to 0.767), 95 %: 0.790 | 0.653 (0.614 to 0.678), 95 %: 0.694 | 0.359 (0.310 to 0.454), 95 %: 0.728 | 1.319 (1.174 to 1.442), 95 %: 1.442 | 1.670 (1.131 to 3.245), 95 %: 3.485 |
-| Blurred window | all | 1.028 (1.012 to 1.042) | 1.101 (1.098 to 1.110) | 1.014 (1.001 to 1.028) | 1.745 (1.694 to 1.808) | 1.452 (1.423 to 1.489) | 2.084 (2.035 to 2.200) |
-| Blurred window | first frame | 1.026 (1.021 to 1.035) | 1.099 (1.095 to 1.102) | 1.013 (1.011 to 1.018) | 1.818 (1.817 to 1.826) | 1.449 (1.447 to 1.452) | 2.191 (2.190 to 2.270) |
-| Slanted blur | nothing | 3.121 (3.096 to 3.142) | 3.105 (3.097 to 3.110) | 3.068 (3.053 to 3.106) | 4.088 (4.086 to 4.088) | 2.104 (2.094 to 2.111) | 4.286 (4.276 to 4.289) |
-| Slanted blur | the place | 3.052 (2.938 to 3.112), 95 %: 3.204 | 3.023 (2.919 to 3.097), 95 %: 3.163 | 2.999 (2.852 to 3.070), 95 %: 3.097 | 3.783 (2.840 to 4.087), 95 %: 4.087 | 2.103 (2.048 to 2.166), 95 %: 2.166 | 4.333 (3.341 to 4.565), 95 %: 4.568 |
-| Slanted blur | all | 3.707 (3.391 to 3.772) | 3.667 (3.406 to 3.747) | 3.612 (3.343 to 3.686) | 3.875 (3.784 to 3.986) | 2.066 (2.040 to 2.090) | 4.460 (4.335 to 4.824) |
-| Slanted blur | first frame | 3.461 (3.446 to 3.470) | 3.449 (3.423 to 3.470) | 3.406 (3.396 to 3.438) | 4.089 (4.087 to 4.090) | 2.103 (2.098 to 2.106) | 4.557 (4.550 to 4.558) |
-| Glass cards | nothing | 0.771 (0.769 to 0.771) | 0.765 (0.763 to 0.770) | 0.752 (0.750 to 0.754) | 0.391 (0.377 to 0.400) | 1.095 (1.091 to 1.100) | 2.418 (2.401 to 2.433) |
-| Glass cards | the place | 0.740 (0.708 to 0.778), 95 %: 0.778 | 0.736 (0.708 to 0.769), 95 %: 0.776 | 0.723 (0.696 to 0.754), 95 %: 0.759 | 0.388 (0.321 to 0.474), 95 %: 0.823 | 0.869 (0.661 to 1.075), 95 %: 1.075 | 1.835 (1.484 to 2.426), 95 %: 2.432 |
-| Glass cards | all | 1.114 (1.106 to 1.144) | 1.108 (1.091 to 1.133) | 1.087 (1.075 to 1.119) | 1.893 (1.829 to 1.962) | 1.133 (1.108 to 1.176) | 2.286 (2.251 to 2.454) |
-| Glass cards | first frame | 1.088 (1.088 to 1.094) | 1.093 (1.090 to 1.094) | 1.077 (1.074 to 1.079) | 1.900 (1.897 to 1.903) | 1.095 (1.092 to 1.096) | 2.423 (2.395 to 2.433) |
-| Seamless map | nothing | 4.149 (4.105 to 4.198) | 4.179 (4.126 to 4.208) | 4.191 (4.167 to 4.206) | 2.897 (2.893 to 2.904) | 1.224 (1.221 to 1.226) | 7.510 (7.084 to 7.537) |
-| Seamless map | the place | 4.030 (3.397 to 4.123), 95 %: 4.164 | 3.981 (3.363 to 4.138), 95 %: 4.144 | 4.038 (3.360 to 4.102), 95 %: 4.180 | 2.908 (2.171 to 3.005), 95 %: 3.030 | 1.250 (0.896 to 1.404), 95 %: 1.432 | 15.809 (13.561 to 16.194), 95 %: 16.194 |
-| Seamless map | all | 4.316 (4.179 to 4.353) | 4.264 (4.208 to 4.937) | 4.277 (4.192 to 4.441) | 15.519 (15.372 to 15.604) | 1.595 (1.333 to 1.649) | 16.749 (16.522 to 16.863) |
-| Seamless map | first frame | 8.851 (8.734 to 8.859) | 8.737 (7.422 to 8.829) | 8.729 (7.710 to 8.826) | 15.724 (15.715 to 15.759) | 1.576 (1.572 to 1.579) | 16.521 (16.429 to 16.550) |
-| Web article | nothing | 0.093 (0.093 to 0.093) | 0.160 (0.158 to 0.160) | 0.098 (0.098 to 0.098) | 0.073 (0.068 to 0.077) | 0.358 (0.357 to 0.360) | 0.124 (0.113 to 0.128) |
-| Web article | the place | 0.068 (0.064 to 0.082), 95 %: 0.082 | 0.112 (0.076 to 0.149), 95 %: 0.149 | 0.066 (0.064 to 0.077), 95 %: 0.078 | 0.058 (0.053 to 0.066), 95 %: 0.102 | 0.307 (0.288 to 0.342), 95 %: 0.345 | 0.106 (0.089 to 0.113), 95 %: 0.151 |
-| Web article | the place, by parts of a pixel | 0.068 (0.065 to 0.076), 95 %: 0.076 | 0.084 (0.074 to 0.161), 95 %: 0.163 | 0.068 (0.062 to 0.080), 95 %: 0.085 | 0.062 (0.056 to 0.095), 95 %: 0.108 | 0.307 (0.288 to 0.351), 95 %: 0.355 | 0.110 (0.107 to 0.129), 95 %: 0.154 |
-| Web article | what moves | 0.139 (0.139 to 0.140) | 0.151 (0.149 to 0.158) | 0.140 (0.140 to 0.141) | 0.078 (0.074 to 0.082) | 0.431 (0.416 to 0.434) | 0.135 (0.131 to 0.154) |
-| Web article | first frame | 0.328 (0.321 to 0.360) | 0.454 (0.453 to 0.461) | 0.334 (0.333 to 0.379) | 0.126 (0.126 to 0.135) | 0.463 (0.413 to 0.477) | 0.177 (0.175 to 0.190) |
-| Web shop | nothing | 0.364 (0.361 to 0.366) | 0.713 (0.710 to 0.731) | 0.378 (0.375 to 0.382) | 0.194 (0.191 to 0.195) | 0.689 (0.687 to 0.691) | 0.270 (0.260 to 0.341) |
-| Web shop | the place | 0.317 (0.280 to 0.344), 95 %: 0.355 | 0.647 (0.635 to 0.721), 95 %: 0.730 | 0.326 (0.289 to 0.361), 95 %: 0.368 | 0.197 (0.192 to 0.211), 95 %: 0.351 | 0.695 (0.673 to 0.742), 95 %: 0.742 | 0.257 (0.248 to 0.278), 95 %: 0.495 |
-| Web shop | the place, by parts of a pixel | 0.393 (0.347 to 0.496), 95 %: 0.513 | 1.007 (0.988 to 1.068), 95 %: 1.101 | 0.409 (0.399 to 0.528), 95 %: 0.539 | 0.230 (0.181 to 0.294), 95 %: 0.423 | 0.700 (0.674 to 0.743), 95 %: 0.743 | 0.289 (0.270 to 0.301), 95 %: 0.513 |
-| Web shop | what moves | 0.367 (0.363 to 0.369) | 0.710 (0.705 to 0.746) | 0.377 (0.375 to 0.381) | 0.191 (0.181 to 0.193) | 0.690 (0.686 to 0.703) | 0.259 (0.258 to 0.327) |
-| Web shop | first frame | 1.180 (1.137 to 1.205) | 1.849 (1.601 to 1.875) | 1.190 (1.159 to 1.247) | 0.381 (0.380 to 0.383) | 0.850 (0.846 to 0.857) | 0.487 (0.474 to 0.723) |
-| Web tables | nothing | 0.221 (0.220 to 0.221) | 0.431 (0.428 to 0.435) | 0.220 (0.219 to 0.221) | 0.244 (0.238 to 0.294) | 0.578 (0.575 to 0.582) | 0.418 (0.407 to 0.467) |
-| Web tables | the place | 0.243 (0.226 to 0.248), 95 %: 0.262 | 0.447 (0.437 to 0.455), 95 %: 0.486 | 0.234 (0.224 to 0.241), 95 %: 0.263 | 0.247 (0.233 to 0.286), 95 %: 0.421 | 0.600 (0.593 to 0.607), 95 %: 0.816 | 0.386 (0.343 to 0.531), 95 %: 0.556 |
-| Web tables | the place, by parts of a pixel | 0.279 (0.271 to 0.295), 95 %: 0.301 | 0.475 (0.461 to 0.485), 95 %: 0.500 | 0.283 (0.274 to 0.289), 95 %: 0.298 | 0.289 (0.258 to 0.433), 95 %: 0.435 | 0.754 (0.737 to 0.776), 95 %: 1.004 | 0.619 (0.499 to 0.656), 95 %: 0.675 |
-| Web tables | what moves | 0.246 (0.240 to 0.260) | 0.456 (0.455 to 0.462) | 0.245 (0.240 to 0.247) | 0.283 (0.264 to 0.406) | 0.595 (0.590 to 0.690) | 0.464 (0.381 to 0.489) |
-| Web tables | first frame | 0.549 (0.547 to 0.553) | 0.986 (0.633 to 0.998) | 0.540 (0.527 to 0.548) | 0.495 (0.495 to 0.532) | 0.814 (0.799 to 0.921) | 0.467 (0.466 to 0.542) |
-| Web feed | nothing | 0.387 (0.385 to 0.389) | 0.387 (0.386 to 0.388) | 0.390 (0.386 to 0.392) | 0.115 (0.112 to 0.131) | 0.536 (0.535 to 0.539) | 0.187 (0.185 to 0.192) |
-| Web feed | the place | 0.380 (0.372 to 0.410), 95 %: 0.411 | 0.377 (0.370 to 0.409), 95 %: 0.410 | 0.381 (0.375 to 0.396), 95 %: 0.398 | 0.116 (0.114 to 0.117), 95 %: 0.215 | 0.550 (0.544 to 0.585), 95 %: 0.585 | 0.183 (0.176 to 0.192), 95 %: 0.328 |
-| Web feed | the place, by parts of a pixel | 0.389 (0.375 to 0.420), 95 %: 0.420 | 0.387 (0.376 to 0.418), 95 %: 0.419 | 0.387 (0.380 to 0.404), 95 %: 0.406 | 0.115 (0.113 to 0.121), 95 %: 0.215 | 0.554 (0.539 to 0.587), 95 %: 0.596 | 0.194 (0.191 to 0.226), 95 %: 0.331 |
-| Web feed | what moves | 0.408 (0.382 to 0.417) | 0.411 (0.382 to 0.416) | 0.413 (0.384 to 0.414) | 0.122 (0.116 to 0.128) | 0.575 (0.533 to 0.578) | 0.199 (0.196 to 0.242) |
-| Web feed | first frame | 0.831 (0.747 to 0.845) | 0.861 (0.828 to 0.879) | 0.877 (0.807 to 0.884) | 0.217 (0.215 to 0.225) | 0.820 (0.794 to 0.838) | 0.348 (0.347 to 0.349) |
-| Web animations | nothing | 0.680 (0.678 to 0.701) | 0.830 (0.824 to 0.845) | 0.678 (0.673 to 0.691) | 0.290 (0.290 to 0.292) | 0.819 (0.815 to 0.823) | 0.423 (0.418 to 0.433) |
-| Web animations | the place | 0.621 (0.341 to 0.669), 95 %: 0.703 | 0.856 (0.619 to 0.877), 95 %: 0.913 | 0.622 (0.351 to 0.665), 95 %: 0.701 | 0.293 (0.216 to 0.296), 95 %: 0.301 | 0.815 (0.634 to 0.852), 95 %: 0.853 | 0.393 (0.261 to 0.462), 95 %: 0.713 |
-| Web animations | the place, by parts of a pixel | 0.839 (0.492 to 0.932), 95 %: 0.968 | 1.162 (0.939 to 1.251), 95 %: 1.271 | 0.848 (0.509 to 0.942), 95 %: 0.955 | 0.294 (0.188 to 0.297), 95 %: 0.309 | 0.810 (0.635 to 0.850), 95 %: 0.854 | 0.396 (0.250 to 0.552), 95 %: 0.822 |
-| Web animations | what moves | 0.858 (0.630 to 0.893) | 1.013 (0.642 to 1.076) | 0.849 (0.642 to 0.895) | 0.481 (0.216 to 0.844) | 0.842 (0.739 to 1.264) | 0.640 (0.572 to 1.150) |
-| Web animations | first frame | 0.741 (0.732 to 0.762) | 0.882 (0.866 to 0.903) | 0.731 (0.730 to 0.745) | 0.284 (0.274 to 0.292) | 0.819 (0.818 to 0.822) | 0.487 (0.477 to 0.517) |
-| Web game | nothing | 0.605 (0.603 to 0.610) | 0.599 (0.596 to 0.612) | 0.596 (0.588 to 0.600) | 0.266 (0.260 to 0.267) | 0.955 (0.951 to 0.958) | 0.433 (0.430 to 0.436) |
-| Web game | the place | 0.605 (0.318 to 0.612), 95 %: 0.614 | 0.597 (0.314 to 0.609), 95 %: 0.612 | 0.569 (0.276 to 0.609), 95 %: 0.610 | 0.258 (0.245 to 0.611), 95 %: 0.612 | 0.874 (0.104 to 0.951), 95 %: 0.951 | 0.439 (0.114 to 1.077), 95 %: 1.077 |
-| Web game | the place, by parts of a pixel | 0.644 (0.332 to 0.650), 95 %: 0.653 | 0.633 (0.329 to 0.649), 95 %: 0.650 | 0.619 (0.297 to 0.649), 95 %: 0.650 | 1.285 (0.070 to 1.577), 95 %: 1.827 | 0.860 (0.097 to 0.960), 95 %: 0.960 | 1.090 (0.106 to 1.147), 95 %: 1.733 |
-| Web game | what moves | 0.597 (0.588 to 0.600) | 0.588 (0.585 to 0.603) | 0.587 (0.581 to 0.593) | 0.264 (0.259 to 0.268) | 0.947 (0.939 to 0.963) | 1.144 (1.117 to 1.160) |
-| Web game | first frame | 0.727 (0.723 to 0.793) | 0.733 (0.716 to 0.742) | 0.734 (0.692 to 0.789) | 1.602 (1.589 to 1.835) | 0.954 (0.932 to 0.959) | 1.175 (1.155 to 1.185) |
+| Nothing | nothing | 0.058 (0.056 to 0.060) | 0.055 (0.050 to 0.067) | 0.056 (0.049 to 0.063) | 0.061 (0.052 to 0.064) | 0.059 (0.050 to 0.062) | 0.059 (0.056 to 0.062) |
+| Nothing | the place | 0.057 (0.050 to 0.064), 95 %: 0.146 | 0.055 (0.050 to 0.066), 95 %: 0.067 | 0.056 (0.050 to 0.056), 95 %: 0.065 | 0.061 (0.057 to 0.064), 95 %: 0.070 | 0.057 (0.055 to 0.063), 95 %: 0.100 | 0.059 (0.050 to 0.063), 95 %: 0.069 |
+| Nothing | all | 0.056 (0.052 to 0.062) | 0.051 (0.048 to 0.056) | 0.060 (0.051 to 0.064) | 0.062 (0.048 to 0.062) | 0.056 (0.054 to 0.062) | 0.056 (0.050 to 0.059) |
+| Nothing | first frame | 0.052 (0.049 to 0.064) | 0.056 (0.049 to 0.057) | 0.055 (0.049 to 0.059) | 0.059 (0.056 to 0.062) | 0.055 (0.050 to 0.064) | 0.063 (0.057 to 0.065) |
+| Dashboard | nothing | 0.152 (0.149 to 0.157) | 0.177 (0.175 to 0.180) | 0.152 (0.149 to 0.156) | 0.229 (0.220 to 0.234) | 0.766 (0.762 to 0.767) | 1.797 (1.786 to 1.809) |
+| Dashboard | the place | 0.114 (0.078 to 0.146), 95 %: 0.148 | 0.129 (0.069 to 0.178), 95 %: 0.178 | 0.135 (0.092 to 0.153), 95 %: 0.158 | 0.243 (0.101 to 0.285), 95 %: 0.348 | 0.650 (0.367 to 0.771), 95 %: 0.774 | 1.284 (0.709 to 2.116), 95 %: 2.116 |
+| Dashboard | all | 0.537 (0.534 to 0.554) | 0.603 (0.589 to 0.624) | 0.533 (0.532 to 0.549) | 1.420 (1.389 to 1.487) | 0.810 (0.797 to 0.871) | 1.693 (1.659 to 1.823) |
+| Dashboard | first frame | 0.479 (0.477 to 0.497) | 0.520 (0.517 to 0.521) | 0.477 (0.477 to 0.482) | 1.423 (1.421 to 1.496) | 0.765 (0.762 to 0.768) | 1.794 (1.776 to 1.801) |
+| List | nothing | 0.209 (0.208 to 0.212) | 0.358 (0.353 to 0.361) | 0.214 (0.210 to 0.217) | 0.141 (0.132 to 0.146) | 0.575 (0.573 to 0.582) | 0.159 (0.158 to 0.166) |
+| List | the place | 0.205 (0.201 to 0.209), 95 %: 0.211 | 0.358 (0.351 to 0.360), 95 %: 0.377 | 0.206 (0.203 to 0.212), 95 %: 0.215 | 0.143 (0.138 to 0.157), 95 %: 0.281 | 0.630 (0.622 to 0.634), 95 %: 0.641 | 0.157 (0.149 to 0.172), 95 %: 0.314 |
+| List | all | 0.355 (0.335 to 0.361) | 0.633 (0.614 to 0.670) | 0.359 (0.339 to 0.366) | 0.150 (0.145 to 0.212) | 0.832 (0.814 to 0.859) | 0.297 (0.288 to 0.337) |
+| List | first frame | 0.524 (0.416 to 0.528) | 0.641 (0.468 to 0.663) | 0.528 (0.433 to 0.532) | 0.280 (0.280 to 0.310) | 0.862 (0.857 to 0.865) | 0.331 (0.329 to 0.402) |
+| Icons | nothing | 0.102 (0.098 to 0.124) | 0.100 (0.096 to 0.103) | 0.110 (0.105 to 0.120) | 0.528 (0.528 to 0.561) | 1.096 (1.089 to 1.286) | 0.426 (0.424 to 0.443) |
+| Icons | the place | 0.069 (0.058 to 0.097), 95 %: 0.117 | 0.072 (0.055 to 0.101), 95 %: 0.114 | 0.073 (0.059 to 0.079), 95 %: 0.147 | 0.380 (0.109 to 0.514), 95 %: 0.514 | 0.546 (0.206 to 1.219), 95 %: 1.219 | 0.248 (0.126 to 0.418), 95 %: 0.418 |
+| Icons | all | 0.674 (0.668 to 0.696) | 0.709 (0.705 to 0.715) | 0.679 (0.669 to 0.701) | 0.592 (0.586 to 0.600) | 1.565 (1.548 to 1.580) | 1.415 (1.325 to 1.427) |
+| Icons | first frame | 0.427 (0.423 to 0.452) | 0.422 (0.417 to 0.454) | 0.431 (0.420 to 0.569) | 0.534 (0.530 to 0.560) | 1.094 (1.091 to 1.099) | 0.295 (0.287 to 0.427) |
+| Map | nothing | 0.333 (0.332 to 0.335) | 0.343 (0.340 to 0.346) | 0.337 (0.335 to 0.340) | 2.902 (2.892 to 2.907) | 1.236 (1.227 to 1.916) | 7.681 (7.644 to 8.620) |
+| Map | the place | 0.377 (0.265 to 0.390), 95 %: 0.440 | 0.388 (0.253 to 0.408), 95 %: 0.417 | 0.387 (0.237 to 0.403), 95 %: 0.426 | 2.906 (2.175 to 3.254), 95 %: 3.254 | 1.272 (0.911 to 1.554), 95 %: 1.741 | 15.936 (13.697 to 16.281), 95 %: 16.362 |
+| Map | all | 0.789 (0.778 to 0.808) | 0.913 (0.908 to 0.934) | 0.822 (0.795 to 0.840) | 15.532 (15.414 to 15.954) | 1.650 (1.359 to 1.712) | 16.697 (16.542 to 17.045) |
+| Map | first frame | 1.382 (1.375 to 1.536) | 1.559 (1.556 to 1.674) | 1.418 (1.411 to 1.490) | 15.734 (15.726 to 15.738) | 1.575 (1.574 to 3.666) | 16.645 (16.560 to 16.653) |
+| Moving shapes | nothing | 0.192 (0.189 to 0.212) | 0.183 (0.177 to 0.208) | 0.256 (0.226 to 0.284) | 1.609 (1.607 to 1.612) | 2.098 (2.095 to 2.099) | 1.276 (1.263 to 2.017) |
+| Moving shapes | the place | 0.217 (0.195 to 0.259), 95 %: 0.359 | 0.208 (0.193 to 0.223), 95 %: 0.345 | 0.319 (0.286 to 0.372), 95 %: 0.375 | 1.610 (1.608 to 1.611), 95 %: 1.613 | 2.099 (2.096 to 2.102), 95 %: 2.104 | 1.270 (1.259 to 2.061), 95 %: 2.064 |
+| Moving shapes | what moves | 0.476 (0.404 to 0.540) | 0.445 (0.368 to 0.507) | 0.680 (0.573 to 0.703) | 3.257 (3.069 to 3.393) | 2.249 (2.248 to 2.261) | 2.619 (1.623 to 2.647) |
+| Moving shapes | first frame | 0.552 (0.502 to 0.568) | 0.557 (0.546 to 0.563) | 0.574 (0.561 to 0.578) | 1.613 (1.609 to 1.628) | 2.099 (2.093 to 2.101) | 2.089 (2.054 to 2.095) |
+| Mixed shapes | what moves | 0.677 (0.672 to 0.729) | 0.755 (0.723 to 0.759) | 0.724 (0.688 to 1.205) | 5.378 (5.323 to 5.485) | 3.429 (3.372 to 3.487) | 2.198 (2.150 to 2.230) |
+| Mixed, repeated ground | what moves | 0.833 (0.797 to 0.847) | 0.906 (0.892 to 0.927) | 0.871 (0.853 to 1.120) | 5.984 (5.925 to 7.828) | 3.977 (3.856 to 4.008) | 2.259 (2.175 to 2.273) |
+| Mixed, clip by a path | what moves | 0.788 (0.782 to 0.801) | 0.846 (0.835 to 0.862) | 0.811 (0.796 to 0.815) | 6.586 (6.567 to 6.644) | 3.438 (3.327 to 3.518) | 2.417 (2.397 to 2.523) |
+| Mixed, often a rare thing | what moves | 1.181 (1.127 to 1.212) | 1.264 (1.227 to 1.284) | 1.168 (1.154 to 1.193) | 6.170 (6.135 to 6.192) | 3.825 (3.730 to 3.861) | 2.608 (2.593 to 2.643) |
+| Editor | nothing | 0.065 (0.065 to 0.072) | 0.074 (0.069 to 0.076) | 0.064 (0.063 to 0.068) | 0.072 (0.061 to 0.080) | 0.140 (0.132 to 0.145) | 0.145 (0.136 to 0.335) |
+| Editor | the place | 0.062 (0.061 to 0.066), 95 %: 0.076 | 0.069 (0.063 to 0.071), 95 %: 0.074 | 0.057 (0.056 to 0.067), 95 %: 0.068 | 0.066 (0.057 to 0.079), 95 %: 0.081 | 0.129 (0.122 to 0.136), 95 %: 0.137 | 0.129 (0.126 to 0.272), 95 %: 0.272 |
+| Editor | all | 0.215 (0.184 to 0.296) | 0.312 (0.239 to 0.354) | 0.195 (0.167 to 0.218) | 0.179 (0.174 to 0.206) | 0.402 (0.375 to 0.408) | 0.394 (0.377 to 0.404) |
+| Editor | first frame | 0.131 (0.128 to 0.314) | 0.138 (0.126 to 0.319) | 0.117 (0.116 to 0.284) | 0.276 (0.097 to 0.277) | 0.368 (0.364 to 0.369) | 0.360 (0.352 to 0.366) |
+| Page | nothing | 0.085 (0.081 to 0.093) | 0.082 (0.082 to 0.086) | 0.082 (0.081 to 0.089) | 0.074 (0.069 to 0.110) | 0.104 (0.101 to 0.117) | 0.110 (0.103 to 0.116) |
+| Page | the place | 0.082 (0.078 to 0.090), 95 %: 0.095 | 0.081 (0.074 to 0.083), 95 %: 0.088 | 0.078 (0.073 to 0.084), 95 %: 0.088 | 0.067 (0.064 to 0.078), 95 %: 0.110 | 0.107 (0.099 to 0.143), 95 %: 0.162 | 0.109 (0.104 to 0.122), 95 %: 0.164 |
+| Page | all | 0.213 (0.205 to 0.338) | 0.258 (0.241 to 0.410) | 0.219 (0.216 to 0.331) | 0.192 (0.176 to 0.199) | 0.386 (0.359 to 0.402) | 0.384 (0.379 to 0.397) |
+| Page | first frame | 0.340 (0.171 to 0.348) | 0.332 (0.164 to 0.337) | 0.163 (0.162 to 0.510) | 0.121 (0.120 to 0.344) | 0.377 (0.177 to 0.379) | 0.367 (0.176 to 0.380) |
+| Cut pictures | nothing | 0.758 (0.746 to 0.764) | 0.800 (0.784 to 0.811) | 0.749 (0.743 to 0.752) | 1.338 (1.337 to 1.636) | 0.975 (0.965 to 0.980) | 2.174 (1.889 to 2.182) |
+| Cut pictures | the place | 0.760 (0.755 to 0.784), 95 %: 0.801 | 0.819 (0.808 to 0.828), 95 %: 0.856 | 0.748 (0.731 to 0.774), 95 %: 0.790 | 1.351 (1.348 to 1.366), 95 %: 1.401 | 0.999 (0.982 to 1.020), 95 %: 1.084 | 2.179 (2.151 to 2.289), 95 %: 2.550 |
+| Cut pictures | all | 0.939 (0.903 to 0.958) | 1.012 (0.983 to 1.030) | 0.929 (0.914 to 0.947) | 1.413 (1.363 to 1.422) | 1.458 (1.447 to 1.468) | 2.901 (2.864 to 3.560) |
+| Cut pictures | first frame | 0.776 (0.776 to 0.787) | 0.822 (0.816 to 0.828) | 0.775 (0.769 to 0.780) | 1.304 (1.300 to 1.337) | 0.960 (0.956 to 0.967) | 2.153 (2.128 to 2.180) |
+| Fading rows | nothing | 0.307 (0.305 to 0.310) | 0.302 (0.299 to 0.304) | 0.307 (0.306 to 0.308) | 0.295 (0.289 to 0.297) | 0.628 (0.619 to 0.644) | 0.428 (0.427 to 0.446) |
+| Fading rows | the place | 0.312 (0.307 to 0.315), 95 %: 0.325 | 0.302 (0.302 to 0.308), 95 %: 0.312 | 0.306 (0.305 to 0.309), 95 %: 0.317 | 0.289 (0.284 to 0.326), 95 %: 0.479 | 0.633 (0.623 to 0.641), 95 %: 0.684 | 0.443 (0.432 to 0.447), 95 %: 0.792 |
+| Fading rows | all | 0.542 (0.527 to 0.550) | 0.504 (0.491 to 0.516) | 0.537 (0.525 to 0.545) | 0.355 (0.340 to 0.366) | 0.928 (0.898 to 0.956) | 0.734 (0.719 to 0.769) |
+| Fading rows | first frame | 0.735 (0.730 to 1.016) | 0.719 (0.712 to 0.750) | 0.758 (0.733 to 0.950) | 0.601 (0.571 to 1.436) | 1.213 (1.211 to 1.281) | 0.804 (0.796 to 0.883) |
+| Small groups | nothing | 0.284 (0.279 to 0.285) | 0.278 (0.276 to 0.279) | 0.284 (0.279 to 0.300) | 0.909 (0.883 to 0.952) | 2.168 (2.004 to 2.320) | 1.385 (1.351 to 1.605) |
+| Small groups | the place | 0.285 (0.267 to 0.287), 95 %: 0.290 | 0.271 (0.261 to 0.277), 95 %: 0.282 | 0.279 (0.265 to 0.282), 95 %: 0.287 | 0.886 (0.884 to 0.904), 95 %: 0.943 | 2.157 (2.023 to 2.631), 95 %: 2.631 | 1.422 (1.406 to 1.769), 95 %: 1.970 |
+| Small groups | all | 0.427 (0.418 to 0.440) | 0.406 (0.395 to 0.420) | 0.433 (0.413 to 0.445) | 0.930 (0.922 to 0.962) | 2.221 (2.142 to 2.544) | 2.273 (2.140 to 2.756) |
+| Small groups | first frame | 0.334 (0.330 to 0.337) | 0.331 (0.328 to 0.335) | 0.332 (0.328 to 0.361) | 0.897 (0.881 to 0.914) | 2.269 (2.123 to 2.493) | 1.471 (1.366 to 1.788) |
+| Nested layers | nothing | 0.766 (0.766 to 0.781) | 0.763 (0.762 to 0.774) | 0.767 (0.762 to 0.772) | 0.461 (0.459 to 0.466) | 0.730 (0.725 to 0.731) | 0.724 (0.721 to 0.727) |
+| Nested layers | the place | 0.772 (0.771 to 0.784), 95 %: 0.785 | 0.770 (0.767 to 0.774), 95 %: 0.779 | 0.774 (0.770 to 0.780), 95 %: 0.785 | 0.462 (0.461 to 0.466), 95 %: 0.469 | 0.722 (0.717 to 0.734), 95 %: 0.735 | 0.725 (0.722 to 0.736), 95 %: 0.746 |
+| Nested layers | all | 0.780 (0.751 to 0.805) | 0.767 (0.737 to 0.800) | 0.776 (0.753 to 0.809) | 0.488 (0.479 to 0.496) | 0.788 (0.771 to 0.812) | 0.795 (0.768 to 0.820) |
+| Nested layers | first frame | 0.773 (0.768 to 0.777) | 0.767 (0.762 to 0.769) | 0.767 (0.765 to 0.772) | 0.460 (0.460 to 0.464) | 0.728 (0.726 to 0.730) | 0.730 (0.722 to 0.730) |
+| Blended cards | nothing | 0.557 (0.553 to 0.558) | 0.547 (0.547 to 0.549) | 0.546 (0.543 to 0.548) | 0.490 (0.487 to 0.496) | 0.887 (0.882 to 0.890) | 0.938 (0.930 to 0.944) |
+| Blended cards | the place | 0.565 (0.561 to 0.567), 95 %: 0.571 | 0.557 (0.553 to 0.559), 95 %: 0.563 | 0.554 (0.552 to 0.560), 95 %: 0.563 | 0.498 (0.491 to 0.503), 95 %: 0.505 | 0.882 (0.880 to 0.891), 95 %: 0.900 | 0.944 (0.940 to 0.949), 95 %: 0.957 |
+| Blended cards | all | 0.590 (0.557 to 0.612) | 0.573 (0.556 to 0.597) | 0.568 (0.547 to 0.585) | 0.540 (0.521 to 0.554) | 0.933 (0.928 to 0.945) | 0.984 (0.975 to 0.999) |
+| Blended cards | first frame | 0.565 (0.563 to 0.575) | 0.556 (0.556 to 0.559) | 0.554 (0.553 to 0.558) | 0.489 (0.487 to 0.503) | 0.884 (0.876 to 0.894) | 0.944 (0.937 to 0.970) |
+| Shadows | nothing | 0.323 (0.321 to 0.326) | 0.654 (0.651 to 0.661) | 0.322 (0.315 to 0.325) | 0.243 (0.242 to 0.243) | 0.269 (0.269 to 0.270) | 0.264 (0.264 to 0.267) |
+| Shadows | the place | 0.320 (0.318 to 0.327), 95 %: 0.329 | 0.654 (0.651 to 0.657), 95 %: 0.690 | 0.316 (0.315 to 0.316), 95 %: 0.329 | 0.244 (0.241 to 0.245), 95 %: 0.264 | 0.268 (0.266 to 0.270), 95 %: 0.279 | 0.266 (0.265 to 0.270), 95 %: 0.274 |
+| Shadows | all | 0.348 (0.340 to 0.361) | 0.700 (0.682 to 0.725) | 0.349 (0.335 to 0.355) | 1.670 (1.607 to 1.724) | 0.289 (0.280 to 0.299) | 0.287 (0.277 to 0.294) |
+| Shadows | first frame | 0.325 (0.318 to 0.330) | 0.652 (0.650 to 0.656) | 0.324 (0.318 to 0.326) | 0.243 (0.241 to 0.247) | 0.270 (0.269 to 0.276) | 0.269 (0.264 to 0.274) |
+| Soft icons | nothing | 0.365 (0.361 to 0.370) | 0.367 (0.362 to 0.370) | 0.365 (0.362 to 0.369) | 4.134 (3.862 to 4.408) | 6.172 (5.567 to 7.151) | 5.665 (5.262 to 6.282) |
+| Soft icons | the place | 0.349 (0.339 to 0.354), 95 %: 0.361 | 0.340 (0.326 to 0.353), 95 %: 0.355 | 0.345 (0.320 to 0.346), 95 %: 0.355 | 4.356 (3.271 to 4.544), 95 %: 4.955 | 6.380 (6.098 to 6.410), 95 %: 6.987 | 5.957 (4.773 to 6.329), 95 %: 6.474 |
+| Soft icons | all | 0.521 (0.495 to 0.526) | 0.508 (0.487 to 0.516) | 0.509 (0.484 to 0.525) | 4.270 (4.165 to 4.345) | 6.233 (5.650 to 6.894) | 7.519 (7.474 to 8.790) |
+| Soft icons | first frame | 0.435 (0.433 to 0.441) | 0.438 (0.434 to 0.445) | 0.441 (0.435 to 0.444) | 4.132 (4.124 to 4.751) | 6.276 (6.142 to 7.100) | 6.279 (6.236 to 6.307) |
+| Blurred window | nothing | 0.686 (0.680 to 0.690) | 0.754 (0.751 to 0.759) | 0.666 (0.664 to 0.670) | 0.365 (0.356 to 0.378) | 1.450 (1.445 to 1.452) | 2.213 (2.203 to 2.224) |
+| Blurred window | the place | 0.658 (0.623 to 0.686), 95 %: 0.697 | 0.735 (0.705 to 0.779), 95 %: 0.794 | 0.653 (0.608 to 0.678), 95 %: 0.685 | 0.359 (0.306 to 0.447), 95 %: 0.709 | 1.327 (1.183 to 1.444), 95 %: 1.444 | 1.665 (1.092 to 2.213), 95 %: 2.213 |
+| Blurred window | all | 1.022 (1.015 to 1.033) | 1.099 (1.089 to 1.109) | 1.008 (1.005 to 1.019) | 1.728 (1.698 to 1.821) | 1.461 (1.428 to 1.486) | 2.081 (2.037 to 2.244) |
+| Blurred window | first frame | 1.020 (1.019 to 1.028) | 1.096 (1.096 to 1.111) | 1.008 (1.004 to 1.017) | 1.815 (1.815 to 1.825) | 1.453 (1.450 to 1.455) | 2.207 (2.202 to 2.214) |
+| Slanted blur | nothing | 2.249 (2.235 to 2.301) | 2.234 (2.221 to 2.238) | 2.203 (2.199 to 2.236) | 4.134 (4.131 to 4.136) | 2.111 (2.106 to 2.118) | 4.416 (4.398 to 4.428) |
+| Slanted blur | the place | 2.158 (2.098 to 2.262), 95 %: 2.293 | 2.172 (2.043 to 2.217), 95 %: 2.268 | 2.127 (2.033 to 2.205), 95 %: 2.215 | 3.832 (2.876 to 4.136), 95 %: 4.136 | 2.110 (2.055 to 2.163), 95 %: 2.163 | 4.446 (3.420 to 5.216), 95 %: 5.216 |
+| Slanted blur | all | 2.859 (2.601 to 2.938) | 2.841 (2.598 to 2.912) | 2.834 (2.536 to 2.899) | 3.921 (3.836 to 4.033) | 2.070 (2.038 to 2.106) | 4.521 (4.432 to 4.868) |
+| Slanted blur | first frame | 2.581 (2.571 to 2.586) | 2.565 (2.565 to 2.570) | 2.551 (2.538 to 2.560) | 4.135 (4.131 to 4.137) | 2.111 (2.104 to 2.115) | 4.695 (4.665 to 4.935) |
+| Glass cards | nothing | 0.765 (0.760 to 0.773) | 0.765 (0.762 to 0.817) | 0.752 (0.749 to 0.758) | 0.394 (0.384 to 0.412) | 1.092 (1.088 to 1.094) | 2.453 (2.417 to 2.461) |
+| Glass cards | the place | 0.736 (0.714 to 0.769), 95 %: 0.780 | 0.746 (0.718 to 0.769), 95 %: 0.774 | 0.719 (0.700 to 0.762), 95 %: 0.774 | 0.397 (0.318 to 0.453), 95 %: 0.832 | 0.876 (0.655 to 1.094), 95 %: 1.094 | 1.871 (1.322 to 2.456), 95 %: 2.464 |
+| Glass cards | all | 1.104 (1.102 to 1.136) | 1.100 (1.096 to 1.172) | 1.086 (1.082 to 1.129) | 1.905 (1.840 to 1.975) | 1.137 (1.108 to 1.176) | 2.314 (2.297 to 2.505) |
+| Glass cards | first frame | 1.089 (1.075 to 1.093) | 1.087 (1.080 to 1.143) | 1.072 (1.065 to 1.086) | 1.912 (1.907 to 1.915) | 1.091 (1.088 to 1.092) | 2.449 (2.421 to 2.471) |
+| Seamless map | nothing | 4.141 (4.086 to 4.193) | 4.161 (4.124 to 4.221) | 4.150 (4.070 to 4.194) | 2.921 (2.906 to 2.926) | 1.222 (1.218 to 1.441) | 7.957 (7.625 to 8.035) |
+| Seamless map | the place | 3.925 (3.311 to 4.017), 95 %: 4.060 | 3.912 (3.376 to 3.997), 95 %: 4.121 | 3.873 (3.346 to 4.075), 95 %: 4.115 | 2.914 (2.193 to 3.029), 95 %: 3.047 | 1.244 (0.903 to 1.453), 95 %: 1.552 | 15.673 (13.629 to 16.275), 95 %: 16.413 |
+| Seamless map | all | 4.209 (4.197 to 4.355) | 4.194 (4.168 to 5.071) | 4.227 (4.172 to 4.638) | 15.413 (15.318 to 15.554) | 1.583 (1.328 to 1.653) | 16.755 (16.393 to 16.895) |
+| Seamless map | first frame | 8.227 (7.962 to 8.520) | 7.799 (7.494 to 8.321) | 8.232 (8.014 to 8.354) | 15.695 (15.673 to 15.883) | 1.572 (1.410 to 1.575) | 16.418 (16.387 to 16.439) |
+| Web article | nothing | 0.093 (0.093 to 0.101) | 0.160 (0.158 to 0.167) | 0.098 (0.097 to 0.104) | 0.069 (0.068 to 0.071) | 0.359 (0.358 to 0.361) | 0.118 (0.113 to 0.125) |
+| Web article | the place | 0.067 (0.066 to 0.078), 95 %: 0.080 | 0.113 (0.074 to 0.147), 95 %: 0.148 | 0.075 (0.064 to 0.084), 95 %: 0.084 | 0.058 (0.057 to 0.061), 95 %: 0.091 | 0.309 (0.302 to 0.344), 95 %: 0.345 | 0.103 (0.097 to 0.106), 95 %: 0.150 |
+| Web article | the place, by parts of a pixel | 0.071 (0.065 to 0.086), 95 %: 0.087 | 0.085 (0.074 to 0.156), 95 %: 0.158 | 0.074 (0.064 to 0.097), 95 %: 0.098 | 0.061 (0.058 to 0.087), 95 %: 0.105 | 0.321 (0.295 to 0.358), 95 %: 0.361 | 0.102 (0.097 to 0.120), 95 %: 0.157 |
+| Web article | what moves | 0.138 (0.137 to 0.145) | 0.150 (0.149 to 0.154) | 0.147 (0.139 to 0.149) | 0.079 (0.077 to 0.083) | 0.438 (0.429 to 0.443) | 0.142 (0.136 to 0.147) |
+| Web article | first frame | 0.325 (0.303 to 0.336) | 0.457 (0.445 to 0.499) | 0.335 (0.323 to 0.368) | 0.129 (0.127 to 0.140) | 0.458 (0.456 to 0.586) | 0.189 (0.181 to 0.346) |
+| Web shop | nothing | 0.349 (0.347 to 0.358) | 0.705 (0.692 to 0.706) | 0.368 (0.362 to 0.373) | 0.196 (0.194 to 0.201) | 0.689 (0.686 to 0.693) | 0.264 (0.254 to 0.280) |
+| Web shop | the place | 0.290 (0.248 to 0.341), 95 %: 0.343 | 0.617 (0.609 to 0.707), 95 %: 0.724 | 0.305 (0.255 to 0.351), 95 %: 0.351 | 0.212 (0.188 to 0.219), 95 %: 0.362 | 0.709 (0.683 to 0.748), 95 %: 0.748 | 0.262 (0.247 to 0.312), 95 %: 0.492 |
+| Web shop | the place, by parts of a pixel | 0.372 (0.334 to 0.490), 95 %: 0.511 | 0.988 (0.966 to 1.014), 95 %: 1.070 | 0.378 (0.337 to 0.491), 95 %: 0.515 | 0.200 (0.183 to 0.213), 95 %: 0.423 | 0.707 (0.681 to 0.749), 95 %: 0.755 | 0.266 (0.247 to 0.368), 95 %: 0.516 |
+| Web shop | what moves | 0.357 (0.347 to 0.365) | 0.705 (0.684 to 0.734) | 0.369 (0.362 to 0.377) | 0.192 (0.184 to 0.194) | 0.687 (0.683 to 0.702) | 0.274 (0.261 to 0.278) |
+| Web shop | first frame | 1.171 (0.834 to 1.206) | 1.868 (1.427 to 1.897) | 1.202 (1.200 to 1.244) | 0.391 (0.390 to 0.398) | 0.869 (0.861 to 0.936) | 0.490 (0.489 to 0.499) |
+| Web tables | nothing | 0.206 (0.205 to 0.208) | 0.401 (0.399 to 0.406) | 0.206 (0.203 to 0.208) | 0.268 (0.257 to 0.426) | 0.582 (0.577 to 0.586) | 0.433 (0.412 to 0.475) |
+| Web tables | the place | 0.225 (0.210 to 0.228), 95 %: 0.247 | 0.418 (0.413 to 0.435), 95 %: 0.449 | 0.221 (0.207 to 0.234), 95 %: 0.241 | 0.271 (0.262 to 0.382), 95 %: 0.434 | 0.599 (0.596 to 0.613), 95 %: 0.827 | 0.430 (0.368 to 0.554), 95 %: 0.565 |
+| Web tables | the place, by parts of a pixel | 0.262 (0.258 to 0.271), 95 %: 0.284 | 0.444 (0.434 to 0.449), 95 %: 0.478 | 0.265 (0.259 to 0.271), 95 %: 0.286 | 0.327 (0.300 to 0.401), 95 %: 0.447 | 0.768 (0.749 to 0.783), 95 %: 0.980 | 0.583 (0.552 to 0.668), 95 %: 0.672 |
+| Web tables | what moves | 0.237 (0.230 to 0.250) | 0.425 (0.417 to 0.439) | 0.234 (0.225 to 0.254) | 0.307 (0.282 to 0.319) | 0.597 (0.593 to 0.607) | 0.440 (0.415 to 0.479) |
+| Web tables | first frame | 0.546 (0.538 to 0.554) | 0.888 (0.748 to 0.971) | 0.546 (0.528 to 0.550) | 0.507 (0.506 to 0.512) | 0.831 (0.819 to 0.949) | 0.484 (0.478 to 0.552) |
+| Web feed | nothing | 0.377 (0.374 to 0.384) | 0.381 (0.377 to 0.384) | 0.381 (0.377 to 0.384) | 0.119 (0.117 to 0.126) | 0.535 (0.534 to 0.539) | 0.193 (0.190 to 0.204) |
+| Web feed | the place | 0.371 (0.362 to 0.384), 95 %: 0.388 | 0.370 (0.358 to 0.382), 95 %: 0.383 | 0.369 (0.364 to 0.379), 95 %: 0.386 | 0.121 (0.116 to 0.129), 95 %: 0.220 | 0.550 (0.541 to 0.584), 95 %: 0.587 | 0.182 (0.179 to 0.225), 95 %: 0.335 |
+| Web feed | the place, by parts of a pixel | 0.377 (0.368 to 0.393), 95 %: 0.393 | 0.378 (0.362 to 0.390), 95 %: 0.391 | 0.380 (0.369 to 0.387), 95 %: 0.388 | 0.122 (0.117 to 0.123), 95 %: 0.222 | 0.549 (0.546 to 0.596), 95 %: 0.601 | 0.192 (0.182 to 0.199), 95 %: 0.344 |
+| Web feed | what moves | 0.392 (0.376 to 0.407) | 0.392 (0.370 to 0.403) | 0.396 (0.369 to 0.407) | 0.121 (0.118 to 0.136) | 0.565 (0.536 to 0.583) | 0.204 (0.193 to 0.213) |
+| Web feed | first frame | 0.837 (0.766 to 0.881) | 0.761 (0.627 to 0.820) | 0.747 (0.656 to 0.889) | 0.222 (0.221 to 0.222) | 0.814 (0.662 to 0.864) | 0.359 (0.358 to 0.362) |
+| Web animations | nothing | 0.632 (0.625 to 0.664) | 0.737 (0.730 to 0.747) | 0.627 (0.626 to 0.643) | 0.291 (0.289 to 0.292) | 0.829 (0.825 to 0.832) | 0.431 (0.421 to 0.437) |
+| Web animations | the place | 0.548 (0.321 to 0.595), 95 %: 0.643 | 0.705 (0.493 to 0.746), 95 %: 0.780 | 0.591 (0.435 to 0.629), 95 %: 0.631 | 0.288 (0.224 to 0.300), 95 %: 0.304 | 0.807 (0.635 to 0.849), 95 %: 0.852 | 0.439 (0.343 to 0.473), 95 %: 0.746 |
+| Web animations | the place, by parts of a pixel | 0.771 (0.449 to 0.878), 95 %: 0.916 | 1.029 (0.856 to 1.091), 95 %: 1.149 | 0.778 (0.457 to 0.893), 95 %: 0.894 | 0.281 (0.193 to 0.298), 95 %: 0.323 | 0.812 (0.649 to 0.861), 95 %: 0.866 | 0.455 (0.253 to 0.470), 95 %: 0.730 |
+| Web animations | what moves | 0.821 (0.636 to 0.850) | 0.950 (0.671 to 0.985) | 0.829 (0.646 to 0.843) | 0.499 (0.206 to 0.845) | 0.843 (0.745 to 1.207) | 0.681 (0.368 to 0.894) |
+| Web animations | first frame | 0.691 (0.683 to 0.806) | 0.802 (0.795 to 0.820) | 0.686 (0.678 to 0.692) | 0.281 (0.274 to 0.289) | 0.831 (0.824 to 0.833) | 0.483 (0.474 to 0.642) |
+| Web game | nothing | 0.573 (0.569 to 0.588) | 0.574 (0.569 to 0.581) | 0.567 (0.566 to 0.570) | 0.269 (0.261 to 0.271) | 0.960 (0.957 to 0.960) | 0.435 (0.426 to 0.442) |
+| Web game | the place | 0.581 (0.315 to 0.596), 95 %: 0.602 | 0.592 (0.303 to 0.593), 95 %: 0.596 | 0.561 (0.274 to 0.573), 95 %: 0.588 | 0.504 (0.257 to 0.612), 95 %: 0.752 | 0.874 (0.100 to 0.951), 95 %: 0.963 | 0.440 (0.117 to 1.055), 95 %: 1.072 |
+| Web game | the place, by parts of a pixel | 0.629 (0.321 to 0.632), 95 %: 0.640 | 0.617 (0.306 to 0.633), 95 %: 0.642 | 0.611 (0.294 to 0.634), 95 %: 0.641 | 1.566 (0.470 to 1.568), 95 %: 1.829 | 0.879 (0.097 to 0.965), 95 %: 0.965 | 1.063 (0.114 to 1.160), 95 %: 1.483 |
+| Web game | what moves | 0.566 (0.562 to 0.574) | 0.569 (0.565 to 0.587) | 0.561 (0.556 to 0.565) | 0.259 (0.257 to 0.270) | 0.957 (0.954 to 0.964) | 1.135 (1.124 to 1.170) |
+| Web game | first frame | 0.703 (0.684 to 0.713) | 0.704 (0.695 to 0.732) | 0.737 (0.682 to 0.758) | 1.629 (1.606 to 1.682) | 0.943 (0.942 to 0.980) | 1.241 (1.158 to 1.283) |
 
 **Seamless map:** Skia draws this with seams, so it does less work than ours, and its time is no target.
 
@@ -231,116 +258,116 @@ Milliseconds until a frame is submitted.
 
 | Scene | Changed | XenoAtom | XenoAtom, no depth | XenoAtom, sRGB numbers | Skia Ganesh | Skia Graphite, 4 samples | Skia Graphite, exact edges |
 |---|---|--:|--:|--:|--:|--:|--:|
-| Nothing | nothing | 0.007 (0.006 to 0.013) | 0.006 (0.006 to 0.032) | 0.006 (0.006 to 0.013) | 0.007 (0.007 to 0.013) | 0.023 (0.023 to 0.023) | 0.023 (0.014 to 0.039) |
-| Nothing | the place | 0.007 (0.007 to 0.013), 95 %: 0.049 | 0.006 (0.006 to 0.024), 95 %: 0.052 | 0.007 (0.006 to 0.038), 95 %: 0.051 | 0.009 (0.006 to 0.036), 95 %: 0.050 | 0.023 (0.015 to 0.023), 95 %: 0.052 | 0.032 (0.015 to 0.042), 95 %: 0.055 |
-| Nothing | all | 0.013 (0.007 to 0.028) | 0.006 (0.006 to 0.008) | 0.006 (0.006 to 0.007) | 0.007 (0.007 to 0.025) | 0.023 (0.023 to 0.032) | 0.023 (0.018 to 0.037) |
-| Nothing | first frame | 0.007 (0.006 to 0.009) | 0.006 (0.006 to 0.028) | 0.007 (0.006 to 0.021) | 0.021 (0.016 to 0.035) | 0.023 (0.022 to 0.035) | 0.023 (0.022 to 0.037) |
-| Dashboard | nothing | 0.097 (0.095 to 0.097) | 0.095 (0.086 to 0.102) | 0.100 (0.099 to 0.125) | 1.004 (0.994 to 1.155) | 0.485 (0.469 to 0.669) | 11.914 (11.681 to 12.006) |
-| Dashboard | the place | 0.079 (0.074 to 0.102), 95 %: 0.135 | 0.077 (0.074 to 0.098), 95 %: 0.132 | 0.080 (0.078 to 0.084), 95 %: 0.126 | 1.007 (0.475 to 1.533), 95 %: 1.614 | 0.360 (0.215 to 0.489), 95 %: 0.643 | 8.483 (4.187 to 11.833), 95 %: 12.221 |
-| Dashboard | all | 0.324 (0.321 to 0.334) | 0.343 (0.311 to 0.353) | 0.317 (0.306 to 0.335) | 10.066 (9.615 to 12.946) | 0.512 (0.501 to 0.571) | 12.086 (11.746 to 15.349) |
-| Dashboard | first frame | 0.315 (0.302 to 0.334) | 0.305 (0.291 to 0.326) | 0.308 (0.293 to 0.352) | 9.852 (9.643 to 10.279) | 0.501 (0.496 to 0.601) | 11.815 (11.731 to 12.039) |
-| List | nothing | 0.069 (0.067 to 0.073) | 0.083 (0.076 to 0.092) | 0.087 (0.084 to 0.088) | 0.354 (0.343 to 0.597) | 0.541 (0.538 to 0.560) | 0.570 (0.564 to 0.571) |
-| List | the place | 0.076 (0.070 to 0.077), 95 %: 0.127 | 0.081 (0.081 to 0.097), 95 %: 0.159 | 0.089 (0.087 to 0.096), 95 %: 0.157 | 0.389 (0.354 to 0.576), 95 %: 0.632 | 0.552 (0.548 to 0.558), 95 %: 0.722 | 0.573 (0.568 to 0.578), 95 %: 0.806 |
-| List | all | 0.171 (0.168 to 0.208) | 0.224 (0.190 to 0.237) | 0.193 (0.190 to 0.206) | 0.483 (0.476 to 0.763) | 0.564 (0.560 to 0.579) | 1.210 (1.199 to 1.458) |
-| List | first frame | 0.255 (0.205 to 0.335) | 0.229 (0.208 to 0.270) | 0.288 (0.237 to 0.347) | 0.647 (0.595 to 0.711) | 0.763 (0.760 to 0.823) | 0.921 (0.836 to 0.948) |
-| Icons | nothing | 0.242 (0.241 to 0.247) | 0.243 (0.242 to 0.382) | 0.265 (0.263 to 0.278) | 2.416 (2.391 to 2.473) | 4.269 (4.244 to 5.397) | 3.653 (3.630 to 4.210) |
-| Icons | the place | 0.141 (0.130 to 0.215), 95 %: 0.281 | 0.144 (0.131 to 0.180), 95 %: 0.262 | 0.155 (0.136 to 0.163), 95 %: 0.263 | 1.171 (0.450 to 2.406), 95 %: 2.430 | 2.080 (0.640 to 4.195), 95 %: 4.195 | 2.379 (1.217 to 4.240), 95 %: 4.219 |
-| Icons | all | 1.229 (1.213 to 1.785) | 1.238 (1.199 to 1.665) | 1.286 (1.257 to 1.351) | 2.435 (2.423 to 3.475) | 4.306 (4.292 to 5.119) | 19.225 (18.455 to 20.737) |
-| Icons | first frame | 0.426 (0.418 to 0.585) | 0.432 (0.415 to 0.457) | 0.458 (0.444 to 0.495) | 2.451 (2.431 to 2.567) | 4.400 (4.278 to 4.460) | 3.792 (3.678 to 4.600) |
-| Map | nothing | 0.357 (0.346 to 0.486) | 0.351 (0.343 to 0.466) | 0.358 (0.355 to 0.365) | 14.286 (13.732 to 18.768) | 1.939 (1.922 to 2.101) | 25.300 (24.927 to 25.536) |
-| Map | the place | 0.477 (0.409 to 0.492), 95 %: 0.772 | 0.464 (0.402 to 0.489), 95 %: 0.777 | 0.482 (0.398 to 0.488), 95 %: 0.916 | 15.159 (8.599 to 15.435), 95 %: 47.474 | 1.947 (1.563 to 1.965), 95 %: 2.297 | 49.809 (42.998 to 52.358), 95 %: 57.383 |
-| Map | all | 1.627 (1.604 to 1.703) | 1.685 (1.632 to 1.736) | 1.697 (1.617 to 1.864) | 54.588 (51.236 to 55.424) | 2.035 (1.969 to 2.193) | 55.210 (52.442 to 62.799) |
-| Map | first frame | 2.204 (2.138 to 2.378) | 2.221 (2.123 to 2.582) | 2.244 (2.180 to 2.320) | 51.346 (50.464 to 61.731) | 2.206 (2.186 to 2.282) | 52.425 (52.236 to 52.923) |
-| Moving shapes | nothing | 0.624 (0.623 to 0.740) | 0.642 (0.628 to 0.860) | 1.021 (1.003 to 1.027) | 6.094 (5.896 to 8.008) | 8.127 (7.968 to 8.305) | 12.595 (12.155 to 13.683) |
-| Moving shapes | the place | 0.802 (0.798 to 0.823), 95 %: 1.174 | 0.815 (0.813 to 0.931), 95 %: 1.235 | 1.188 (1.185 to 1.192), 95 %: 1.509 | 6.600 (6.326 to 8.058), 95 %: 9.360 | 8.606 (8.515 to 10.873), 95 %: 10.873 | 12.807 (12.632 to 13.062), 95 %: 13.438 |
-| Moving shapes | what moves | 1.228 (1.218 to 1.515) | 1.220 (1.212 to 1.251) | 1.590 (1.579 to 1.597) | 21.651 (21.309 to 23.825) | 9.051 (8.992 to 9.184) | 14.349 (13.845 to 15.325) |
-| Moving shapes | first frame | 1.166 (1.086 to 1.184) | 1.126 (1.081 to 1.491) | 1.501 (1.469 to 1.849) | 6.216 (6.140 to 9.152) | 8.301 (8.098 to 8.416) | 13.012 (12.643 to 17.957) |
-| Mixed shapes | what moves | 1.699 (1.686 to 2.139) | 1.716 (1.695 to 1.745) | 2.037 (2.008 to 2.258) | 29.484 (27.863 to 31.282) | 10.649 (10.434 to 12.199) | 16.557 (16.276 to 20.092) |
-| Mixed, repeated ground | what moves | 1.753 (1.732 to 2.058) | 1.724 (1.670 to 2.016) | 1.984 (1.967 to 2.055) | 28.280 (27.979 to 29.334) | 10.572 (10.341 to 10.815) | 16.967 (16.291 to 17.579) |
-| Mixed, clip by a path | what moves | 2.073 (2.001 to 2.119) | 2.074 (2.049 to 2.216) | 2.390 (2.377 to 2.467) | 33.548 (33.051 to 33.790) | 10.678 (10.528 to 10.768) | 18.273 (17.067 to 19.024) |
-| Mixed, often a rare thing | what moves | 2.334 (2.251 to 3.098) | 2.292 (2.253 to 2.342) | 2.536 (2.435 to 2.632) | 31.973 (31.049 to 32.484) | 11.180 (10.975 to 12.214) | 18.302 (17.493 to 18.677) |
-| Editor | nothing | 0.065 (0.065 to 0.066) | 0.065 (0.064 to 0.089) | 0.084 (0.083 to 0.121) | 0.368 (0.354 to 0.480) | 0.871 (0.813 to 1.345) | 0.849 (0.825 to 0.878) |
-| Editor | the place | 0.068 (0.067 to 0.100), 95 %: 0.119 | 0.066 (0.065 to 0.088), 95 %: 0.114 | 0.087 (0.085 to 0.122), 95 %: 0.145 | 0.348 (0.342 to 0.356), 95 %: 0.494 | 0.866 (0.828 to 0.916), 95 %: 1.120 | 0.856 (0.833 to 0.875), 95 %: 1.150 |
-| Editor | all | 0.646 (0.643 to 0.665) | 0.642 (0.636 to 0.820) | 0.667 (0.658 to 0.879) | 2.007 (1.646 to 2.470) | 2.683 (2.318 to 2.776) | 2.654 (2.560 to 2.988) |
-| Editor | first frame | 0.233 (0.218 to 0.324) | 0.229 (0.217 to 0.242) | 0.281 (0.264 to 0.564) | 0.871 (0.809 to 1.040) | 1.438 (1.300 to 1.639) | 1.376 (1.359 to 1.557) |
-| Page | nothing | 0.128 (0.127 to 0.136) | 0.128 (0.123 to 0.129) | 0.129 (0.128 to 0.132) | 0.469 (0.468 to 0.610) | 0.606 (0.600 to 0.888) | 0.611 (0.593 to 0.902) |
-| Page | the place | 0.128 (0.124 to 0.135), 95 %: 0.181 | 0.127 (0.123 to 0.145), 95 %: 0.176 | 0.129 (0.128 to 0.151), 95 %: 0.186 | 0.463 (0.449 to 0.469), 95 %: 0.539 | 0.639 (0.562 to 0.891), 95 %: 0.932 | 0.647 (0.565 to 0.860), 95 %: 0.891 |
-| Page | all | 1.612 (1.585 to 1.640) | 1.603 (1.559 to 1.731) | 1.628 (1.594 to 1.683) | 1.783 (1.710 to 1.828) | 2.196 (2.068 to 2.208) | 2.183 (2.101 to 3.300) |
-| Page | first frame | 0.726 (0.699 to 0.800) | 0.729 (0.694 to 0.986) | 0.783 (0.705 to 0.824) | 1.460 (1.402 to 1.534) | 1.645 (1.585 to 1.710) | 1.688 (1.601 to 2.296) |
-| Cut pictures | nothing | 0.570 (0.560 to 0.602) | 0.553 (0.530 to 0.885) | 0.676 (0.636 to 1.074) | 3.985 (3.622 to 5.666) | 1.427 (1.406 to 1.849) | 4.309 (4.196 to 6.003) |
-| Cut pictures | the place | 0.591 (0.575 to 0.594), 95 %: 0.914 | 0.589 (0.584 to 0.918), 95 %: 0.996 | 0.699 (0.681 to 1.016), 95 %: 1.149 | 3.824 (3.784 to 4.135), 95 %: 4.331 | 1.661 (1.640 to 1.681), 95 %: 2.058 | 4.792 (4.459 to 6.766), 95 %: 6.767 |
-| Cut pictures | all | 1.081 (1.006 to 1.126) | 1.066 (0.971 to 1.136) | 1.228 (1.107 to 1.579) | 4.271 (3.756 to 6.077) | 1.845 (1.548 to 2.326) | 6.552 (6.059 to 8.711) |
-| Cut pictures | first frame | 0.896 (0.858 to 1.330) | 0.831 (0.809 to 0.845) | 0.957 (0.951 to 1.175) | 3.732 (3.688 to 5.552) | 1.462 (1.434 to 1.766) | 4.492 (4.327 to 5.568) |
-| Fading rows | nothing | 0.092 (0.084 to 0.131) | 0.092 (0.089 to 0.131) | 0.123 (0.114 to 0.128) | 0.595 (0.590 to 0.868) | 1.052 (1.036 to 1.547) | 0.954 (0.940 to 1.442) |
-| Fading rows | the place | 0.100 (0.097 to 0.137), 95 %: 0.191 | 0.100 (0.097 to 0.153), 95 %: 0.192 | 0.128 (0.127 to 0.130), 95 %: 0.204 | 0.600 (0.598 to 0.713), 95 %: 0.933 | 1.048 (1.037 to 1.062), 95 %: 1.380 | 0.991 (0.978 to 1.441), 95 %: 1.536 |
-| Fading rows | all | 0.253 (0.245 to 0.278) | 0.247 (0.238 to 0.298) | 0.277 (0.266 to 0.280) | 0.636 (0.632 to 0.846) | 1.070 (1.054 to 1.077) | 2.194 (2.096 to 2.545) |
-| Fading rows | first frame | 0.355 (0.328 to 0.422) | 0.398 (0.315 to 0.462) | 0.371 (0.359 to 0.445) | 0.942 (0.875 to 0.979) | 1.344 (1.304 to 1.377) | 1.280 (1.172 to 1.308) |
-| Small groups | nothing | 0.161 (0.156 to 0.221) | 0.158 (0.155 to 0.163) | 0.241 (0.178 to 0.246) | 1.946 (1.895 to 2.740) | 2.644 (2.614 to 2.773) | 2.525 (2.462 to 2.740) |
-| Small groups | the place | 0.212 (0.205 to 0.216), 95 %: 0.321 | 0.206 (0.205 to 0.289), 95 %: 0.334 | 0.231 (0.229 to 0.232), 95 %: 0.324 | 1.960 (1.936 to 2.802), 95 %: 2.998 | 2.696 (2.664 to 2.751), 95 %: 3.130 | 2.555 (2.500 to 2.667), 95 %: 3.157 |
-| Small groups | all | 0.297 (0.281 to 0.332) | 0.287 (0.280 to 0.401) | 0.315 (0.305 to 0.454) | 1.964 (1.949 to 2.421) | 2.664 (2.638 to 3.065) | 3.905 (3.753 to 4.041) |
-| Small groups | first frame | 0.206 (0.202 to 0.303) | 0.206 (0.200 to 0.319) | 0.227 (0.222 to 0.351) | 1.970 (1.913 to 2.025) | 2.732 (2.694 to 3.280) | 2.547 (2.524 to 2.653) |
-| Nested layers | nothing | 0.054 (0.053 to 0.055) | 0.052 (0.052 to 0.053) | 0.053 (0.052 to 0.057) | 0.063 (0.061 to 0.063) | 0.080 (0.065 to 0.081) | 0.079 (0.073 to 0.081) |
-| Nested layers | the place | 0.055 (0.054 to 0.058), 95 %: 0.174 | 0.053 (0.052 to 0.056), 95 %: 0.155 | 0.054 (0.047 to 0.056), 95 %: 0.126 | 0.064 (0.040 to 0.064), 95 %: 0.148 | 0.080 (0.073 to 0.082), 95 %: 0.198 | 0.080 (0.076 to 0.080), 95 %: 0.158 |
-| Nested layers | all | 0.056 (0.051 to 0.057) | 0.053 (0.052 to 0.054) | 0.058 (0.049 to 0.059) | 0.066 (0.064 to 0.066) | 0.082 (0.079 to 0.083) | 0.082 (0.079 to 0.083) |
-| Nested layers | first frame | 0.056 (0.053 to 0.056) | 0.052 (0.049 to 0.054) | 0.054 (0.053 to 0.059) | 0.064 (0.061 to 0.064) | 0.080 (0.077 to 0.083) | 0.082 (0.075 to 0.087) |
-| Blended cards | nothing | 0.217 (0.210 to 0.236) | 0.233 (0.209 to 0.382) | 0.218 (0.216 to 0.397) | 0.831 (0.809 to 0.965) | 1.064 (1.024 to 1.513) | 1.228 (1.213 to 1.295) |
-| Blended cards | the place | 0.246 (0.231 to 0.352), 95 %: 0.509 | 0.231 (0.222 to 0.257), 95 %: 0.454 | 0.252 (0.236 to 0.333), 95 %: 0.521 | 0.833 (0.823 to 0.836), 95 %: 1.011 | 1.036 (1.023 to 1.207), 95 %: 1.504 | 1.249 (1.219 to 1.937), 95 %: 1.958 |
-| Blended cards | all | 0.285 (0.276 to 0.466) | 0.284 (0.276 to 0.350) | 0.291 (0.284 to 0.310) | 0.818 (0.813 to 0.989) | 0.989 (0.984 to 0.992) | 1.240 (1.226 to 1.286) |
-| Blended cards | first frame | 0.283 (0.258 to 0.455) | 0.262 (0.253 to 0.451) | 0.277 (0.263 to 0.468) | 0.836 (0.825 to 0.845) | 1.060 (1.048 to 1.070) | 1.242 (1.232 to 1.297) |
-| Shadows | nothing | 0.059 (0.054 to 0.062) | 0.065 (0.061 to 0.080) | 0.068 (0.060 to 0.069) | 0.333 (0.327 to 0.340) | 0.167 (0.164 to 0.247) | 0.160 (0.160 to 0.164) |
-| Shadows | the place | 0.074 (0.072 to 0.074), 95 %: 0.128 | 0.080 (0.072 to 0.083), 95 %: 0.188 | 0.077 (0.071 to 0.079), 95 %: 0.151 | 0.334 (0.334 to 0.340), 95 %: 0.440 | 0.172 (0.171 to 0.177), 95 %: 0.302 | 0.172 (0.169 to 0.174), 95 %: 0.278 |
-| Shadows | all | 0.063 (0.063 to 0.064) | 0.062 (0.061 to 0.064) | 0.070 (0.068 to 0.080) | 3.477 (3.173 to 3.770) | 0.157 (0.151 to 0.235) | 0.152 (0.152 to 0.157) |
-| Shadows | first frame | 0.061 (0.060 to 0.061) | 0.062 (0.058 to 0.071) | 0.069 (0.067 to 0.069) | 0.336 (0.329 to 0.339) | 0.167 (0.165 to 0.172) | 0.161 (0.160 to 0.166) |
-| Soft icons | nothing | 0.415 (0.400 to 0.450) | 0.381 (0.375 to 0.415) | 0.414 (0.401 to 0.440) | 5.977 (5.949 to 6.172) | 6.716 (6.639 to 9.711) | 6.812 (6.764 to 11.331) |
-| Soft icons | the place | 0.454 (0.445 to 0.455), 95 %: 0.605 | 0.430 (0.424 to 0.576), 95 %: 0.615 | 0.461 (0.446 to 0.621), 95 %: 0.664 | 5.871 (5.416 to 6.145), 95 %: 6.340 | 6.908 (6.134 to 8.264), 95 %: 8.897 | 6.800 (6.531 to 9.126), 95 %: 9.023 |
-| Soft icons | all | 0.662 (0.607 to 0.748) | 0.605 (0.580 to 0.834) | 0.611 (0.595 to 0.683) | 6.189 (5.898 to 6.383) | 6.913 (6.743 to 11.166) | 10.271 (10.191 to 14.671) |
-| Soft icons | first frame | 0.491 (0.466 to 0.715) | 0.452 (0.441 to 0.677) | 0.480 (0.478 to 0.487) | 6.054 (5.872 to 6.302) | 6.982 (6.789 to 7.094) | 6.853 (6.678 to 7.038) |
-| Blurred window | nothing | 0.166 (0.115 to 0.170) | 0.144 (0.143 to 0.162) | 0.173 (0.149 to 0.174) | 1.108 (1.084 to 1.516) | 0.555 (0.545 to 0.749) | 12.136 (12.023 to 12.384) |
-| Blurred window | the place | 0.142 (0.116 to 0.166), 95 %: 0.256 | 0.143 (0.120 to 0.166), 95 %: 0.305 | 0.148 (0.128 to 0.159), 95 %: 0.273 | 1.047 (0.493 to 1.241), 95 %: 1.473 | 0.455 (0.279 to 0.564), 95 %: 0.869 | 9.392 (4.451 to 16.466), 95 %: 16.466 |
-| Blurred window | all | 0.349 (0.343 to 0.385) | 0.364 (0.332 to 0.432) | 0.396 (0.362 to 0.429) | 10.392 (9.621 to 13.784) | 0.553 (0.540 to 0.669) | 12.092 (11.849 to 12.522) |
-| Blurred window | first frame | 0.366 (0.349 to 0.438) | 0.376 (0.352 to 0.381) | 0.375 (0.344 to 0.380) | 10.101 (9.909 to 11.372) | 0.599 (0.565 to 0.613) | 12.139 (12.090 to 13.681) |
-| Slanted blur | nothing | 0.146 (0.117 to 0.159) | 0.136 (0.117 to 0.160) | 0.156 (0.133 to 0.167) | 9.913 (9.802 to 10.330) | 0.565 (0.560 to 0.645) | 13.727 (13.693 to 13.781) |
-| Slanted blur | the place | 0.133 (0.098 to 0.175), 95 %: 0.393 | 0.160 (0.096 to 0.171), 95 %: 0.353 | 0.153 (0.125 to 0.171), 95 %: 0.322 | 9.494 (6.523 to 10.148), 95 %: 10.362 | 0.574 (0.545 to 0.624), 95 %: 1.053 | 14.162 (9.703 to 16.634), 95 %: 16.634 |
-| Slanted blur | all | 0.382 (0.346 to 0.481) | 0.405 (0.357 to 0.413) | 0.364 (0.338 to 0.417) | 9.768 (9.689 to 10.230) | 0.586 (0.569 to 0.675) | 15.523 (15.255 to 16.809) |
-| Slanted blur | first frame | 0.364 (0.341 to 0.501) | 0.397 (0.330 to 0.483) | 0.364 (0.342 to 0.480) | 10.253 (9.990 to 11.934) | 0.607 (0.580 to 0.632) | 15.711 (15.585 to 16.068) |
-| Glass cards | nothing | 0.244 (0.188 to 0.264) | 0.211 (0.184 to 0.262) | 0.253 (0.201 to 0.271) | 1.245 (1.232 to 1.266) | 0.790 (0.774 to 0.801) | 12.367 (12.219 to 15.966) |
-| Glass cards | the place | 0.183 (0.172 to 0.272), 95 %: 0.400 | 0.213 (0.157 to 0.269), 95 %: 0.386 | 0.195 (0.178 to 0.232), 95 %: 0.379 | 1.141 (0.670 to 1.585), 95 %: 1.727 | 0.668 (0.509 to 0.796), 95 %: 1.011 | 9.667 (4.617 to 12.712), 95 %: 12.717 |
-| Glass cards | all | 0.424 (0.398 to 0.459) | 0.388 (0.370 to 0.397) | 0.408 (0.371 to 0.488) | 10.112 (9.912 to 11.203) | 0.800 (0.796 to 0.819) | 12.488 (11.737 to 13.289) |
-| Glass cards | first frame | 0.392 (0.370 to 0.518) | 0.404 (0.381 to 0.415) | 0.394 (0.377 to 0.416) | 10.077 (10.037 to 10.244) | 0.823 (0.804 to 0.836) | 12.093 (12.047 to 12.565) |
-| Seamless map | nothing | 0.806 (0.743 to 0.960) | 0.870 (0.749 to 1.091) | 0.815 (0.760 to 0.829) | 14.614 (14.046 to 18.536) | 1.935 (1.925 to 1.977) | 25.364 (25.092 to 35.184) |
-| Seamless map | the place | 2.017 (1.718 to 2.249), 95 %: 2.993 | 1.966 (1.596 to 3.252), 95 %: 3.471 | 1.976 (1.663 to 2.457), 95 %: 3.040 | 15.044 (11.858 to 15.300), 95 %: 49.180 | 1.954 (1.581 to 2.504), 95 %: 2.814 | 53.308 (42.557 to 54.934), 95 %: 55.094 |
-| Seamless map | all | 3.760 (3.548 to 4.202) | 3.729 (3.360 to 4.908) | 3.775 (3.440 to 4.130) | 59.496 (54.439 to 66.651) | 2.099 (1.987 to 2.235) | 55.311 (52.244 to 56.761) |
-| Seamless map | first frame | 3.952 (3.851 to 4.491) | 3.696 (3.609 to 4.739) | 3.853 (3.663 to 4.057) | 51.239 (49.176 to 52.055) | 2.521 (2.326 to 3.312) | 54.230 (52.344 to 56.712) |
-| Web article | nothing | 0.046 (0.045 to 0.046) | 0.032 (0.030 to 0.042) | 0.047 (0.046 to 0.082) | 0.128 (0.128 to 0.230) | 0.482 (0.294 to 0.521) | 0.307 (0.303 to 0.322) |
-| Web article | the place | 0.048 (0.047 to 0.055), 95 %: 0.094 | 0.042 (0.040 to 0.044), 95 %: 0.095 | 0.057 (0.056 to 0.090), 95 %: 0.113 | 0.143 (0.139 to 0.246), 95 %: 0.286 | 0.464 (0.357 to 0.548), 95 %: 0.602 | 0.528 (0.341 to 0.555), 95 %: 0.627 |
-| Web article | the place, by parts of a pixel | 0.071 (0.070 to 0.120), 95 %: 0.145 | 0.066 (0.066 to 0.069), 95 %: 0.115 | 0.072 (0.071 to 0.121), 95 %: 0.152 | 0.273 (0.237 to 0.431), 95 %: 0.569 | 0.467 (0.445 to 0.484), 95 %: 0.717 | 0.487 (0.451 to 0.707), 95 %: 0.774 |
-| Web article | what moves | 0.046 (0.045 to 0.061) | 0.032 (0.030 to 0.055) | 0.048 (0.044 to 0.079) | 0.142 (0.138 to 0.235) | 0.322 (0.321 to 0.342) | 0.341 (0.338 to 0.582) |
-| Web article | first frame | 1.365 (1.354 to 1.462) | 1.367 (1.354 to 1.372) | 1.427 (1.347 to 1.523) | 0.312 (0.310 to 0.772) | 0.718 (0.538 to 1.167) | 0.522 (0.510 to 0.569) |
-| Web shop | nothing | 0.106 (0.099 to 0.117) | 0.147 (0.133 to 0.152) | 0.115 (0.101 to 0.160) | 0.366 (0.353 to 0.405) | 0.578 (0.559 to 0.935) | 0.707 (0.698 to 1.143) |
-| Web shop | the place | 0.147 (0.124 to 0.160), 95 %: 0.275 | 0.192 (0.117 to 0.211), 95 %: 0.355 | 0.154 (0.131 to 0.199), 95 %: 0.289 | 0.464 (0.451 to 0.602), 95 %: 0.730 | 0.740 (0.669 to 1.037), 95 %: 1.089 | 0.781 (0.771 to 0.844), 95 %: 1.131 |
-| Web shop | the place, by parts of a pixel | 0.190 (0.178 to 0.322), 95 %: 0.372 | 0.180 (0.170 to 0.201), 95 %: 0.416 | 0.203 (0.189 to 0.235), 95 %: 0.334 | 0.744 (0.650 to 1.029), 95 %: 1.314 | 0.941 (0.825 to 0.989), 95 %: 1.226 | 1.014 (0.938 to 1.080), 95 %: 1.425 |
-| Web shop | what moves | 0.134 (0.130 to 0.148) | 0.167 (0.160 to 0.174) | 0.148 (0.134 to 0.175) | 0.466 (0.407 to 0.662) | 0.658 (0.649 to 0.691) | 0.782 (0.765 to 1.153) |
-| Web shop | first frame | 2.479 (2.467 to 2.518) | 2.454 (2.415 to 2.483) | 2.461 (2.433 to 2.610) | 0.587 (0.579 to 0.639) | 0.817 (0.790 to 0.882) | 1.208 (0.922 to 1.365) |
-| Web tables | nothing | 0.097 (0.092 to 0.136) | 0.104 (0.102 to 0.133) | 0.112 (0.110 to 0.145) | 1.116 (1.086 to 1.663) | 1.010 (1.001 to 1.269) | 2.054 (2.018 to 2.852) |
-| Web tables | the place | 0.116 (0.111 to 0.155), 95 %: 0.229 | 0.129 (0.122 to 0.162), 95 %: 0.265 | 0.124 (0.122 to 0.126), 95 %: 0.198 | 1.151 (1.129 to 1.515), 95 %: 1.641 | 1.030 (1.022 to 1.041), 95 %: 1.383 | 2.088 (2.030 to 2.100), 95 %: 2.471 |
-| Web tables | the place, by parts of a pixel | 0.171 (0.166 to 0.172), 95 %: 0.288 | 0.199 (0.180 to 0.256), 95 %: 0.328 | 0.187 (0.185 to 0.313), 95 %: 0.367 | 1.427 (1.411 to 2.694), 95 %: 2.694 | 1.290 (1.278 to 1.377), 95 %: 1.643 | 2.386 (2.287 to 3.294), 95 %: 3.344 |
-| Web tables | what moves | 0.154 (0.148 to 0.160) | 0.168 (0.156 to 0.200) | 0.168 (0.166 to 0.174) | 1.289 (1.263 to 2.263) | 1.031 (0.994 to 1.052) | 2.109 (2.026 to 2.847) |
-| Web tables | first frame | 0.544 (0.492 to 0.625) | 0.495 (0.462 to 0.535) | 0.517 (0.516 to 0.638) | 1.850 (1.728 to 2.687) | 1.467 (1.323 to 1.973) | 2.374 (2.319 to 3.867) |
-| Web feed | nothing | 0.113 (0.101 to 0.157) | 0.119 (0.103 to 0.150) | 0.114 (0.106 to 0.146) | 0.306 (0.302 to 0.479) | 0.467 (0.459 to 0.788) | 0.596 (0.579 to 0.638) |
-| Web feed | the place | 0.095 (0.088 to 0.115), 95 %: 0.201 | 0.097 (0.086 to 0.152), 95 %: 0.224 | 0.098 (0.090 to 0.127), 95 %: 0.228 | 0.259 (0.249 to 0.282), 95 %: 0.422 | 0.432 (0.410 to 0.461), 95 %: 0.631 | 0.538 (0.529 to 0.576), 95 %: 0.741 |
-| Web feed | the place, by parts of a pixel | 0.135 (0.106 to 0.151), 95 %: 0.234 | 0.115 (0.110 to 0.181), 95 %: 0.245 | 0.117 (0.108 to 0.131), 95 %: 0.217 | 0.309 (0.306 to 0.327), 95 %: 0.477 | 0.486 (0.482 to 0.837), 95 %: 0.892 | 0.608 (0.607 to 0.912), 95 %: 0.959 |
-| Web feed | what moves | 0.150 (0.120 to 0.176) | 0.122 (0.106 to 0.171) | 0.119 (0.117 to 0.185) | 0.323 (0.321 to 0.325) | 0.487 (0.476 to 0.498) | 0.635 (0.602 to 0.716) |
-| Web feed | first frame | 1.178 (1.064 to 1.355) | 1.062 (1.053 to 1.124) | 1.078 (1.063 to 1.216) | 0.497 (0.494 to 0.675) | 0.692 (0.676 to 0.711) | 0.817 (0.813 to 1.095) |
-| Web animations | nothing | 0.120 (0.110 to 0.171) | 0.163 (0.155 to 0.163) | 0.159 (0.118 to 0.181) | 0.320 (0.316 to 0.332) | 0.485 (0.467 to 0.692) | 1.024 (1.013 to 1.064) |
-| Web animations | the place | 0.155 (0.097 to 0.192), 95 %: 0.345 | 0.147 (0.091 to 0.175), 95 %: 0.363 | 0.146 (0.111 to 0.170), 95 %: 0.340 | 0.349 (0.304 to 0.367), 95 %: 0.518 | 0.459 (0.284 to 0.505), 95 %: 0.801 | 1.137 (0.773 to 1.157), 95 %: 1.468 |
-| Web animations | the place, by parts of a pixel | 0.241 (0.213 to 0.260), 95 %: 0.482 | 0.236 (0.147 to 0.321), 95 %: 0.453 | 0.227 (0.188 to 0.323), 95 %: 0.503 | 0.473 (0.373 to 0.707), 95 %: 0.824 | 0.572 (0.338 to 0.619), 95 %: 1.005 | 1.293 (0.828 to 1.766), 95 %: 2.037 |
-| Web animations | what moves | 0.418 (0.379 to 0.423) | 0.370 (0.350 to 0.412) | 0.386 (0.353 to 0.414) | 2.119 (1.343 to 2.729) | 1.222 (1.115 to 2.351) | 2.527 (2.190 to 3.220) |
-| Web animations | first frame | 0.191 (0.186 to 0.225) | 0.189 (0.175 to 0.295) | 0.197 (0.180 to 0.292) | 0.459 (0.443 to 0.468) | 0.660 (0.602 to 0.860) | 1.186 (1.148 to 1.471) |
-| Web game | nothing | 0.157 (0.148 to 0.179) | 0.195 (0.155 to 0.209) | 0.189 (0.168 to 0.234) | 0.538 (0.533 to 0.545) | 0.850 (0.834 to 0.870) | 0.867 (0.866 to 1.218) |
-| Web game | the place | 0.172 (0.127 to 0.251), 95 %: 0.350 | 0.169 (0.147 to 0.192), 95 %: 0.345 | 0.167 (0.148 to 0.239), 95 %: 0.330 | 0.567 (0.267 to 1.211), 95 %: 1.228 | 0.671 (0.254 to 0.917), 95 %: 1.013 | 0.910 (0.275 to 1.766), 95 %: 1.955 |
-| Web game | the place, by parts of a pixel | 0.203 (0.133 to 0.297), 95 %: 0.488 | 0.212 (0.131 to 0.266), 95 %: 0.459 | 0.201 (0.144 to 0.275), 95 %: 0.498 | 1.135 (0.210 to 2.451), 95 %: 2.834 | 0.734 (0.286 to 1.001), 95 %: 1.111 | 1.940 (0.284 to 2.254), 95 %: 2.606 |
-| Web game | what moves | 0.234 (0.178 to 0.243) | 0.228 (0.169 to 0.240) | 0.221 (0.184 to 0.254) | 0.600 (0.580 to 0.932) | 0.921 (0.910 to 0.925) | 1.938 (1.933 to 1.966) |
-| Web game | first frame | 0.869 (0.863 to 0.962) | 0.857 (0.848 to 1.028) | 0.868 (0.853 to 1.026) | 2.488 (2.444 to 3.349) | 1.033 (1.006 to 1.054) | 2.009 (1.975 to 2.025) |
+| Nothing | nothing | 0.007 (0.006 to 0.007) | 0.006 (0.006 to 0.006) | 0.006 (0.006 to 0.006) | 0.013 (0.006 to 0.015) | 0.023 (0.015 to 0.023) | 0.022 (0.015 to 0.023) |
+| Nothing | the place | 0.007 (0.007 to 0.007), 95 %: 0.048 | 0.006 (0.006 to 0.006), 95 %: 0.046 | 0.006 (0.006 to 0.007), 95 %: 0.045 | 0.008 (0.006 to 0.039), 95 %: 0.053 | 0.022 (0.015 to 0.022), 95 %: 0.051 | 0.022 (0.007 to 0.023), 95 %: 0.051 |
+| Nothing | all | 0.007 (0.006 to 0.007) | 0.006 (0.006 to 0.013) | 0.006 (0.006 to 0.007) | 0.007 (0.007 to 0.013) | 0.023 (0.016 to 0.023) | 0.023 (0.023 to 0.023) |
+| Nothing | first frame | 0.007 (0.007 to 0.007) | 0.006 (0.006 to 0.013) | 0.007 (0.007 to 0.013) | 0.016 (0.016 to 0.024) | 0.023 (0.022 to 0.023) | 0.023 (0.023 to 0.029) |
+| Dashboard | nothing | 0.095 (0.090 to 0.097) | 0.082 (0.081 to 0.093) | 0.099 (0.099 to 0.100) | 0.992 (0.988 to 0.994) | 0.489 (0.485 to 0.498) | 11.364 (11.220 to 12.479) |
+| Dashboard | the place | 0.077 (0.077 to 0.084), 95 %: 0.131 | 0.076 (0.073 to 0.078), 95 %: 0.129 | 0.083 (0.076 to 0.084), 95 %: 0.130 | 0.769 (0.460 to 1.322), 95 %: 1.358 | 0.373 (0.222 to 0.488), 95 %: 0.584 | 8.377 (4.133 to 11.448), 95 %: 11.448 |
+| Dashboard | all | 0.311 (0.292 to 0.338) | 0.317 (0.292 to 0.348) | 0.285 (0.268 to 0.344) | 9.324 (9.200 to 9.545) | 0.499 (0.492 to 0.514) | 11.253 (10.966 to 13.322) |
+| Dashboard | first frame | 0.280 (0.273 to 0.319) | 0.280 (0.261 to 0.296) | 0.271 (0.270 to 0.288) | 9.517 (9.438 to 9.929) | 0.502 (0.499 to 0.510) | 11.424 (11.351 to 12.727) |
+| List | nothing | 0.068 (0.066 to 0.072) | 0.078 (0.076 to 0.080) | 0.086 (0.086 to 0.089) | 0.343 (0.340 to 0.344) | 0.553 (0.545 to 0.571) | 0.579 (0.568 to 0.606) |
+| List | the place | 0.070 (0.067 to 0.070), 95 %: 0.127 | 0.081 (0.068 to 0.102), 95 %: 0.158 | 0.087 (0.086 to 0.088), 95 %: 0.146 | 0.357 (0.354 to 0.370), 95 %: 0.453 | 0.559 (0.554 to 0.580), 95 %: 0.745 | 0.563 (0.558 to 0.568), 95 %: 0.672 |
+| List | all | 0.146 (0.144 to 0.151) | 0.158 (0.155 to 0.185) | 0.169 (0.161 to 0.177) | 0.476 (0.474 to 0.483) | 0.576 (0.569 to 0.580) | 1.211 (1.185 to 1.229) |
+| List | first frame | 0.227 (0.214 to 0.246) | 0.206 (0.197 to 0.212) | 0.252 (0.249 to 0.267) | 0.593 (0.555 to 0.611) | 0.793 (0.707 to 0.904) | 0.833 (0.782 to 0.894) |
+| Icons | nothing | 0.242 (0.241 to 0.369) | 0.244 (0.241 to 0.369) | 0.308 (0.262 to 0.397) | 2.555 (2.509 to 3.618) | 4.512 (4.467 to 4.748) | 3.896 (3.830 to 4.363) |
+| Icons | the place | 0.147 (0.131 to 0.220), 95 %: 0.267 | 0.143 (0.136 to 0.159), 95 %: 0.259 | 0.190 (0.136 to 0.282), 95 %: 0.352 | 1.774 (0.436 to 2.464), 95 %: 2.505 | 2.447 (0.747 to 4.376), 95 %: 4.362 | 2.447 (1.528 to 4.260), 95 %: 4.515 |
+| Icons | all | 1.515 (1.292 to 1.829) | 1.550 (1.191 to 1.618) | 1.669 (1.346 to 1.678) | 2.561 (2.533 to 2.635) | 4.550 (4.496 to 5.771) | 20.161 (18.809 to 22.302) |
+| Icons | first frame | 0.426 (0.393 to 0.716) | 0.447 (0.430 to 0.541) | 0.594 (0.464 to 0.658) | 2.615 (2.565 to 3.107) | 4.502 (4.432 to 4.590) | 3.974 (3.810 to 4.119) |
+| Map | nothing | 0.406 (0.359 to 0.472) | 0.354 (0.346 to 0.491) | 0.364 (0.351 to 0.510) | 16.565 (16.124 to 22.213) | 2.122 (2.056 to 3.413) | 25.880 (25.066 to 40.960) |
+| Map | the place | 0.492 (0.358 to 0.520), 95 %: 0.958 | 0.474 (0.415 to 0.664), 95 %: 0.873 | 0.513 (0.414 to 0.653), 95 %: 0.759 | 14.732 (8.583 to 23.384), 95 %: 53.555 | 2.331 (1.630 to 3.620), 95 %: 3.620 | 54.439 (45.016 to 122.802), 95 %: 122.802 |
+| Map | all | 2.076 (1.996 to 2.196) | 1.984 (1.948 to 2.214) | 1.977 (1.924 to 2.022) | 62.662 (57.740 to 77.956) | 2.383 (2.269 to 3.551) | 58.447 (53.550 to 64.276) |
+| Map | first frame | 2.436 (2.337 to 2.679) | 2.369 (2.342 to 2.537) | 2.332 (2.266 to 2.424) | 57.935 (57.282 to 71.213) | 2.578 (2.351 to 3.891) | 56.043 (54.057 to 137.274) |
+| Moving shapes | nothing | 0.655 (0.624 to 0.863) | 0.632 (0.623 to 0.947) | 1.063 (1.004 to 1.405) | 6.356 (6.257 to 8.111) | 8.671 (8.501 to 11.662) | 12.921 (12.820 to 13.102) |
+| Moving shapes | the place | 0.831 (0.811 to 1.181), 95 %: 1.225 | 0.816 (0.810 to 0.820), 95 %: 1.225 | 1.322 (1.284 to 1.753), 95 %: 1.912 | 6.873 (6.729 to 7.864), 95 %: 8.118 | 8.967 (8.912 to 9.683), 95 %: 9.908 | 13.674 (13.335 to 14.584), 95 %: 15.263 |
+| Moving shapes | what moves | 1.405 (1.360 to 1.609) | 1.390 (1.348 to 1.720) | 2.024 (1.793 to 2.405) | 22.835 (22.481 to 27.324) | 9.434 (9.403 to 12.558) | 14.993 (14.661 to 15.481) |
+| Moving shapes | first frame | 1.294 (1.231 to 1.577) | 1.339 (1.211 to 1.469) | 1.576 (1.541 to 1.930) | 6.424 (6.207 to 6.970) | 8.645 (8.286 to 11.224) | 12.817 (12.433 to 13.668) |
+| Mixed shapes | what moves | 1.897 (1.866 to 2.080) | 1.887 (1.841 to 2.123) | 2.187 (2.118 to 2.991) | 29.456 (27.991 to 32.331) | 10.914 (10.533 to 11.299) | 17.494 (16.441 to 18.858) |
+| Mixed, repeated ground | what moves | 1.950 (1.647 to 2.394) | 1.871 (1.689 to 2.789) | 2.232 (2.044 to 2.672) | 29.579 (27.530 to 30.585) | 10.613 (10.472 to 12.448) | 17.494 (16.217 to 23.324) |
+| Mixed, clip by a path | what moves | 2.090 (1.997 to 2.153) | 2.035 (1.987 to 2.062) | 2.311 (2.270 to 2.402) | 34.231 (32.776 to 36.832) | 10.441 (10.310 to 10.622) | 17.916 (17.006 to 18.281) |
+| Mixed, often a rare thing | what moves | 2.245 (2.224 to 2.541) | 2.225 (2.216 to 2.320) | 2.529 (2.410 to 2.646) | 30.989 (30.836 to 32.082) | 10.810 (10.774 to 10.849) | 17.614 (16.428 to 18.138) |
+| Editor | nothing | 0.065 (0.064 to 0.066) | 0.064 (0.064 to 0.068) | 0.084 (0.084 to 0.090) | 0.376 (0.359 to 0.429) | 0.839 (0.833 to 0.989) | 0.833 (0.808 to 0.861) |
+| Editor | the place | 0.067 (0.066 to 0.067), 95 %: 0.112 | 0.066 (0.065 to 0.067), 95 %: 0.109 | 0.087 (0.085 to 0.094), 95 %: 0.139 | 0.352 (0.342 to 0.413), 95 %: 0.546 | 0.836 (0.827 to 0.852), 95 %: 0.981 | 0.832 (0.823 to 0.851), 95 %: 0.928 |
+| Editor | all | 0.626 (0.620 to 0.678) | 0.619 (0.609 to 0.634) | 0.666 (0.640 to 0.713) | 2.034 (1.759 to 2.398) | 2.795 (2.341 to 4.157) | 2.619 (2.420 to 2.910) |
+| Editor | first frame | 0.242 (0.225 to 0.356) | 0.285 (0.226 to 0.342) | 0.268 (0.245 to 0.321) | 0.906 (0.848 to 1.624) | 1.360 (1.317 to 1.456) | 1.348 (1.302 to 1.537) |
+| Page | nothing | 0.128 (0.127 to 0.129) | 0.128 (0.127 to 0.131) | 0.130 (0.129 to 0.132) | 0.468 (0.466 to 0.474) | 0.597 (0.593 to 0.611) | 0.610 (0.595 to 0.644) |
+| Page | the place | 0.128 (0.124 to 0.131), 95 %: 0.170 | 0.127 (0.126 to 0.129), 95 %: 0.166 | 0.129 (0.129 to 0.132), 95 %: 0.171 | 0.465 (0.458 to 0.467), 95 %: 0.531 | 0.639 (0.562 to 0.643), 95 %: 0.729 | 0.636 (0.567 to 0.646), 95 %: 0.710 |
+| Page | all | 1.559 (1.549 to 1.579) | 1.567 (1.537 to 1.605) | 1.571 (1.547 to 1.607) | 1.745 (1.665 to 1.889) | 2.143 (2.111 to 2.278) | 2.198 (2.063 to 2.253) |
+| Page | first frame | 0.704 (0.674 to 0.794) | 0.666 (0.654 to 0.725) | 0.698 (0.668 to 0.713) | 1.386 (1.375 to 1.434) | 1.603 (1.566 to 1.655) | 1.618 (1.553 to 1.827) |
+| Cut pictures | nothing | 0.546 (0.527 to 0.636) | 0.549 (0.522 to 0.565) | 0.631 (0.631 to 0.667) | 3.635 (3.596 to 3.662) | 1.405 (1.399 to 1.431) | 4.290 (4.211 to 4.385) |
+| Cut pictures | the place | 0.572 (0.567 to 0.639), 95 %: 0.903 | 0.562 (0.558 to 0.622), 95 %: 0.937 | 0.669 (0.663 to 0.721), 95 %: 0.852 | 3.856 (3.806 to 3.899), 95 %: 4.053 | 1.621 (1.596 to 1.710), 95 %: 1.849 | 4.526 (4.431 to 4.880), 95 %: 5.303 |
+| Cut pictures | all | 1.058 (0.995 to 1.115) | 1.066 (1.015 to 1.104) | 1.184 (1.127 to 1.233) | 3.868 (3.831 to 4.009) | 1.760 (1.558 to 1.832) | 5.932 (5.686 to 7.070) |
+| Cut pictures | first frame | 0.849 (0.831 to 0.863) | 0.822 (0.812 to 0.872) | 0.922 (0.909 to 0.930) | 3.679 (3.625 to 3.805) | 1.439 (1.418 to 1.472) | 4.365 (4.314 to 4.379) |
+| Fading rows | nothing | 0.091 (0.087 to 0.095) | 0.090 (0.084 to 0.090) | 0.116 (0.108 to 0.121) | 0.594 (0.592 to 0.605) | 1.067 (1.047 to 1.091) | 0.966 (0.932 to 1.079) |
+| Fading rows | the place | 0.098 (0.096 to 0.098), 95 %: 0.170 | 0.097 (0.094 to 0.101), 95 %: 0.165 | 0.127 (0.122 to 0.129), 95 %: 0.206 | 0.601 (0.595 to 0.603), 95 %: 0.696 | 1.057 (1.047 to 1.065), 95 %: 1.188 | 0.975 (0.957 to 0.986), 95 %: 1.130 |
+| Fading rows | all | 0.231 (0.207 to 0.245) | 0.221 (0.215 to 0.230) | 0.246 (0.241 to 0.263) | 0.632 (0.629 to 0.666) | 1.071 (1.069 to 1.195) | 2.078 (2.058 to 2.132) |
+| Fading rows | first frame | 0.329 (0.315 to 0.352) | 0.329 (0.309 to 0.379) | 0.414 (0.363 to 0.466) | 0.909 (0.842 to 0.951) | 1.394 (1.234 to 1.469) | 1.254 (1.233 to 1.329) |
+| Small groups | nothing | 0.158 (0.156 to 0.159) | 0.156 (0.155 to 0.240) | 0.180 (0.179 to 0.191) | 1.958 (1.899 to 2.044) | 2.668 (2.644 to 3.448) | 2.487 (2.466 to 2.666) |
+| Small groups | the place | 0.218 (0.209 to 0.227), 95 %: 0.308 | 0.214 (0.210 to 0.327), 95 %: 0.348 | 0.241 (0.235 to 0.357), 95 %: 0.390 | 1.996 (1.917 to 2.136), 95 %: 2.559 | 2.718 (2.645 to 3.015), 95 %: 3.197 | 2.535 (2.512 to 2.839), 95 %: 3.169 |
+| Small groups | all | 0.277 (0.265 to 0.343) | 0.277 (0.267 to 0.397) | 0.300 (0.285 to 0.316) | 1.970 (1.940 to 2.129) | 2.681 (2.674 to 3.049) | 3.734 (3.722 to 4.973) |
+| Small groups | first frame | 0.207 (0.203 to 0.308) | 0.208 (0.203 to 0.237) | 0.228 (0.223 to 0.249) | 2.002 (1.940 to 2.244) | 2.709 (2.665 to 2.880) | 2.549 (2.502 to 3.357) |
+| Nested layers | nothing | 0.041 (0.040 to 0.043) | 0.040 (0.040 to 0.042) | 0.040 (0.029 to 0.043) | 0.053 (0.052 to 0.063) | 0.077 (0.077 to 0.093) | 0.077 (0.073 to 0.078) |
+| Nested layers | the place | 0.041 (0.041 to 0.043), 95 %: 0.111 | 0.040 (0.023 to 0.043), 95 %: 0.142 | 0.041 (0.035 to 0.042), 95 %: 0.119 | 0.061 (0.046 to 0.064), 95 %: 0.144 | 0.072 (0.066 to 0.081), 95 %: 0.171 | 0.078 (0.063 to 0.079), 95 %: 0.200 |
+| Nested layers | all | 0.042 (0.041 to 0.043) | 0.039 (0.031 to 0.050) | 0.043 (0.024 to 0.044) | 0.060 (0.054 to 0.064) | 0.078 (0.067 to 0.082) | 0.081 (0.066 to 0.082) |
+| Nested layers | first frame | 0.040 (0.038 to 0.043) | 0.039 (0.038 to 0.041) | 0.040 (0.035 to 0.042) | 0.056 (0.052 to 0.070) | 0.077 (0.072 to 0.083) | 0.075 (0.066 to 0.080) |
+| Blended cards | nothing | 0.181 (0.177 to 0.182) | 0.171 (0.169 to 0.178) | 0.188 (0.187 to 0.195) | 0.823 (0.818 to 0.843) | 1.028 (1.020 to 1.031) | 1.225 (1.218 to 1.240) |
+| Blended cards | the place | 0.197 (0.193 to 0.209), 95 %: 0.407 | 0.208 (0.183 to 0.228), 95 %: 0.397 | 0.207 (0.198 to 0.217), 95 %: 0.392 | 0.838 (0.831 to 0.851), 95 %: 0.963 | 1.034 (1.033 to 1.044), 95 %: 1.147 | 1.233 (1.221 to 1.305), 95 %: 1.388 |
+| Blended cards | all | 0.285 (0.276 to 0.302) | 0.291 (0.277 to 0.306) | 0.296 (0.293 to 0.323) | 0.825 (0.818 to 0.857) | 0.993 (0.987 to 0.997) | 1.243 (1.238 to 1.258) |
+| Blended cards | first frame | 0.228 (0.208 to 0.284) | 0.216 (0.210 to 0.245) | 0.246 (0.219 to 0.263) | 0.844 (0.838 to 0.880) | 1.057 (1.034 to 1.080) | 1.248 (1.241 to 1.259) |
+| Shadows | nothing | 0.171 (0.169 to 0.173) | 0.174 (0.172 to 0.178) | 0.174 (0.174 to 0.174) | 0.326 (0.325 to 0.337) | 0.162 (0.160 to 0.168) | 0.162 (0.159 to 0.164) |
+| Shadows | the place | 0.176 (0.176 to 0.177), 95 %: 0.234 | 0.176 (0.171 to 0.209), 95 %: 0.342 | 0.180 (0.179 to 0.184), 95 %: 0.278 | 0.335 (0.332 to 0.341), 95 %: 0.420 | 0.171 (0.170 to 0.172), 95 %: 0.245 | 0.169 (0.168 to 0.170), 95 %: 0.249 |
+| Shadows | all | 0.165 (0.160 to 0.171) | 0.175 (0.166 to 0.177) | 0.174 (0.164 to 0.175) | 3.344 (3.314 to 3.823) | 0.155 (0.152 to 0.164) | 0.154 (0.153 to 0.157) |
+| Shadows | first frame | 0.173 (0.172 to 0.173) | 0.173 (0.162 to 0.174) | 0.175 (0.174 to 0.175) | 0.327 (0.325 to 0.333) | 0.163 (0.159 to 0.167) | 0.163 (0.160 to 0.164) |
+| Soft icons | nothing | 0.415 (0.412 to 0.433) | 0.382 (0.376 to 0.388) | 0.410 (0.407 to 0.429) | 5.780 (5.738 to 5.802) | 6.742 (6.631 to 6.796) | 6.602 (6.523 to 6.801) |
+| Soft icons | the place | 0.471 (0.450 to 0.477), 95 %: 0.578 | 0.436 (0.424 to 0.444), 95 %: 0.517 | 0.466 (0.456 to 0.474), 95 %: 0.559 | 5.857 (5.181 to 5.912), 95 %: 6.163 | 6.749 (6.160 to 6.974), 95 %: 7.149 | 6.627 (6.093 to 7.012), 95 %: 7.288 |
+| Soft icons | all | 0.572 (0.551 to 0.623) | 0.540 (0.520 to 0.549) | 0.570 (0.558 to 0.602) | 5.836 (5.752 to 5.989) | 6.731 (6.656 to 6.887) | 9.762 (9.680 to 10.382) |
+| Soft icons | first frame | 0.488 (0.479 to 0.501) | 0.448 (0.436 to 0.485) | 0.477 (0.468 to 0.505) | 5.863 (5.775 to 5.910) | 6.902 (6.771 to 6.960) | 6.714 (6.539 to 6.818) |
+| Blurred window | nothing | 0.126 (0.122 to 0.153) | 0.135 (0.105 to 0.152) | 0.133 (0.113 to 0.165) | 1.083 (1.074 to 1.138) | 0.534 (0.524 to 0.559) | 11.522 (11.475 to 11.733) |
+| Blurred window | the place | 0.109 (0.095 to 0.159), 95 %: 0.269 | 0.121 (0.077 to 0.134), 95 %: 0.220 | 0.117 (0.095 to 0.168), 95 %: 0.272 | 0.967 (0.510 to 1.173), 95 %: 1.364 | 0.445 (0.263 to 0.540), 95 %: 0.791 | 8.742 (4.218 to 11.946), 95 %: 12.161 |
+| Blurred window | all | 0.337 (0.318 to 0.350) | 0.346 (0.321 to 0.376) | 0.361 (0.338 to 0.375) | 9.556 (9.363 to 10.114) | 0.563 (0.535 to 0.577) | 11.680 (11.058 to 11.941) |
+| Blurred window | first frame | 0.350 (0.317 to 0.388) | 0.340 (0.306 to 0.381) | 0.354 (0.333 to 0.373) | 9.791 (9.694 to 9.826) | 0.588 (0.561 to 0.625) | 11.559 (11.486 to 11.695) |
+| Slanted blur | nothing | 0.202 (0.200 to 0.228) | 0.168 (0.163 to 0.183) | 0.179 (0.170 to 0.218) | 9.660 (9.604 to 9.970) | 0.577 (0.572 to 0.635) | 13.282 (13.182 to 13.354) |
+| Slanted blur | the place | 0.168 (0.143 to 0.226), 95 %: 0.406 | 0.182 (0.138 to 0.217), 95 %: 0.366 | 0.185 (0.138 to 0.189), 95 %: 0.383 | 8.906 (6.391 to 10.080), 95 %: 10.209 | 0.574 (0.500 to 0.621), 95 %: 1.081 | 13.816 (9.235 to 14.912), 95 %: 15.092 |
+| Slanted blur | all | 0.447 (0.372 to 0.456) | 0.442 (0.371 to 0.465) | 0.413 (0.386 to 0.453) | 9.675 (9.335 to 10.302) | 0.582 (0.557 to 0.608) | 15.030 (14.567 to 15.727) |
+| Slanted blur | first frame | 0.431 (0.392 to 0.712) | 0.459 (0.438 to 0.475) | 0.426 (0.392 to 0.474) | 9.889 (9.666 to 10.479) | 0.614 (0.609 to 0.644) | 14.994 (14.699 to 15.182) |
+| Glass cards | nothing | 0.185 (0.174 to 0.204) | 0.184 (0.173 to 0.229) | 0.186 (0.176 to 0.220) | 1.236 (1.234 to 1.294) | 0.777 (0.758 to 0.796) | 11.879 (11.804 to 12.506) |
+| Glass cards | the place | 0.176 (0.127 to 0.241), 95 %: 0.383 | 0.156 (0.132 to 0.271), 95 %: 0.373 | 0.170 (0.139 to 0.180), 95 %: 0.329 | 1.146 (0.700 to 1.562), 95 %: 1.673 | 0.657 (0.500 to 0.815), 95 %: 0.925 | 8.083 (4.542 to 11.696), 95 %: 11.810 |
+| Glass cards | all | 0.362 (0.345 to 0.427) | 0.394 (0.346 to 0.400) | 0.360 (0.351 to 0.444) | 9.639 (9.551 to 10.751) | 0.810 (0.796 to 0.833) | 11.847 (11.536 to 13.224) |
+| Glass cards | first frame | 0.381 (0.331 to 0.447) | 0.370 (0.365 to 0.402) | 0.357 (0.322 to 0.398) | 9.950 (9.811 to 11.306) | 0.824 (0.795 to 1.018) | 11.890 (11.780 to 12.219) |
+| Seamless map | nothing | 0.800 (0.739 to 0.962) | 0.809 (0.798 to 0.888) | 0.776 (0.763 to 0.933) | 15.116 (14.278 to 22.099) | 1.932 (1.930 to 2.788) | 24.952 (24.436 to 25.932) |
+| Seamless map | the place | 1.933 (1.612 to 2.105), 95 %: 2.907 | 1.945 (1.629 to 2.031), 95 %: 2.674 | 1.956 (1.603 to 2.130), 95 %: 2.728 | 13.255 (8.414 to 15.511), 95 %: 46.422 | 1.949 (1.558 to 2.021), 95 %: 2.467 | 50.502 (41.843 to 57.510), 95 %: 57.510 |
+| Seamless map | all | 3.542 (3.444 to 3.739) | 3.385 (3.233 to 4.412) | 3.517 (3.417 to 3.627) | 53.166 (49.839 to 69.603) | 2.054 (1.999 to 2.229) | 58.035 (52.070 to 76.258) |
+| Seamless map | first frame | 3.720 (3.668 to 4.986) | 3.611 (3.557 to 3.873) | 3.758 (3.623 to 4.385) | 51.429 (47.434 to 54.838) | 2.278 (2.206 to 2.326) | 52.118 (51.768 to 57.005) |
+| Web article | nothing | 0.045 (0.045 to 0.046) | 0.031 (0.030 to 0.034) | 0.047 (0.046 to 0.047) | 0.130 (0.128 to 0.132) | 0.302 (0.288 to 0.333) | 0.314 (0.293 to 0.514) |
+| Web article | the place | 0.047 (0.046 to 0.055), 95 %: 0.101 | 0.041 (0.040 to 0.050), 95 %: 0.098 | 0.057 (0.056 to 0.057), 95 %: 0.088 | 0.138 (0.136 to 0.139), 95 %: 0.224 | 0.353 (0.335 to 0.372), 95 %: 0.462 | 0.382 (0.341 to 0.519), 95 %: 0.590 |
+| Web article | the place, by parts of a pixel | 0.069 (0.069 to 0.070), 95 %: 0.118 | 0.067 (0.066 to 0.069), 95 %: 0.116 | 0.070 (0.069 to 0.071), 95 %: 0.107 | 0.245 (0.232 to 0.258), 95 %: 0.375 | 0.464 (0.443 to 0.489), 95 %: 0.647 | 0.483 (0.481 to 0.671), 95 %: 0.893 |
+| Web article | what moves | 0.045 (0.037 to 0.045) | 0.030 (0.030 to 0.031) | 0.046 (0.043 to 0.047) | 0.149 (0.138 to 0.246) | 0.330 (0.315 to 0.340) | 0.340 (0.322 to 0.575) |
+| Web article | first frame | 1.342 (1.335 to 1.396) | 1.332 (1.319 to 1.409) | 1.348 (1.332 to 1.385) | 0.296 (0.291 to 0.305) | 0.524 (0.513 to 0.606) | 0.525 (0.514 to 0.717) |
+| Web shop | nothing | 0.101 (0.098 to 0.103) | 0.133 (0.109 to 0.140) | 0.110 (0.109 to 0.123) | 0.369 (0.360 to 0.392) | 0.608 (0.567 to 0.996) | 0.701 (0.700 to 0.708) |
+| Web shop | the place | 0.147 (0.117 to 0.172), 95 %: 0.268 | 0.157 (0.118 to 0.188), 95 %: 0.346 | 0.174 (0.124 to 0.224), 95 %: 0.340 | 0.460 (0.455 to 0.499), 95 %: 0.739 | 0.985 (0.723 to 1.074), 95 %: 1.248 | 0.801 (0.764 to 1.267), 95 %: 1.272 |
+| Web shop | the place, by parts of a pixel | 0.188 (0.162 to 0.203), 95 %: 0.375 | 0.192 (0.167 to 0.249), 95 %: 0.432 | 0.193 (0.168 to 0.293), 95 %: 0.358 | 0.694 (0.659 to 0.747), 95 %: 1.178 | 0.981 (0.942 to 1.309), 95 %: 1.511 | 1.068 (0.921 to 1.622), 95 %: 1.653 |
+| Web shop | what moves | 0.131 (0.122 to 0.152) | 0.154 (0.128 to 0.171) | 0.138 (0.130 to 0.141) | 0.429 (0.416 to 0.564) | 0.675 (0.670 to 0.909) | 0.772 (0.750 to 0.784) |
+| Web shop | first frame | 2.521 (2.503 to 2.561) | 2.518 (2.487 to 2.656) | 2.561 (2.484 to 2.653) | 0.634 (0.604 to 0.659) | 0.855 (0.846 to 1.220) | 0.966 (0.950 to 0.997) |
+| Web tables | nothing | 0.093 (0.090 to 0.098) | 0.100 (0.084 to 0.127) | 0.111 (0.109 to 0.114) | 1.110 (1.093 to 1.408) | 0.984 (0.978 to 0.994) | 2.060 (1.996 to 2.922) |
+| Web tables | the place | 0.109 (0.103 to 0.118), 95 %: 0.193 | 0.117 (0.112 to 0.122), 95 %: 0.217 | 0.124 (0.120 to 0.135), 95 %: 0.213 | 1.139 (1.131 to 1.401), 95 %: 1.753 | 1.025 (1.018 to 1.086), 95 %: 1.390 | 2.068 (2.044 to 2.323), 95 %: 2.833 |
+| Web tables | the place, by parts of a pixel | 0.168 (0.167 to 0.178), 95 %: 0.247 | 0.172 (0.164 to 0.179), 95 %: 0.302 | 0.190 (0.185 to 0.197), 95 %: 0.295 | 1.430 (1.393 to 1.494), 95 %: 1.631 | 1.282 (1.268 to 1.378), 95 %: 1.474 | 2.318 (2.274 to 2.631), 95 %: 2.737 |
+| Web tables | what moves | 0.151 (0.149 to 0.175) | 0.166 (0.149 to 0.173) | 0.161 (0.160 to 0.186) | 1.298 (1.251 to 1.303) | 1.013 (0.991 to 1.062) | 2.041 (1.998 to 2.161) |
+| Web tables | first frame | 0.481 (0.468 to 0.563) | 0.473 (0.441 to 0.511) | 0.498 (0.457 to 0.507) | 1.796 (1.722 to 1.977) | 1.345 (1.308 to 1.432) | 2.409 (2.364 to 2.965) |
+| Web feed | nothing | 0.095 (0.085 to 0.097) | 0.093 (0.087 to 0.096) | 0.100 (0.099 to 0.101) | 0.302 (0.295 to 0.318) | 0.462 (0.455 to 0.471) | 0.592 (0.569 to 0.607) |
+| Web feed | the place | 0.089 (0.078 to 0.103), 95 %: 0.180 | 0.087 (0.083 to 0.093), 95 %: 0.176 | 0.094 (0.088 to 0.107), 95 %: 0.187 | 0.256 (0.252 to 0.263), 95 %: 0.372 | 0.423 (0.416 to 0.492), 95 %: 0.620 | 0.541 (0.529 to 0.571), 95 %: 0.719 |
+| Web feed | the place, by parts of a pixel | 0.107 (0.100 to 0.122), 95 %: 0.205 | 0.104 (0.093 to 0.105), 95 %: 0.194 | 0.104 (0.098 to 0.108), 95 %: 0.200 | 0.318 (0.308 to 0.331), 95 %: 0.425 | 0.487 (0.486 to 0.633), 95 %: 0.736 | 0.611 (0.595 to 0.666), 95 %: 0.743 |
+| Web feed | what moves | 0.114 (0.110 to 0.149) | 0.115 (0.108 to 0.124) | 0.113 (0.111 to 0.118) | 0.326 (0.320 to 0.345) | 0.493 (0.486 to 0.538) | 0.631 (0.612 to 0.642) |
+| Web feed | first frame | 1.091 (1.050 to 1.148) | 1.070 (1.023 to 1.077) | 1.088 (1.060 to 1.099) | 0.510 (0.475 to 0.650) | 0.694 (0.675 to 0.714) | 0.804 (0.797 to 0.980) |
+| Web animations | nothing | 0.121 (0.113 to 0.155) | 0.113 (0.097 to 0.148) | 0.106 (0.101 to 0.140) | 0.339 (0.320 to 0.351) | 0.483 (0.462 to 0.510) | 1.045 (1.029 to 1.138) |
+| Web animations | the place | 0.118 (0.098 to 0.124), 95 %: 0.258 | 0.111 (0.086 to 0.121), 95 %: 0.296 | 0.122 (0.096 to 0.131), 95 %: 0.255 | 0.357 (0.297 to 0.364), 95 %: 0.491 | 0.474 (0.274 to 0.584), 95 %: 0.776 | 1.091 (0.756 to 1.295), 95 %: 1.441 |
+| Web animations | the place, by parts of a pixel | 0.212 (0.197 to 0.260), 95 %: 0.429 | 0.224 (0.157 to 0.246), 95 %: 0.481 | 0.222 (0.152 to 0.249), 95 %: 0.431 | 0.474 (0.358 to 0.513), 95 %: 0.880 | 0.567 (0.368 to 0.627), 95 %: 0.968 | 1.255 (0.846 to 1.378), 95 %: 1.811 |
+| Web animations | what moves | 0.337 (0.324 to 0.406) | 0.340 (0.316 to 0.549) | 0.434 (0.302 to 0.448) | 1.937 (1.425 to 2.694) | 1.332 (1.100 to 2.478) | 2.386 (2.190 to 3.137) |
+| Web animations | first frame | 0.200 (0.181 to 0.264) | 0.186 (0.167 to 0.193) | 0.198 (0.181 to 0.223) | 0.466 (0.447 to 0.499) | 0.612 (0.591 to 0.639) | 1.163 (1.160 to 1.233) |
+| Web game | nothing | 0.144 (0.134 to 0.152) | 0.143 (0.141 to 0.158) | 0.159 (0.152 to 0.187) | 0.541 (0.529 to 0.546) | 0.875 (0.853 to 0.900) | 0.866 (0.863 to 0.898) |
+| Web game | the place | 0.148 (0.120 to 0.175), 95 %: 0.301 | 0.146 (0.125 to 0.176), 95 %: 0.293 | 0.143 (0.120 to 0.181), 95 %: 0.316 | 0.560 (0.220 to 1.221), 95 %: 1.195 | 0.678 (0.258 to 0.907), 95 %: 0.987 | 0.914 (0.263 to 1.734), 95 %: 1.852 |
+| Web game | the place, by parts of a pixel | 0.201 (0.134 to 0.266), 95 %: 0.379 | 0.186 (0.142 to 0.266), 95 %: 0.393 | 0.180 (0.145 to 0.281), 95 %: 0.376 | 1.104 (0.199 to 2.450), 95 %: 2.710 | 0.736 (0.290 to 1.011), 95 %: 1.087 | 1.998 (0.290 to 2.042), 95 %: 2.579 |
+| Web game | what moves | 0.166 (0.160 to 0.176) | 0.168 (0.159 to 0.173) | 0.174 (0.172 to 0.192) | 0.600 (0.578 to 0.627) | 0.926 (0.922 to 0.941) | 1.927 (1.887 to 1.999) |
+| Web game | first frame | 0.850 (0.839 to 0.935) | 0.850 (0.844 to 0.859) | 0.866 (0.840 to 0.902) | 2.474 (2.361 to 3.004) | 0.997 (0.992 to 1.072) | 1.989 (1.983 to 2.145) |
 
 **Seamless map:** Skia draws this with seams, so it does less work than ours, and its time is no target.
 
@@ -389,20 +416,20 @@ How far each picture is from ours: the mean difference in steps of 255, and the 
 
 | Content | Layer | GPU: nothing changed | GPU: all changed | Processor: nothing changed | Processor: all changed | Passes | Entries of the lists |
 |---|---|--:|--:|--:|--:|--:|--:|
-| Map | none | 0.341 | 0.549 | 0.534 | 2.621 | 1 | 0 |
-| Map | seamless | 3.780 | 3.865 | 0.837 | 3.525 | 2 | 184316 |
-| OneCell | none | 0.237 | 0.141 | 0.639 | 0.658 | 1 | 0 |
-| OneCell | seamless | 63.534 | 60.395 | 1.147 | 4.297 | 2 | 10000 |
-| Front | none | 0.426 | 0.398 | 1.300 | 1.285 | 1 | 0 |
-| Front | seamless | 7.165 | 12.738 | 2.656 | 10.410 | 2 | 207716 |
-| FrontOpaque | none | 0.321 | 0.308 | 1.325 | 1.282 | 1 | 0 |
-| FrontOpaque | seamless | 0.455 | 1.580 | 2.233 | 9.253 | 2 | 4625 |
-| Lines | none | 0.432 | 0.400 | 0.152 | 0.152 | 1 | 0 |
-| Lines | seamless | 16.258 | 14.360 | 0.715 | 2.858 | 2 | 266119 |
-| Images | none | 0.612 | 0.647 | 0.096 | 0.134 | 1 | 0 |
-| Images | seamless | 1.731 | 1.890 | 0.237 | 0.445 | 2 | 37674 |
-| ManyLarge | none | 56.852 | 51.099 | 0.064 | 0.077 | 1 | 0 |
-| ManyLarge | seamless | 370.801 | 348.273 | 0.259 | 0.877 | 2 | 28800 |
+| Map | none | 0.375 | 0.579 | 0.463 | 2.885 | 1 | 0 |
+| Map | seamless | 3.805 | 3.826 | 0.815 | 3.597 | 2 | 184505 |
+| OneCell | none | 0.236 | 0.134 | 0.667 | 0.664 | 1 | 0 |
+| OneCell | seamless | 63.891 | 60.369 | 1.096 | 4.293 | 2 | 10000 |
+| Front | none | 0.429 | 0.401 | 1.287 | 1.276 | 1 | 0 |
+| Front | seamless | 7.162 | 12.007 | 2.507 | 9.838 | 2 | 207716 |
+| FrontOpaque | none | 0.337 | 0.321 | 1.288 | 1.267 | 1 | 0 |
+| FrontOpaque | seamless | 0.458 | 1.587 | 2.163 | 9.093 | 2 | 4625 |
+| Lines | none | 0.431 | 0.397 | 0.150 | 0.150 | 1 | 0 |
+| Lines | seamless | 16.343 | 14.521 | 0.687 | 2.776 | 2 | 266119 |
+| Images | none | 0.612 | 0.647 | 0.097 | 0.136 | 1 | 0 |
+| Images | seamless | 1.721 | 1.890 | 0.242 | 0.470 | 2 | 37940 |
+| ManyLarge | none | 56.296 | 50.623 | 0.075 | 0.077 | 1 | 0 |
+| ManyLarge | seamless | 366.144 | 348.870 | 0.251 | 0.885 | 2 | 28800 |
 
 ### The creation of the pipelines
 
@@ -410,25 +437,25 @@ AMD Radeon RX 7600 XT, 12 rounds, each with a new device: median (range) in ms
 
 | 100 ms after the first frame | First frame | That frame | Longest frame after the first one |
 |---|--:|--:|--:|
-| nothing new | 3.5 (3.2-3.8) | 0.4 (0.2-0.5) | 0.6 (0.5-0.7) |
-| gradient | 3.3 (3.1-3.6) | 0.3 (0.2-0.7) | 0.6 (0.5-0.8) |
-| image | 3.2 (3.0-3.6) | 3.6 (3.3-3.8) | 3.6 (3.3-3.8) |
-| clip by a path | 3.2 (3.1-3.7) | 1.7 (1.3-2.1) | 1.7 (1.3-2.1) |
-| all three | 3.3 (3.1-3.6) | 4.7 (4.5-5.1) | 4.7 (4.5-5.1) |
+| nothing new | 3.5 (3.3-3.7) | 0.4 (0.3-0.6) | 0.5 (0.4-0.9) |
+| gradient | 3.4 (3.4-4.0) | 0.5 (0.4-0.8) | 0.5 (0.5-0.9) |
+| image | 3.4 (3.2-3.7) | 3.7 (3.5-3.8) | 3.7 (3.5-3.8) |
+| clip by a path | 3.5 (3.4-3.7) | 1.8 (1.3-2.2) | 1.8 (1.3-2.2) |
+| all three | 3.5 (3.3-3.7) | 4.8 (4.6-5.0) | 4.8 (4.6-5.0) |
 
 | One small picture, from the new renderer to the end of its Dispose | Until it is drawn | With Dispose |
 |---|--:|--:|
-| only colors, new device | 4.2 (4.0-4.4) | 4.3 (4.2-4.6) |
-| only colors, same device | 1.0 (0.6-1.5) | 1.2 (0.6-1.7) |
-| gradient, new device | 4.3 (4.0-4.7) | 4.6 (4.1-4.9) |
-| gradient, same device | 0.7 (0.5-1.2) | 0.8 (0.6-1.2) |
-| image, new device | 6.8 (6.6-7.0) | 7.0 (6.7-7.2) |
-| image, same device | 0.6 (0.5-1.5) | 0.7 (0.6-1.8) |
-| clip by a path, new device | 5.5 (4.7-6.4) | 5.5 (4.7-6.5) |
-| clip by a path, same device | 0.6 (0.6-1.2) | 0.7 (0.6-1.3) |
-| all three, new device | 8.8 (7.6-9.5) | 8.9 (7.9-9.6) |
-| all three, same device | 0.7 (0.6-2.5) | 0.7 (0.6-2.5) |
+| only colors, new device | 7.4 (6.8-8.2) | 7.6 (7.0-8.4) |
+| only colors, same device | 4.2 (3.7-4.8) | 4.4 (3.7-5.0) |
+| gradient, new device | 7.4 (6.7-8.1) | 7.6 (7.0-8.3) |
+| gradient, same device | 3.9 (3.3-5.0) | 4.1 (3.3-5.3) |
+| image, new device | 9.9 (9.0-10.8) | 10.0 (9.0-10.9) |
+| image, same device | 3.7 (3.2-4.7) | 4.0 (3.3-5.6) |
+| clip by a path, new device | 9.2 (7.9-9.9) | 9.2 (8.1-9.9) |
+| clip by a path, same device | 3.8 (3.3-4.1) | 3.8 (3.3-4.1) |
+| all three, new device | 12.0 (10.7-12.7) | 12.0 (10.8-12.8) |
+| all three, same device | 4.0 (3.2-6.1) | 4.1 (3.4-6.1) |
 
 ## How long it took
 
-- **AMD Radeon RX 7600 XT:** 24.1 minutes. In seconds: Clock 5, "XenoAtom, no depth" 3, "XenoAtom, sRGB numbers" 2, "Skia Ganesh" 2, "Skia Graphite, 4 samples" 2, "Skia Graphite, exact edges" 2, Layers 141, Nothing 25, Dashboard 39, List 44, Icons 47, Map 66, "Moving shapes" 55, "Mixed shapes" 31, "Mixed, repeated ground" 28, "Mixed, clip by a path" 35, "Mixed, often a rare thing" 29, Editor 47, Page 43, "Cut pictures" 42, "Fading rows" 46, "Small groups" 37, "Nested layers" 26, "Blended cards" 35, Shadows 28, "Soft icons" 45, "Blurred window" 42, "Slanted blur" 45, "Glass cards" 41, "Seamless map" 74, "Web article" 44, "Web shop" 46, "Web tables" 54, "Web feed" 51, "Web animations" 40, "Web game" 42, "Seamless layers" 37, Pipelines 26
+- **AMD Radeon RX 7600 XT:** 24.1 minutes. In seconds: Clock 5, "XenoAtom, no depth" 3, "XenoAtom, sRGB numbers" 2, "Skia Ganesh" 2, "Skia Graphite, 4 samples" 2, "Skia Graphite, exact edges" 2, Layers 142, Nothing 25, Dashboard 40, List 44, Icons 47, Map 72, "Moving shapes" 57, "Mixed shapes" 32, "Mixed, repeated ground" 27, "Mixed, clip by a path" 32, "Mixed, often a rare thing" 27, Editor 44, Page 45, "Cut pictures" 42, "Fading rows" 43, "Small groups" 39, "Nested layers" 27, "Blended cards" 33, Shadows 28, "Soft icons" 49, "Blurred window" 39, "Slanted blur" 42, "Glass cards" 43, "Seamless map" 65, "Web article" 50, "Web shop" 48, "Web tables" 53, "Web feed" 51, "Web animations" 41, "Web game" 44, "Seamless layers" 37, Pipelines 26

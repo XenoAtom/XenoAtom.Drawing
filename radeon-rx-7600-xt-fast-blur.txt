@@ -1,0 +1,8 @@
+The clock of the GPU was steady with 5 ms of work before each frame: 4 times as much changes a further layer by 0.5 %.
+| Time of the GPU in ms | Soft icons | Blurred window | Slanted blur | Glass cards | Web feed | Web animations |
+|---|--:|--:|--:|--:|--:|--:|
+| XenoAtom | 0.373 | 0.664 | 2.197 | 0.731 | 0.342 | 0.645 |
+| Passes | 5 | 7 | 4 | 7 | 8 | 11 |
+| XenoAtom, fast blur | 0.246 | 0.530 | 0.794 | 0.613 | 0.311 | 0.512 |
+| XenoAtom, all changed | 0.441 | 0.893 | 2.401 | 0.992 | 0.346 | 0.890 |
+| XenoAtom, no depth | 0.354 | 0.738 | 2.176 | 0.721 | 0.316 | 0.687 |
