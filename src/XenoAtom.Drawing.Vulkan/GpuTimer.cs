@@ -22,7 +22,7 @@ internal sealed class GpuTimer : IDisposable
     /// <summary>How many frames can wait for their times, or keep their recording.</summary>
     internal const int MaxFrames = 16;
 
-    /// <summary>How many frames a slot waits for times that are late, after its recording is released.</summary>
+    /// <summary>For how many frames after the release of its recording a slot still waits for times that are late.</summary>
     internal const int MaxLateFrames = 8;
 
     /// <summary>How many times are kept for the caller.</summary>
@@ -35,7 +35,6 @@ internal sealed class GpuTimer : IDisposable
     private int _timeCount;
     private int _oldest; // The slot that was used least recently
     private int _current = -1;
-    private long _lastFrame;
 
     /// <summary>Creates the queries.</summary>
     /// <exception cref="GraphicsException">The driver has no timestamps, or no memory.</exception>
@@ -47,18 +46,17 @@ internal sealed class GpuTimer : IDisposable
     /// <summary>Records the time at which a frame begins, unless too many others wait.</summary>
     public void Begin(CommandBuffer commands, long frameNumber)
     {
-        _lastFrame = frameNumber;
-        Collect();
+        Collect(frameNumber - 1);
         _current = -1;
         for (var i = 0; i < MaxFrames; i++)
         {
             var index = (_oldest + i) % MaxFrames;
             if (_slots[index].State == SlotState.Free)
             {
-                // After all earlier commands, so what they still have to do does not count. If the frame ends with an exception, the slot stays without a time.
+                // After all earlier commands, so what they still have to do does not count. If the frame ends with an exception, the slot stays as it is now.
                 commands.WriteTimestamp(_queries, (uint)(2 * index), GraphicsPipelineStage.BottomOfPipe);
                 ref var slot = ref _slots[index];
-                (slot.State, slot.FrameNumber, slot.Recording, slot.ReleasedAt) = (SlotState.Used, frameNumber, commands.CurrentRecording, null);
+                (slot.State, slot.FrameNumber, slot.Recording, slot.ReleasedAt) = (SlotState.Begun, frameNumber, commands.CurrentRecording, null);
                 (_current, _oldest) = (index, (index + 1) % MaxFrames);
                 return;
             }
@@ -77,10 +75,12 @@ internal sealed class GpuTimer : IDisposable
     }
 
     /// <summary>Moves the oldest times to a caller.</summary>
+    /// <param name="times">Gets the times.</param>
+    /// <param name="lastFrame">The number of the last frame, also if it was not measured.</param>
     /// <returns>How many.</returns>
-    public int Read(Span<GpuFrameTime> times)
+    public int Read(Span<GpuFrameTime> times, long lastFrame)
     {
-        Collect();
+        Collect(lastFrame);
         var count = Math.Min(times.Length, _timeCount);
         for (var i = 0; i < count; i++)
         {
@@ -90,8 +90,15 @@ internal sealed class GpuTimer : IDisposable
         return count;
     }
 
-    // Finds the times that are there.
-    private void Collect()
+    /// <summary>Gets how many slots no other frame can use now, for tests.</summary>
+    internal int GetUsedSlots(long lastFrame)
+    {
+        Collect(lastFrame);
+        return _slots.Count(static slot => slot.State != SlotState.Free);
+    }
+
+    // Finds the times that are there, after this frame.
+    private void Collect(long lastFrame)
     {
         for (var i = 0; i < MaxFrames; i++)
         {
@@ -103,7 +110,7 @@ internal sealed class GpuTimer : IDisposable
 
             // Asked first: otherwise, the GPU could finish between the two questions, and a released slot would wait although its times are there.
             var isReleased = slot.Recording.IsReleased;
-            if (slot.State == SlotState.Used && !isReleased)
+            if (slot.State != SlotState.Waiting && !isReleased)
             {
                 continue;
             }
@@ -122,9 +129,10 @@ internal sealed class GpuTimer : IDisposable
             if (isReleased)
             {
                 // Without new times, the commands were never submitted, or the driver shows the times late, as MoltenVK does. Nobody can tell which, so the
-                // slot waits for some frames. If it was used at once, a late time would be lost, or count for the next frame.
-                slot.ReleasedAt ??= _lastFrame;
-                if (isNew || _lastFrame - slot.ReleasedAt >= MaxLateFrames)
+                // slot waits for some frames. If it was used at once, a late time would be lost, or count for the next frame. Only a frame that has ended with an
+                // exception never gets an end, and its start alone gives no time.
+                slot.ReleasedAt ??= lastFrame;
+                if (isNew || slot.State == SlotState.Begun || lastFrame - slot.ReleasedAt >= MaxLateFrames)
                 {
                     (slot.State, slot.Recording) = (SlotState.Free, default);
                     slot.LastStart = hasStart ? start : slot.LastStart;
@@ -166,10 +174,13 @@ internal sealed class GpuTimer : IDisposable
     {
         Free,
 
+        /// <summary>Only the start is recorded.</summary>
+        Begun,
+
         /// <summary>The end is recorded, and nobody has seen its time yet.</summary>
         Waiting,
 
-        /// <summary>There is nothing more to read, but the commands could be submitted again.</summary>
+        /// <summary>The time was read, but the commands could be submitted again.</summary>
         Used,
     }
 
@@ -179,7 +190,7 @@ internal sealed class GpuTimer : IDisposable
         public long FrameNumber;
         public RecordingToken Recording;
 
-        /// <summary>The last frame when the recording was first seen as released.</summary>
+        /// <summary>The number of the last frame before the recording was first seen as released.</summary>
         public long? ReleasedAt;
 
         /// <summary>The start that the query had before this frame.</summary>

@@ -244,9 +244,9 @@ public sealed class RenderStatisticsTests
 
             // Another submission of the same commands is no other frame
             target.Submit<Vector4>(kept[0]);
-            GpuTarget.Device.WaitForIdle(); // The driver can show the new times late, and the queries are not free before
-            Assert.AreEqual(0, renderer.ReadGpuTimes(times));
             kept[0].Reset();
+            WaitForSlots(renderer, GpuTimer.MaxFrames - 1);
+            Assert.AreEqual(0, renderer.ReadGpuTimes(times));
             Draw(renderer, target, picture, s_options);
             Assert.AreEqual(1, ReadGpuTimes(renderer, times, 1));
             Assert.AreEqual(GpuTimer.MaxFrames + 3, times[0].FrameNumber);
@@ -270,7 +270,8 @@ public sealed class RenderStatisticsTests
         {
             Draw(renderer, target, picture, s_options);
         }
-        GpuTarget.Device.WaitForIdle(); // With some drivers, the last times come a little after the end of the commands
+        target.Commands.Reset();
+        WaitForSlots(renderer, 0);
         var times = new GpuFrameTime[10];
         var next = count - GpuTimer.MaxTimes + 1;
         while (renderer.ReadGpuTimes(times) is > 0 and var read)
@@ -300,39 +301,72 @@ public sealed class RenderStatisticsTests
             Draw(renderer, target, picture, s_options);
         }
         renderer.GpuTimer.IsLate = null;
-        Assert.AreEqual(4, ReadGpuTimes(renderer, times, 4));
+        target.Commands.Reset();
+        WaitForSlots(renderer, 0);
+        Assert.AreEqual(4, renderer.ReadGpuTimes(times));
         CollectionAssert.AreEqual(new long[] { 1, 2, 3, 4 }, times[..4].Select(static time => time.FrameNumber).ToArray());
     }
 
     [TestMethod]
-    public void ALateTime_IsNotTheOneOfTheNextFrame()
+    [DataRow(false, 0)]
+    [DataRow(true, 0)]
+    [DataRow(true, 2 * GpuTimer.MaxLateFrames)]
+    public void ALateTime_IsNotTheOneOfTheNextFrame(bool readsBefore, int otherFrames)
     {
         using var target = CreateTarget();
         using var other = GpuTarget.Device.CreateCommandBuffer();
         using var renderer = CreateTimedRenderer();
         var picture = CountedPicture.Create(new CountedPicture.Letters());
         var times = new GpuFrameTime[8];
-        for (var i = 0; i < GpuTimer.MaxFrames; i++)
+        KeepAllSlotsButOne(renderer, target, picture, () =>
         {
+            target.Record(target.Commands, commands => renderer.Render(commands, target.Framebuffer, picture, s_options));
+            var late = renderer.FrameNumber;
+            renderer.MeasuresGpuTime = false;
+            Record(otherFrames);
+            renderer.MeasuresGpuTime = true;
+
+            // The commands are complete, but their time is late. The next frames need the slot, and nobody submits them.
+            renderer.GpuTimer!.IsLate = static _ => true;
+            target.Submit<Vector4>(target.Commands);
+            target.Commands.Reset();
+            if (readsBefore)
+            {
+                Assert.AreEqual(0, renderer.ReadGpuTimes(times));
+            }
+            Record(GpuTimer.MaxLateFrames);
+            renderer.GpuTimer.IsLate = null;
+            Assert.AreEqual(1, ReadGpuTimes(renderer, times, 1));
+            Assert.AreEqual(late, times[0].FrameNumber);
+            Assert.AreEqual(0, renderer.ReadGpuTimes(times));
+        });
+
+        void Record(int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                target.Record(other, commands => renderer.Render(commands, target.Framebuffer, picture, s_options));
+                other.Reset();
+            }
+        }
+    }
+
+    [TestMethod]
+    public void AFrameThatThrows_KeepsNoSlot()
+    {
+        using var target = CreateTarget();
+        using var renderer = CreateTimedRenderer();
+        var picture = CountedPicture.Create(new CountedPicture.Letters());
+        var times = new GpuFrameTime[8];
+        KeepAllSlotsButOne(renderer, target, picture, () =>
+        {
+            target.Commands.Begin();
+            Assert.ThrowsExactly<InvalidOperationException>(() => renderer.Render(target.Commands, target.Framebuffer, CountedPicture.Create(new BrokenLetters()), s_options));
+            target.Commands.Reset();
             Draw(renderer, target, picture, s_options);
             Assert.AreEqual(1, ReadGpuTimes(renderer, times, 1));
-        }
-
-        // The time of one frame is late, and nobody submits those after it
-        renderer.GpuTimer!.IsLate = static _ => true;
-        Draw(renderer, target, picture, s_options);
-        var late = renderer.FrameNumber;
-        target.Commands.Reset();
-        Assert.AreEqual(0, renderer.ReadGpuTimes(times));
-        for (var i = 0; i < GpuTimer.MaxLateFrames - 1; i++)
-        {
-            target.Record(other, commands => renderer.Render(commands, target.Framebuffer, picture, s_options));
-            other.Reset();
-        }
-        renderer.GpuTimer.IsLate = null;
-        Assert.AreEqual(1, ReadGpuTimes(renderer, times, 1));
-        Assert.AreEqual(late, times[0].FrameNumber);
-        Assert.AreEqual(0, renderer.ReadGpuTimes(times));
+            Assert.AreEqual(renderer.FrameNumber, times[0].FrameNumber);
+        });
     }
 
     [TestMethod]
@@ -349,14 +383,15 @@ public sealed class RenderStatisticsTests
             Assert.AreEqual(0, renderer.ReadGpuTimes(times));
         }
         renderer.GpuTimer.IsLate = null;
-        Draw(renderer, target, picture, s_options);
-        GpuTarget.Device.WaitForIdle();
-        var count = renderer.ReadGpuTimes(times);
-        Assert.IsGreaterThan(0, count);
-        Assert.AreEqual(renderer.FrameNumber, times[count - 1].FrameNumber);
-        for (var i = 1; i < count; i++)
+        target.Commands.Reset();
+        WaitForSlots(renderer, 0);
+
+        // Only the last frames still have their slots
+        const int count = GpuTimer.MaxLateFrames;
+        Assert.AreEqual(count, renderer.ReadGpuTimes(times));
+        for (var i = 0; i < count; i++)
         {
-            Assert.IsGreaterThan(times[i - 1].FrameNumber, times[i].FrameNumber);
+            Assert.AreEqual(renderer.FrameNumber - count + 1 + i, times[i].FrameNumber);
         }
     }
 
@@ -485,6 +520,37 @@ public sealed class RenderStatisticsTests
             Thread.Sleep(1);
         }
         return count;
+    }
+
+    // Waits until the times of all released recordings are there
+    private static void WaitForSlots(VulkanRenderer renderer, int expectedCount)
+    {
+        var watch = Stopwatch.StartNew();
+        int count;
+        while ((count = renderer.GpuTimer!.GetUsedSlots(renderer.FrameNumber)) > expectedCount && watch.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            Thread.Sleep(1);
+        }
+        Assert.AreEqual(expectedCount, count);
+    }
+
+    // Calls something while recordings that nobody submits leave a single slot
+    private static void KeepAllSlotsButOne(VulkanRenderer renderer, GpuTarget target, Picture picture, Action action)
+    {
+        var kept = new List<CommandBuffer>();
+        try
+        {
+            for (var i = 0; i < GpuTimer.MaxFrames - 1; i++)
+            {
+                kept.Add(GpuTarget.Device.CreateCommandBuffer());
+                target.Record(kept[i], commands => renderer.Render(commands, target.Framebuffer, picture, s_options));
+            }
+            action();
+        }
+        finally
+        {
+            kept.ForEach(static commands => commands.Dispose());
+        }
     }
 
     private static GpuTarget CreateTarget() => new(CountedPicture.Size.Width, CountedPicture.Size.Height, hasDepth: true);

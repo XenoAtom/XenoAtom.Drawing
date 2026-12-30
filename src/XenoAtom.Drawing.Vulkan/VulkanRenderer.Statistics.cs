@@ -97,21 +97,21 @@ public sealed partial class VulkanRenderer
     /// </para>
     /// <para>
     /// A frame can have no time. This is so if its commands are never submitted, if nothing is drawn because its area is empty, or if 16 earlier frames have command buffers that
-    /// were not begun again or reset. Frames that are never submitted count among these 16 for 8 more frames. If the same commands are submitted several times, the time is the one of a single submission.
+    /// were not begun again or reset. A frame without a time also counts among these 16 for 8 more frames, because its time can still come. If the same commands are submitted several times, the time is the one of a single submission.
     /// </para>
     /// <para>
     /// A time contains the commands that the renderer records into the command buffer of the caller, which can also convert a video or draw a picture image. It does
     /// not contain what the renderer submits itself, such as new images and glyphs. Other programs that use the GPU at the same time can make it longer.
     /// </para>
     /// </remarks>
-    /// <param name="times">Gets the times, usually in the order of the frames. If there are more, the next call gives the others.</param>
+    /// <param name="times">Gets the times in the order of the frames. If there are more, the next call gives the others. A later call can also give the late time of an earlier frame.</param>
     /// <returns>How many times were written, or 0 if there is none yet.</returns>
     /// <exception cref="ObjectDisposedException">The renderer is disposed.</exception>
     /// <exception cref="GraphicsDeviceLostException">The device is lost.</exception>
     public int ReadGpuTimes(Span<GpuFrameTime> times)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
-        return _gpuTimer?.Read(times) ?? 0;
+        return _gpuTimer?.Read(times, FrameNumber) ?? 0;
     }
 
     /// <summary>Gets what measures the frames, or <see langword="null"/> if nobody has asked for it yet.</summary>
