@@ -41,7 +41,7 @@ internal sealed class AtlasStore : IDisposable
         try
         {
             _commands = _objects.Add(device.CreateCommandBuffer());
-            var shader = _objects.Add(device.CreateShader(new ShaderDescription(ShaderStages.Compute, CompiledShaders.Shaders.Atlas_comp)));
+            var shader = _objects.Add(device.CreateShader(new ShaderDescription(ShaderStages.Compute, CompiledShaders.Shaders.Atlas_comp.Decompress())));
             var layout = _objects.Add(device.CreateResourceLayout(new ResourceLayoutDescription(
                 new ResourceLayoutElementDescription("TileBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Compute),
                 new ResourceLayoutElementDescription("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Compute),

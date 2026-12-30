@@ -38,8 +38,8 @@ internal sealed class LayerFloor : IDisposable
         _framebuffer = device.CreateFramebuffer(new FramebufferDescription(null, _texture));
         _shaders =
         [
-            device.CreateShader(new ShaderDescription(ShaderStages.Vertex, CompiledShaders.Shaders.Solid_vert)),
-            device.CreateShader(new ShaderDescription(ShaderStages.Fragment, CompiledShaders.Shaders.Solid_frag)),
+            device.CreateShader(new ShaderDescription(ShaderStages.Vertex, CompiledShaders.Shaders.Solid_vert.Decompress())),
+            device.CreateShader(new ShaderDescription(ShaderStages.Fragment, CompiledShaders.Shaders.Solid_frag.Decompress())),
         ];
         _layout = device.CreateResourceLayout(new ResourceLayoutDescription(
             new ResourceLayoutElementDescription("InstanceBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),

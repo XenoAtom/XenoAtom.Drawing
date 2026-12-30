@@ -122,7 +122,7 @@ internal sealed class GainMapPipelines : IDisposable
                     new ResourceLayoutElementDescription("BaseTexture", ResourceKind.TextureReadOnly, ShaderStages.Compute),
                     new ResourceLayoutElementDescription("MapTexture", ResourceKind.TextureReadOnly, ShaderStages.Compute))));
             var code = isRollOff ? CompiledShaders.Shaders.RollOff_comp : CompiledShaders.Shaders.GainMap_comp;
-            var shader = _objects.Add(device.CreateShader(new ShaderDescription(ShaderStages.Compute, code)));
+            var shader = _objects.Add(device.CreateShader(new ShaderDescription(ShaderStages.Compute, code.Decompress())));
             Pipeline = _objects.Add(device.CreateComputePipeline(new ComputePipelineDescription(shader, layout)));
         }
         catch

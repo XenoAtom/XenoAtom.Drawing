@@ -1,11 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="..\Library.props" />
-  <Import Project="CompressShaders.targets" />
 
   <PropertyGroup>
     <RootNamespace>XenoAtom.Drawing.Vulkan</RootNamespace>
     <Description>Draws the pictures of XenoAtom.Drawing on the GPU with Vulkan, through XenoAtom.Graphics.</Description>
     <PackageTags>graphics;2d;vector;drawing;path;gpu;vulkan;renderer</PackageTags>
+    <!-- The compiled shaders are 3.4 MB, more than all other parts of a small native app together. Compressed they are 0.9 MB. -->
+    <ShaderCompilerOption_compression>true</ShaderCompilerOption_compression>
   </PropertyGroup>
 
   <ItemGroup>

@@ -41,8 +41,8 @@ internal static class CoverageStudy
         using var framebuffer = device.CreateFramebuffer(new FramebufferDescription(null, texture));
         using var commands = device.CreateCommandBuffer();
         using var queries = device.CreateTimestampQueryPool(2);
-        using var vertexShader = device.CreateShader(new ShaderDescription(ShaderStages.Vertex, CompiledShaders.Shaders.Shape_vert));
-        using var fragmentShader = device.CreateShader(new ShaderDescription(ShaderStages.Fragment, CompiledShaders.Shaders.Shape_frag));
+        using var vertexShader = device.CreateShader(new ShaderDescription(ShaderStages.Vertex, CompiledShaders.Shaders.Shape_vert.Decompress()));
+        using var fragmentShader = device.CreateShader(new ShaderDescription(ShaderStages.Fragment, CompiledShaders.Shaders.Shape_frag.Decompress()));
         using var layout = device.CreateResourceLayout(new ResourceLayoutDescription(
             new ResourceLayoutElementDescription("InstanceBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
             new ResourceLayoutElementDescription("DrawBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),

@@ -60,7 +60,7 @@ Where contours can overlap, 16 samples help decide whether the area is usable. I
 
 A pass needs few draw calls, because one call draws many instances. Colors, gradients, clips and edges are in buffers, so a change of them starts no new call. These do: a large transparent area, some blend modes, and shapes that need another shader, such as shadows. [InstanceRuns](../src/XenoAtom.Drawing.Vulkan/InstanceRuns.cs) has the limits: when many of these shapes take turns with small ones, all go into one call.
 
-The shaders are 3.4 MB of SPIR-V, more than the rest of a small native app. So the build compresses each one ([CompressShaders.targets](../src/XenoAtom.Drawing.Vulkan/CompressShaders.targets)) to 1.1 MB in total, and `CompiledShaders` decompresses it when the renderer creates the shader.
+The shaders are 3.4 MB of SPIR-V, more than the rest of a small native app. So the build compresses each one with zstd, to 0.9 MB in total, and the renderer decompresses it when it creates the shader.
 
 `Render` records the frame in the caller's command buffer. The renderer can submit its own uploads and atlas work immediately. The caller decides when to submit the frame.
 

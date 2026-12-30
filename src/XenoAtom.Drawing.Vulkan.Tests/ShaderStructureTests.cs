@@ -126,7 +126,7 @@ public sealed class ShaderStructureTests
         var hasUsedAll = false;
         foreach (var shader in shaders)
         {
-            var (textures, buffers) = CountOtherResources(shader.GetMethod!.CreateDelegate<Func<byte[]>>()());
+            var (textures, buffers) = CountOtherResources(shader.GetMethod!.CreateDelegate<Func<CompiledShaders.CompressedShader>>()().Decompress());
             Assert.IsLessThanOrEqualTo(maxTextures, images + textures, shader.Name);
             var resources = images + textures + buffers + 1; // With the target of its color
             Assert.IsLessThanOrEqualTo(maxResources, resources, shader.Name);
@@ -139,9 +139,9 @@ public sealed class ShaderStructureTests
     public void TexturesOfAnArray_AreMarkedWhereTheyAreLoaded()
     {
         var count = 0;
-        foreach (var shader in typeof(CompiledShaders.Shaders).GetProperties().Where(static property => property.PropertyType == typeof(byte[])))
+        foreach (var shader in typeof(CompiledShaders.Shaders).GetProperties().Where(static property => property.PropertyType == typeof(CompiledShaders.CompressedShader)))
         {
-            var (marked, unmarked, markedCopies) = CountLoadedTextures(shader.GetMethod!.CreateDelegate<Func<byte[]>>()());
+            var (marked, unmarked, markedCopies) = CountLoadedTextures(shader.GetMethod!.CreateDelegate<Func<CompiledShaders.CompressedShader>>()().Decompress());
             Assert.AreEqual(0, markedCopies, $"{shader.Name}: a compiler of AMD loses the mark of a copy");
             if (shader.Name.StartsWith("Area", StringComparison.Ordinal))
             {
@@ -261,14 +261,14 @@ public sealed class ShaderStructureTests
     }
 
     // For each binding, the distance between two elements of its array, and where the members of an element are. Two buffers can share a binding.
-    private static ILookup<int, (int Stride, int[] Offsets)> ReadBuffers(ReadOnlySpan<byte> code)
+    private static ILookup<int, (int Stride, int[] Offsets)> ReadBuffers(CompiledShaders.CompressedShader shader)
     {
         const int OpTypeRuntimeArray = 29, OpTypeStruct = 30, OpTypePointer = 32, OpVariable = 59, OpDecorate = 71, OpMemberDecorate = 72;
         const int DecorationArrayStride = 6, DecorationBinding = 33, DecorationOffset = 35;
         var types = new Dictionary<int, int[]>();
         var variables = new Dictionary<int, int>();
         var (strides, bindings, offsets) = (new Dictionary<int, int>(), new Dictionary<int, int>(), new Dictionary<int, SortedDictionary<int, int>>());
-        var words = MemoryMarshal.Cast<byte, int>(code);
+        var words = MemoryMarshal.Cast<byte, int>(shader.Decompress().AsSpan());
         for (var i = 5; i < words.Length; i += words[i] >> 16)
         {
             var arguments = words.Slice(i + 1, (words[i] >> 16) - 1);

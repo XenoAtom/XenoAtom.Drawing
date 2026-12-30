@@ -58,9 +58,9 @@ internal sealed class ImageWriter : IDisposable
             throw;
         }
 
-        Pipeline CreatePipeline(ReadOnlySpan<byte> code, ResourceLayout layout)
+        Pipeline CreatePipeline(CompiledShaders.CompressedShader code, ResourceLayout layout)
         {
-            var shader = _objects.Add(device.CreateShader(new ShaderDescription(ShaderStages.Compute, code)));
+            var shader = _objects.Add(device.CreateShader(new ShaderDescription(ShaderStages.Compute, code.Decompress())));
             return _objects.Add(device.CreateComputePipeline(new ComputePipelineDescription(shader, layout)));
         }
 

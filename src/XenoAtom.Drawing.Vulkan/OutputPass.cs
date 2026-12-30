@@ -27,7 +27,7 @@ internal sealed class OutputPass(GraphicsDevice device, Shader vertexShader, Res
     private readonly GraphicsDevice _device = device;
     private readonly Shader _vertexShader = vertexShader;
     private readonly ResourceLayout _layout = layout;
-    private readonly Shader _fragmentShader = device.CreateShader(new ShaderDescription(ShaderStages.Fragment, CompiledShaders.Shaders.OutputConvert_frag));
+    private readonly Shader _fragmentShader = device.CreateShader(new ShaderDescription(ShaderStages.Fragment, CompiledShaders.Shaders.OutputConvert_frag.Decompress()));
     private readonly Dictionary<(OutputDescription Output, uint Curve, uint Flags), PipelineSet<Pipeline>> _pipelines = [];
 
     /// <summary>Gets the only item with the pipeline of a last pass. Another thread can create it before the first frame.</summary>

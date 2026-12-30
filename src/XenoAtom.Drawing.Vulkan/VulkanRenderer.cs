@@ -196,7 +196,7 @@ public sealed partial class VulkanRenderer : IDisposable
             throw;
         }
 
-        Shader CreateShader(ShaderStages stage, ReadOnlySpan<byte> code) => _objects.Add(device.CreateShader(new ShaderDescription(stage, code)));
+        Shader CreateShader(ShaderStages stage, CompiledShaders.CompressedShader code) => _objects.Add(device.CreateShader(new ShaderDescription(stage, code.Decompress())));
 
         ResourceLayout CreateLayout(ResourceLayoutElementDescription[] elements) => _objects.Add(device.CreateResourceLayout(new ResourceLayoutDescription(elements)));
     }

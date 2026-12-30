@@ -589,8 +589,8 @@ public sealed class BlendModeRenderingTests
         using var white = new GpuTarget(Width, Height);
         using var rented = RendererPool.Rent(out var renderer);
         white.Draw(_ => { }, RgbaFloat.White);
-        using var vertexShader = GpuTarget.Device.CreateShader(new ShaderDescription(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert));
-        using var fragmentShader = GpuTarget.Device.CreateShader(new ShaderDescription(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag));
+        using var vertexShader = GpuTarget.Device.CreateShader(new ShaderDescription(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert.Decompress()));
+        using var fragmentShader = GpuTarget.Device.CreateShader(new ShaderDescription(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag.Decompress()));
         using var layout = GpuTarget.Device.CreateResourceLayout(new ResourceLayoutDescription(new ResourceLayoutElementDescription("Source", ResourceKind.TextureReadOnly, ShaderStages.Fragment)));
         using var pipeline = GpuTarget.Device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
             BlendStateDescription.SingleOverrideBlend, DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip,
