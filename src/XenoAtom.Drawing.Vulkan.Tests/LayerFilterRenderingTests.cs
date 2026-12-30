@@ -109,6 +109,38 @@ public sealed class LayerFilterRenderingTests
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
+    public void AThinBlur_DoesNotJumpWhenTapsPair(PainterKind kind)
+    {
+        // Keep the picture fixed as the longer direction crosses the threshold for pairing.
+        const int size = 32;
+        using var painter = new TestPainter(kind, size, size);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(-50, 16, 80, 17), Colors.White);
+        var line = recorder.Finish();
+        var matrix = new Matrix3x2F64(1, 0.38, 0, Math.Sqrt(0.4 * 0.4 - 0.38 * 0.38), 0, 0);
+        Assert.IsTrue(matrix.TryInvert(out var inverse));
+        var before = Draw(4.9999);
+        var after = Draw(5.0001);
+        Assert.IsGreaterThan(0.4f, before[16 * size + 16].W);
+        for (var y = 0; y < size; y++)
+        {
+            CheckPixel(before[y * size + 16], after[y * size + 16], Step, $"Row {y}");
+        }
+
+        Vector4[] Draw(double variance) => painter.Draw(target =>
+        {
+            var inner = new PictureRecorder();
+            using (inner.Layer(new LayerOptions { Blur = 2 * Math.Sqrt(variance) }))
+            {
+                inner.Draw(line, inverse);
+            }
+            target.Draw(inner.Finish(), matrix);
+        });
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
     public void ABlurThatTurns_DoesNotJump(PainterKind kind)
     {
         // The content stays where it is, and only the ellipse of the blur turns. It has other steps along the pixels than across them, others where its longer

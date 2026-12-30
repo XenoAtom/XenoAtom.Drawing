@@ -93,9 +93,61 @@ public sealed class BlurPlanTests
     }
 
     [TestMethod]
+    public void SlantedReach_IncludesBothBilinearReadsAndTheShaderOffset()
+    {
+        Span<(float Along, float Across, float Weight)> taps = stackalloc (float, float, float)[BlurFormula.MaxSlantedTaps];
+        // Near the threshold for another halving at the largest correlation, the smallest copy needs the most taps.
+        foreach (var deviation in new[] { 0.011, 2.236, 2.237, 10.08, 10.21 * (1 << 16), double.MaxValue, double.NaN, double.PositiveInfinity })
+        {
+            foreach (var correlation in new[] { double.NegativeInfinity, -0.5, 0.5, double.PositiveInfinity })
+            {
+                var ellipse = new BlurEllipse(deviation, deviation, correlation);
+                var (x, y) = BlurFormula.GetHalvings(ellipse);
+                foreach (var first in new[] { 0, x })
+                {
+                    var (pass, _) = BlurFormula.GetPasses(ellipse, x, y, first);
+                    var reach = pass.GetReach(isRow: true);
+                    Assert.AreEqual(new Size32(reach.Height, reach.Width), pass.GetReach(isRow: false));
+                    var count = BlurFormula.GetSlantedTaps(pass, taps);
+                    Assert.IsInRange(1, BlurFormula.MaxSlantedTaps, count);
+                    foreach (var (along, across, weight) in taps[..count])
+                    {
+                        Assert.IsTrue(float.IsFinite(weight) && weight >= 0);
+                        Assert.IsTrue(Math.Ceiling(Math.Abs(along) + AddedPlace) <= reach.Width);
+                        Assert.IsTrue(Math.Ceiling(Math.Abs(across) + AddedPlace) <= reach.Height);
+                    }
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void LongSlantedBlurs_PairOnlyWithEnoughRoomAcross()
+    {
+        Span<(float Along, float Across, float Weight)> taps = stackalloc (float, float, float)[BlurFormula.MaxSlantedTaps];
+        // Same variance along the row. The wider ellipse can use a single read for every two pixels, the thin one cannot.
+        var (wide, _) = BlurFormula.GetPasses(new BlurEllipse(10.08, 10.08, 0.95), 0, 0, 0);
+        var (thin, _) = BlurFormula.GetPasses(new BlurEllipse(10.08, 4, 0.95), 0, 0, 0);
+        Assert.AreEqual(19, BlurFormula.GetSlantedTaps(wide, taps));
+        Assert.AreEqual(38, BlurFormula.GetSlantedTaps(thin, taps));
+    }
+
+    [TestMethod]
+    public void UnboundedDeviationsAndVariances_HaveLimits()
+    {
+        var ellipse = new BlurEllipse(double.NegativeInfinity, -double.MaxValue, 0.95);
+        Assert.AreEqual(0, ellipse.X);
+        Assert.AreEqual(0, ellipse.Y);
+        Assert.AreEqual(0, BlurFormula.GetReach(double.NegativeInfinity));
+        Assert.AreEqual(BlurFormula.GetHalvings(BlurFormula.MaxDeviation * BlurFormula.MaxDeviation), BlurFormula.GetHalvings(double.PositiveInfinity));
+    }
+
+    [TestMethod]
     public void AnyEllipse_HasPlaceForItsTaps()
     {
         // One that is as thin as a line, or nearly along the pixels, is drawn as one along the pixels. This has fewer taps, so it needs more halvings.
+        Span<(float Along, float Across, float Weight)> slanted = stackalloc (float, float, float)[BlurFormula.MaxSlantedTaps];
+        Span<(float Offset, float Weight)> straight = stackalloc (float, float)[BlurFormula.MaxTaps];
         var (random, slantedCount, straightCount) = (new RandomNumbers(12), 0, 0);
         for (var i = 0; i < 20_000; i++)
         {
@@ -110,8 +162,8 @@ public sealed class BlurPlanTests
                 foreach (var pass in new[] { rows, columns })
                 {
                     var tapCount = pass.Slope == 0
-                        ? (BlurFormula.GetReachOfTaps(pass.Variance) + 1) / 2
-                        : BlurFormula.IsPairedSlanted(pass.Variance) ? (BlurFormula.GetReachOfTaps(pass.Variance) + 1) / 2 : BlurFormula.GetReachOfTaps(pass.Variance) + 1;
+                        ? BlurFormula.GetTaps(pass.Variance, straight)
+                        : BlurFormula.GetSlantedTaps(pass, slanted);
                     Assert.IsInRange(0, pass.Slope == 0 ? BlurFormula.MaxTaps : BlurFormula.MaxSlantedTaps, tapCount, message);
                     Assert.IsLessThan(1.3, Math.Abs(pass.Slope), message);
                 }

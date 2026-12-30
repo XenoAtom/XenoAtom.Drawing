@@ -200,6 +200,18 @@ public sealed class FilterPlanTests
     }
 
     [TestMethod]
+    public void ContentThatLeavesItsBounds_CountsTowardTheSurfaceLimit()
+    {
+        // The 200 by 100 pixels fit, but the extra pixels on each side do not.
+        var limits = s_limits with { MaxPixelsOfOne = 204 * 104 };
+        var plan = new FilterPlan();
+        var filter = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.9));
+        Assert.IsTrue(TryBuild(plan, filter, s_content, s_view, Matrix3x2F64.Identity, limits, PictureEffects.LeavesBounds));
+        var pixels = plan.FirstStep.Pixels;
+        Assert.IsLessThanOrEqualTo(limits.MaxPixelsOfOne, (long)pixels.Width * pixels.Height);
+    }
+
+    [TestMethod]
     public void AnyNumbers_GivePassesWithALimit()
     {
         var random = new RandomNumbers(7);

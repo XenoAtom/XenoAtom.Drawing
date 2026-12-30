@@ -17,8 +17,8 @@ namespace XenoAtom.Drawing;
 /// </para>
 /// <para>
 /// A <see cref="BlurEllipse"/> that lies across the pixels is a blur along the pixels, and one along a slanted line. The second one goes in the direction
-/// in which the ellipse is longer. Each of its taps is one pixel further there, and between two pixels in the other direction. This mixes a little too,
-/// which the first blur leaves out.
+/// in which the ellipse is longer. When the ellipse is wide enough, a tap mixes two pixels in each direction. The straight pass leaves out the variance
+/// that the slanted one adds across the line.
 /// </para>
 /// </remarks>
 internal static class BlurFormula
@@ -30,9 +30,11 @@ internal static class BlurFormula
     public const int MaxTaps = 8;
 
     /// <summary>The most taps of <see cref="GetSlantedTaps"/>.</summary>
-    public const int MaxSlantedTaps = 24;
+    // Before the next halving, variance is below 4 * (MinDeviation² + VarianceOfSpline + 0.25) / (1 - 0.95²).
+    // That gives a reach of at most 37. A very thin ellipse may need a separate tap at every pixel, including the middle.
+    public const int MaxSlantedTaps = 38;
 
-    // Above this variance, slanted taps pair two adjacent pixels along the primary axis with 2D bilinear sampling, halving GPU texture fetches.
+    // At least this variance along the line is needed to pair adjacent pixels with one bilinear read.
     private const double MinPairedSlantedVariance = 5.0;
 
     // The least deviation of the blur between the smaller copies, in their pixels.
@@ -50,13 +52,17 @@ internal static class BlurFormula
     // A GPU knows a place between two pixels with 8 bits.
     private const double PlacesPerPixel = 256;
 
+    // A negative deviation has no effect. A huge one (or NaN) counts as the largest one.
+    internal static double LimitDeviation(double deviation) => deviation <= MaxDeviation ? Math.Max(0, deviation) : MaxDeviation;
+
     /// <summary>
     /// Gets how many pixels beside a pixel a blur can read on each side, with all its steps. This is more than can be seen of it: up to 7 deviations.
     /// </summary>
     /// <param name="deviation">The standard deviation in pixels. More than <see cref="MaxDeviation"/> counts as this one.</param>
     public static int GetReach(double deviation)
     {
-        var variance = deviation <= MaxDeviation ? deviation * deviation : MaxDeviation * MaxDeviation;
+        deviation = LimitDeviation(deviation);
+        var variance = deviation * deviation;
         var halvings = GetHalvings(variance);
         return GetReachWithCopies(Math.Max(GetReachOfTaps(GetRest(variance, halvings, 0)), GetReachOfTaps(GetRest(variance, halvings, halvings))), halvings);
     }
@@ -116,8 +122,11 @@ internal static class BlurFormula
         }
         var (covariance, isRow) = GetCovariance(ellipse, halvingsX, halvingsY);
         var (along, across) = isRow ? (restX, restY) : (restY, restX);
-        var slope = GetSlantedSlope(along, covariance);
-        var slanted = new BlurPass(along, slope);
+        // A pair gives two neighboring pixels the same offset across the line. Without enough blur across it to hide
+        // that step, a thin line jumps in brightness when the taps first pair.
+        var pairsTaps = along >= MinPairedSlantedVariance && across - covariance * covariance / along >= MinDeviation * MinDeviation;
+        var slope = pairsTaps ? GetPairedSlope(along, covariance) : covariance / along;
+        var slanted = new BlurPass(along, slope) { PairsTaps = pairsTaps };
         var varianceAcross = GetTotalVarianceAcross(slanted);
         var straight = new BlurPass(Math.Max(across - varianceAcross, 0), 0);
         return isRow ? (slanted, straight) : (straight, slanted);
@@ -130,18 +139,10 @@ internal static class BlurFormula
         return (ellipse.Correlation * deviationX * deviationY, deviationX >= deviationY);
     }
 
-    // Whether slanted taps pair adjacent pixels along the primary axis using 2D bilinear sampling.
-    internal static bool IsPairedSlanted(double variance) => variance >= MinPairedSlantedVariance;
-
-    // Pairing two adjacent pixels along the primary axis with 2D bilinear sampling keeps the full variance along that axis, while the covariance comes
-    // only from the mean tap offsets (along^2 without the intra-pair share * (1 - share)). Compensate the slope so the resulting covariance stays exact.
-    private static double GetSlantedSlope(double variance, double covariance)
+    // Only the mean offsets of a pair contribute to covariance. Compensate before rounding the offsets across the line.
+    private static double GetPairedSlope(double variance, double covariance)
     {
-        if (!IsPairedSlanted(variance))
-        {
-            return covariance / variance;
-        }
-        Span<double> weights = stackalloc double[2 * MaxSlantedTaps];
+        Span<double> weights = stackalloc double[MaxSlantedTaps];
         var reach = GetReachOfTaps(variance);
         weights = weights[..(reach + 1)];
         SetWeights(variance, weights);
@@ -180,6 +181,7 @@ internal static class BlurFormula
     public static int GetHalvings(double variance)
     {
         const double minRest = MinDeviation * MinDeviation + VarianceOfSpline;
+        variance = Math.Min(variance, MaxDeviation * MaxDeviation);
         var count = 0;
         while (GetVarianceOfCopies(count + 1, 0) + minRest * Math.ScaleB(1, 2 * (count + 1)) <= variance)
         {
@@ -234,11 +236,11 @@ internal static class BlurFormula
     /// <returns>The number of taps.</returns>
     public static int GetSlantedTaps(BlurPass pass, Span<(float Along, float Across, float Weight)> taps)
     {
-        Span<double> weights = stackalloc double[2 * MaxSlantedTaps];
+        Span<double> weights = stackalloc double[MaxSlantedTaps];
         var reach = GetReachOfTaps(pass.Variance);
         weights = weights[..(reach + 1)];
         SetWeights(pass.Variance, weights);
-        if (IsPairedSlanted(pass.Variance))
+        if (pass.PairsTaps)
         {
             var count = (reach + 1) / 2;
             for (var i = 0; i < count; i++)
@@ -308,6 +310,9 @@ internal static class BlurFormula
 /// </param>
 internal readonly record struct BlurPass(double Variance, double Slope)
 {
+    /// <summary>Whether a slanted tap mixes two adjacent pixels along the line as well as across it.</summary>
+    public bool PairsTaps { get; init; }
+
     /// <summary>Gets how many pixels it reads on each side, to the left and to the right, and up and down.</summary>
     /// <param name="isRow">Whether it is the blur of the rows.</param>
     public Size32 GetReach(bool isRow)

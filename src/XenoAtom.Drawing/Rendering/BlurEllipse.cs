@@ -16,15 +16,12 @@ internal readonly struct BlurEllipse
     /// <param name="correlation">How much of the light that moves to the right moves down too, from -1 to 1. With 0, the ellipse lies along the pixels.</param>
     public BlurEllipse(double x, double y, double correlation = 0)
     {
-        (X, Y) = (Limit(x), Limit(y));
+        (X, Y) = (BlurFormula.LimitDeviation(x), BlurFormula.LimitDeviation(y));
         Correlation = double.IsNaN(correlation) ? 0 : Math.Clamp(correlation, -MaxCorrelation, MaxCorrelation);
         if (Correlation != 0 && !BlurFormula.IsSlanted(this))
         {
             Correlation = 0; // From here on, nobody asks again. A blur along the pixels has fewer taps, so its picture is halved more often
         }
-
-        // With more, hardly anything can be seen of a picture. But a matrix after the blur can still give a color to it.
-        static double Limit(double deviation) => deviation <= BlurFormula.MaxDeviation ? deviation : BlurFormula.MaxDeviation;
     }
 
     /// <summary>Creates the ellipse of a round blur.</summary>

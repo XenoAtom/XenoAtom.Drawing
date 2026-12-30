@@ -40,8 +40,10 @@ public sealed class BlurRowsTests
             }
         }
         var kernels = new BlurKernels();
+        var paints = new PaintTable(1 << 20, new());
+        paints.Begin(BlendSpace.Linear, isClipped: true, bits: 0);
         var before = new FilterStep { Kind = FilterStepKind.Content, RepeatsEdge = repeatsEdge };
-        foreach (var blur in (BlurPass[])[new(3, 0), new(3, 0.4)])
+        foreach (var blur in (BlurPass[])[new(3, 0), new(3, 0.4), new(3, -1), new(5, -0.75) { PairsTaps = true }, new(9, 0.5) { PairsTaps = true }])
         {
             foreach (var kind in (FilterStepKind[])[FilterStepKind.BlurRows, FilterStepKind.BlurColumns])
             {
@@ -52,12 +54,41 @@ public sealed class BlurRowsTests
         Check(new() { Kind = FilterStepKind.Halve, HalvingsY = 1 });
         Check(new() { Kind = FilterStepKind.Halve, HalvingsX = 1, HalvingsY = 1 });
 
+        Vector4 Read(float x, float y)
+        {
+            var (left, top) = ((int)MathF.Floor(x), (int)MathF.Floor(y));
+            var (u, v) = (x - left, y - top);
+            var first = large.GetRow(top);
+            var second = large.GetRow(top + 1);
+            return Vector4.Lerp(Vector4.Lerp(first[left + pad], first[left + pad + 1], u), Vector4.Lerp(second[left + pad], second[left + pad + 1], u), v);
+        }
+
         void Check(FilterStep step)
         {
             foreach (var pixels in (Rect32[])[new(2, 3, 5, 6), new(-9, 2, 4, 7), new(4, 3, 15, 5), new(-6, -5, 15, 16), new(-12, 1, -3, 4), new(14, 2, 18, 6), new(3, -12, 6, -8), new(13, 14, 15, 17)])
             {
                 var (expected, actual) = (CreateSurface(pixels), CreateSurface(pixels));
-                kernels.Draw(step, before, large, expected, pixels.Top, pixels.Bottom);
+                if (step.Blur.Slope == 0)
+                {
+                    kernels.Draw(step, before, large, expected, pixels.Top, pixels.Bottom);
+                }
+                else
+                {
+                    // Read the padded picture one pixel at a time with the offsets sent to the shader.
+                    var (first, count) = paints.AddTaps(step);
+                    foreach (var tap in paints.Stops.AsSpan().Slice(first, count))
+                    {
+                        var offset = tap.Color;
+                        for (var y = pixels.Top; y < pixels.Bottom; y++)
+                        {
+                            var row = expected.GetRow(y);
+                            for (var x = pixels.Left; x < pixels.Right; x++)
+                            {
+                                row[x - pixels.Left] += (Read(x + offset.X, y + offset.Y) + Read(x - offset.X, y - offset.Y)) * offset.Z;
+                            }
+                        }
+                    }
+                }
                 kernels.Draw(step, before, small, actual, pixels.Top, pixels.Bottom);
                 for (var y = pixels.Top; y < pixels.Bottom; y++)
                 {
@@ -66,6 +97,29 @@ public sealed class BlurRowsTests
                         Assert.IsLessThan(1e-6f, Vector4.Distance(expected.GetRow(y)[x], actual.GetRow(y)[x]), $"{step.Kind}, {step.HalvingsX}, {step.HalvingsY}, slope {step.Blur.Slope}, {pixels}, pixel {x}, {y}");
                     }
                 }
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void SlantedOffsets_CanSpanMoreThanAnInt(bool repeatsEdge)
+    {
+        var kernels = new BlurKernels();
+        var before = new FilterStep { RepeatsEdge = repeatsEdge };
+        foreach (var left in new[] { int.MinValue, int.MaxValue - 2 })
+        {
+            var source = CreateSurface(new(left, 0, left + 2, 1));
+            source.GetRow(0)[0] = Vector4.UnitX;
+            source.GetRow(0)[1] = Vector4.UnitY;
+            var x = left == int.MinValue ? int.MaxValue - 1 : int.MinValue;
+            var target = CreateSurface(new(x, 0, x + 1, 1));
+            foreach (var kind in new[] { FilterStepKind.BlurRows, FilterStepKind.BlurColumns })
+            {
+                kernels.Draw(new FilterStep { Kind = kind, Blur = new(5, -0.75) { PairsTaps = true } }, before, source, target, 0, 1);
+                var expected = repeatsEdge ? source.GetRow(0)[left < x ? 1 : 0] : default;
+                Assert.IsLessThan(1e-6f, Vector4.Distance(expected, target.GetRow(0)[0]));
             }
         }
     }

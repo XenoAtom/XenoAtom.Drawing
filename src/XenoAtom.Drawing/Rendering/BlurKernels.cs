@@ -34,7 +34,7 @@ internal struct CellBlur(in FilterStep last, LightSurface? surface)
 /// of a frame has the same ones as the whole frame.
 /// </para>
 /// <para>
-/// The GPU mixes two pixels with one read, at a place that it rounds to 1/256. Here, each pixel has a weight of its own, which is the same.
+/// The GPU mixes up to four pixels with one read, at a place that it rounds to 1/256. Here, each pixel has a weight of its own, which is the same.
 /// </para>
 /// </remarks>
 internal sealed class BlurKernels

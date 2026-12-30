@@ -700,7 +700,8 @@ internal sealed class FilterPlan
     private static GraphReach GetReach(
         FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 content, PictureEffects effects, bool isArea, bool isTurned, int halvings, SizeF64 view, RectF64 visible, Span<Point32> origins)
     {
-        content = Scale(content, halvings);
+        // As in TryBuild, the extra pixels beside the content are in the pixels of the halved picture.
+        content = effects.GetPixels(Scale(content, halvings));
         var hasEndlessTile = false;
         Span<NodeReach> nodes = stackalloc NodeReach[graph.Nodes.Length];
         for (var i = 0; i < nodes.Length; i++)
