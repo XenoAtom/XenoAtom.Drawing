@@ -12,8 +12,8 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
 ## Steps
 
 - [x] **Partial redraws.** A `RedrawHistory` compares each frame with the one before, and gives the area that an image of the window lacks. `Render` takes this area and only changes its pixels, to those of a full redraw. [Steps and decisions](#partial-redraws).
-- [ ] **The last comparison with Skia** over all scenes: CPU time, GPU time, memory, first frame. The numbers go into the readme and the page of the design, with the machine and the versions. What is slower than Skia gets a reason or a fix. [The Mac is done](#the-last-run-on-the-mac), and Windows is still missing.
-- [ ] **The GPU on Windows.** One command, `gpu`, measures our renderer and Skia, and writes one file ([how to run and read it](../../doc/benchmarks.md)). On Windows and Linux, both draw on the same Vulkan device. On a Mac, our renderer goes through a driver that translates Vulkan to Metal, and Skia uses Metal itself. Two runs on Windows are done. The second one, with the code of all plans, says that our shaders are no longer the limit there, and finds what is left to repair: [the numbers, and what is still open](#the-gpu-on-windows).
+- [ ] **The last comparison with Skia** over all scenes: CPU time, GPU time, memory, first frame. The numbers go into the readme and the page of the design, with the machine and the versions. What is slower than Skia gets a reason or a fix. [The Mac](#the-last-run-on-the-mac) and [Windows](#the-third-run) are done with the code of 29 December.
+- [ ] **The GPU on Windows.** One command, `gpu`, measures our renderer and Skia, and writes one file ([how to run and read it](../../doc/benchmarks.md)). On Windows and Linux, both draw on the same Vulkan device. On a Mac, our renderer goes through a driver that translates Vulkan to Metal, and Skia uses Metal itself. Three runs on Windows are done. The second one, with the code of all plans, says that our shaders are no longer the limit there, and found what was left to repair. The third one has the numbers after that: [all of them, and what is still open](#the-gpu-on-windows).
 - [x] **Speed without a profile.** NativeAOT has no profile of the JIT, so small methods stayed calls in hot loops: with `DOTNET_TieredPGO=0`, text took 1.8 times as long to flatten and dashes 1.2 to 1.6 times. Paths, tiles and colors now take about as long without a profile and with NativeAOT as before with one: 0.94 and 0.92 times on ARM64 in the geometric mean. A test reads the machine code and finds calls of small methods that come back. Bitmaps, the rows of colors and the codecs were measured too and need nothing. The numbers for ARM64 and x64, what is still slower, and the way to measure are in [plan 2](2026-12-25-drawing-02-paths.md).
 - [ ] **The shader as a whole.** When all features are in it, measure once, on the Mac and on Windows, what each of them costs a frame that does not use it: the weight of text (1 to 5 %, plan 6), clips, images and layers. Then arrange the shader anew as a whole, and not for one of them. Gradients and images come first, because transparent ones took 3 to 9 times as long as with Skia Ganesh on the Mac, and up to 10.6 times on an RX 7600 XT. [The study](#the-paints-in-the-shader) says why, and what is built in which order.
   - [x] Large areas push the color of their draw. [What it gives](#the-pushed-color-in-the-renderer): 7 to 22 % less time for a layer with a gradient, and 31 to 48 % less for one with an image.
@@ -38,14 +38,14 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
 - [x] **Documentation.** The readme has a picture and a quick start, which is the code of `samples/HelloDrawing`. `XenoAtom.Drawing.Docs.Tests` compiles all code in the readme, in `doc/` and in the examples of the XML docs, and checks the links. A push that changes only the docs runs it in a workflow of its own. There is one page for each topic, and [the first one](../../site/docs/readme.md) says what to read first. A session that only had the docs and the packages wrote three programs with them: a drawing from `System.Drawing`, a card on the GPU, and a line of an editor. All of them built and drew the right picture at the first try, and the docs were corrected where it had to guess. The text for the day of the release is written with 1.0.0. The local commit `refs/release/docs-0.1.0` is a draft of it.
 - [x] **The Gallery in the docs.** `doc/gallery.md` shows a picture of each page, and the readme the best ones. Whole designs show what the library can do, and a page for each feature shows how. A check fails when a page has no picture, or looks different from it.
 - [ ] **No task is left open.** The tasks that sessions proposed while they built these plans are done, in this repository and in XenoAtom.Interop.
-- [ ] **Ready for x64.** The primitives are measured and optimized on an AMD Ryzen 9 9950X ([plan 1](2026-12-25-drawing-01-values.md), [plan 2](2026-12-25-drawing-02-paths.md)). The tiles, `Color.ToOklab`, `Color.Lerp` and the dashes of long paths in a view have changed since, only measured on ARM64. All other numbers in the plans are from an Apple M4 Pro, and the CI only shows that the tests pass on x64. Before the first packages, all benchmarks run on an x64 machine with Windows, and what is slow there is optimized. What this changes is measured again on ARM64. One command, `all`, runs all benchmarks, and all scenes on each GPU, and writes one file. It finds new benchmarks, scenes and renderers by itself. [One page](../../doc/benchmarks.md) says how to run it, how to read the file, and what to look at first. The tests of the renderer run on the GPU that the variable `XENOATOM_DRAWING_GPU` names. Still open: the numbers of this Mac beside the page, and how long the whole run takes.
+- [ ] **Ready for x64.** The primitives are measured and optimized on an AMD Ryzen 9 9950X ([plan 1](2026-12-25-drawing-01-values.md), [plan 2](2026-12-25-drawing-02-paths.md)). Most other numbers in the plans are from an Apple M4 Pro. All benchmarks have run on the Ryzen with Windows ([the third run](#the-third-run)), and on the Mac after the changes that came out of the runs before. One command, `all`, runs all benchmarks, and all scenes on each GPU, and writes one file. It finds new benchmarks, scenes and renderers by itself. [One page](../../doc/benchmarks.md) says how to run it, how to read the file, and what to look at first. The tests of the renderer run on the GPU that the variable `XENOATOM_DRAWING_GPU` names. The processor and one graphics card take 67 minutes on the Ryzen and 49 on the Mac, and a second card 24 minutes. Still open: the scenes that are slower than with Skia on Windows.
   - [x] The same run tests what XenoAtom.Graphics got for Windows: textures of Direct3D 11, planes of a video, and the time when a frame is shown. It is in the package 1.4.0. A `VideoImage` shows the planes of such a texture, and two known issues are gone. The time of a visible window still needs somebody in front of the desktop.
 - [x] **Two additions for text in an interface:** a step of the caret to the left or to the right on the screen, for lines with Arabic and English (`TextLayout.GetPositionLeftOf` and `GetPositionRightOf`), and `TextLayoutBuilder.Measure`, which gives only the size of a text and creates no lines.
 - [x] **0.1.0**, which tests the packages and their release, and which XenoAtom.UI uses. Published by the tag `0.1.0` through `ci.yml`. A program outside of the repository uses all five packages from nuget.org, with the JIT and as a native program.
 - [ ] **1.0.0**, after [all other plans](2026-12-25-drawing-00-overview.md#for-a-web-engine). Version 1.0.0 of all packages on nuget.org, published by the tag `1.0.0` through `ci.yml`, which NuGet trusts. Installed and used by a project outside of the repository.
   - [x] The public API of all packages is read once more as a whole, because no name can change after it. Since then, only budgets for caches were added: `CacheBudgets` for the renderers, and `cacheBudget` for shaped text.
   - [ ] [The known issues](../../site/docs/known-issues.md) are read again: what has arrived since, such as HarfBuzz 15.1 on NuGet, is taken, and the rest stays in the list.
-  - [ ] All benchmarks have run on Windows with the code of all plans, and it is optimized there ("Ready for x64"). Then the long run and the last comparison with Skia use the final code.
+  - [ ] All benchmarks [have run on Windows](#the-third-run) with the code of all plans, and it is optimized there ("Ready for x64"). Then the long run and the last comparison with Skia use the final code.
   - [x] The comparison gives Skia the bounds of its layers in all scenes that have small ones. They used `SaveLayer` without bounds. On the Mac, our lead fell from 51 to 7 times in `Small groups` and from 89 to 23 times in `Soft icons`, and `Blended cards` was slower than with Skia until its cards [shared their passes](2026-12-25-drawing-08-paints.md). [The benchmarks](../../site/docs/benchmarks.md) are corrected.
   - [x] Tried with packages of a local folder, on this Mac: `HelloDrawing` draws the same picture with the JIT and as a native program of 6.4 MB, without a warning. A package needs exactly its own version of the others, because they use internals of each other. A program that mixes versions gets the warning NU1608.
 
@@ -194,7 +194,7 @@ Commit `c1ede483`, with all plans, on 27 December 2026. The clock of both GPUs w
 | Shadows | 0.47 | 0.26 | 0.70 | 0.43 |
 | Nested layers | 0.78 | 0.36 | 0.85 | 0.52 |
 
-- **`Small groups`, `Blended cards`, `Soft icons`, `Web animations` and `Fading rows` count for nothing here.** Skia did not get the bounds of its layers, which made it up to 30 times slower on the Mac. The benchmark gives them now, and the five have to be measured again on Windows.
+- **`Small groups`, `Blended cards`, `Soft icons`, `Web animations` and `Fading rows` count for nothing here.** Skia did not get the bounds of its layers, which made it up to 30 times slower on the Mac. The benchmark gives them now, and [the third run](#the-third-run) has the five again.
 - Of 24 scenes with nothing changed, ours take less time in 21 on the RTX 4070 and in 17 on the RX 7600 XT. `Seamless map` counts among them, although Skia draws it with seams.
 - `Slanted blur`, `Shadows` and `Nested layers` are slower on both. Their time is in the GPU.
 - The first frame of a page with images takes longer than with Skia: `Web shop` 1.51 ms against 0.56 ms on the RTX 4070. Skia has its images in the GPU before the clock starts, and we copy them in this frame.
@@ -225,7 +225,7 @@ That run found more, and `69f321ca` from the Windows computer repairs it:
 
 | Why | What changed |
 | :--- | :--- |
-| Both cards divide by multiplying with a rounded reciprocal. A sample exactly on a circle was lost, and a hard stop of a sweep gradient changed its color along one ray | `CorrectQuotient` in `Rounding.glsl` corrects the quotient with what is left of the division. With a reciprocal that is up to 3 units in the last place off, it is the exact quotient for all pairs of half pixels up to 2,048, and for all but 26 of 20 million random pairs. The sweep has to be confirmed on Windows |
+| Both cards divide by multiplying with a rounded reciprocal. A sample exactly on a circle was lost, and a hard stop of a sweep gradient changed its color along one ray | `CorrectQuotient` in `Rounding.glsl` corrects the quotient with what is left of the division. With a reciprocal that is up to 3 units in the last place off, it is the exact quotient for all pairs of half pixels up to 2,048, and for all but 26 of 20 million random pairs. The tests of the sweep pass on both cards |
 | The texture unit of the RTX 4070 loses the light of a pixel with a small share, up to 0.0080 | On a GPU of NVIDIA, the shader reads the four pixels and mixes them (`VulkanRenderer.FiltersInShader`). In `69f321ca` it did so on each GPU, for some of the images |
 | The RTX 4070 stores 4.529 steps as 4, which Vulkan allows | The test takes what the same GPU stores for a plain gray |
 
@@ -238,7 +238,7 @@ That run found more, and `69f321ca` from the Windows computer repairs it:
 | Half floats | 0.0012 | 0.0004 | 0.0003 |
 
 - **Only NVIDIA mixes in the shader.** On the RTX 4070, this takes 8 to 30 % more time for a pixel of an image that is reduced or enlarged. On the RX 7600 XT, it would take up to 32 % more for one that is enlarged 3 times, and on the M4 Pro twice as long for 5 times.
-- **It repairs three of the four tests that were open on the RTX 4070:** `RandomImages_LookTheSame` (2) and `AtExactHalves_OneLevelIsAsGoodAsTwo`. This was tried there with `340aabe4`, and has to be confirmed with the final code.
+- **It repairs three of the four tests that were open on the RTX 4070:** `RandomImages_LookTheSame` (2) and `AtExactHalves_OneLevelIsAsGoodAsTwo`. They pass there with `5f237478`.
 - **The fourth had another reason.** In `Image_IsTheSameWithoutAGpu`, half a step of 255 of a white ground stays below a dark color. In a target with bytes in sRGB, the RTX 4070 leaves such a rest out when it blends: at 0.55 of a step too, but not at 0.9. The RX 7600 XT keeps it at 0.25. The test now compares floats. The renderer itself leaves out less than half a step in a target with sRGB numbers, the same on each GPU.
 
 **What the exact order costs.** The first repair made a frame of `Shadows` 58 % slower on an M4 Pro, and none of the five scenes that we count showed it. A change of a shader is now measured with all paints and all scenes. Only the calculations that decide something still keep their order, and a product and a sum that belong together are one `fma`. The time of the GPU for a frame that stays the same, against the renderer before the repair:
@@ -256,7 +256,7 @@ That run found more, and `69f321ca` from the Windows computer repairs it:
 These did not help, and are not in the code: a branch around the correction of almost opaque colors, a reciprocal in place of a quotient without a correction (it moves a stop, and loses a sample on the edge of a circle), and bits from the processor that say when the scale of a level is a power of two (0.5 % at most in the `Mixed` scenes without depth).
 
 - [x] The 29 tests are repaired, and pass on the RTX 4070 and the RX 7600 XT. With `cab9e5d9`, 2,564 of 2,565 tests of the renderer pass on each.
-- [ ] `TwelveChangingPictureImages_150Frames_AllocatesNothingAndKeepsLayerTargets` is the one that failed on both. It counted 0 bytes, but a collection came in between, so the count means nothing. The computer had hardly any free memory then. The test has to run there once more.
+- [x] `TwelveChangingPictureImages_150Frames_AllocatesNothingAndKeepsLayerTargets` is the one that failed on both, because the computer had hardly any free memory and a collection came in between. With enough memory, it passes on both.
 - [ ] Images on the RX 7600 XT: the reason is found, and repaired if it is ours.
 - [ ] The tests and the numbers of the small Radeon.
 
@@ -271,6 +271,25 @@ Photos with their own size over each other, with alpha 0.5. Each further layer t
 | The depth | Without one, the time is the same |
 
 In a target of 768 × 512 pixels, where all fits into the cache of 32 MiB, a layer of a photo takes only 0.010 to 0.014 ns. A frame with a single layer of images takes about as long as with Skia.
+
+### The third run
+
+Commit `5f237478`, on 30 December 2026, with the same computer and drivers. All 2,586 tests of the renderer pass on each card. [The benchmark page](../../site/docs/benchmarks.md) has all scenes, and the branch [`benchmark-reports`](https://github.com/XenoAtom/XenoAtom.Drawing/tree/benchmark-reports) the full reports.
+
+| Against | RTX 4070, still frame | RX 7600 XT, still frame | RTX 4070, all changes | RX 7600 XT, all changes |
+| :--- | --: | --: | --: | --: |
+| The fastest Skia: faster in | 19 of 23 | 18 of 23 | 20 of 23 | 19 of 23 |
+| The fastest Skia: median | 2.13 times | 1.77 times | 1.50 times | 1.46 times |
+| Skia Graphite, exact edges: faster in | 21 of 23 | 21 of 23 | 21 of 23 | 22 of 23 |
+| Skia Graphite, exact edges: median | 5.35 times | 4.84 times | 4.35 times | 3.71 times |
+
+- **Against the second run,** a still frame takes 5 % less time on the processor with the RTX 4070 and 12 % less with the RX 7600 XT, and 3 % less on both GPUs. These are geometric means of the 19 scenes that both runs have.
+- **`Shadows` has fewer draw calls:** 0.185 → 0.032 ms of the processor with the RTX 4070, and 0.195 → 0.059 ms with the RX 7600 XT. Against Skia, it went from 0.55 to 0.88 times and from 0.61 to 0.83 times.
+- **The five scenes with fair layers:** `Fading rows`, `Small groups`, `Blended cards` and `Soft icons` are 1.27 to 14.89 times as fast as the fastest Skia.
+- **Slower than the fastest Skia** in a still frame on both: `Nested layers` (0.45 and 0.61 times), `Web animations` (0.88 and 0.76), `Shadows` (0.88 and 0.83) and `Slanted blur` (0.93 and 0.82). On the RX 7600 XT also `Web feed` (0.84). With exact edges, Skia is only faster for `Nested layers` and `Shadows`.
+- **The first frame of a page with images** still takes longer than with Skia, which has its images in the GPU before: `Web shop` 1.86 against 0.66 ms on the RTX 4070, and 3.66 against 0.97 ms on the RX 7600 XT.
+- **Without a GPU,** 18 of 23 scenes are faster than SkiaSharp with one thread, and all with 16. `Shadows`, `Soft icons`, `Blended cards` and `Blurred window` are slower with one thread, and `Seamless map` takes the same time.
+- **Another program built and tested on the computer during a part of the run.** What it disturbed was measured again.
 
 ### The last run on the Mac
 
@@ -440,7 +459,7 @@ Counted on 2026-12-28 for a still frame of each scene with a depth. With the cha
 
 - **All other scenes** have as many calls as before. The GPU takes the same time for `Dashboard`, `Blurred window`, `Web shop` and `Web feed`.
 - **`Shadows` is still slower than Skia,** which takes 0.23 to 0.25 ms for the whole frame. Our time is in the GPU, for the exact edges.
-- **On Windows,** another change with fewer calls, which was not kept, saved 42 % of the processor time of `Shadows`. This one is not measured there yet.
+- **On Windows,** `Shadows` takes 70 to 83 % less time of the processor than in the run before the change ([the third run](#the-third-run)).
 
 #### Clips with a shape
 
