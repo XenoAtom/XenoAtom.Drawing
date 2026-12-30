@@ -1,0 +1,1728 @@
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Dashboard | encoded, 1 | First | 9.01 (8.62 to 13.76) | 13.00 | 0 |
+| Dashboard | encoded, 1 | Same | 8.88 (8.56 to 12.73) | 9.61 | 0 |
+| Dashboard | encoded, 1 | Scroll | 4.84 (1.04 to 9.53) | 8.91 | 0 |
+| Dashboard | encoded, 1 | Changed | 9.40 (8.90 to 13.88) | 11.50 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Dashboard | skia, 1 | First | 17.71 (17.37 to 25.69) | 21.05 | 0 |
+| Dashboard | skia, 1 | Same | 18.01 (17.42 to 28.28) | 24.70 | 0 |
+| Dashboard | skia, 1 | Scroll | 10.21 (2.61 to 18.86) | 16.37 | 672 |
+| Dashboard | skia, 1 | Changed | 20.20 (19.33 to 31.39) | 28.61 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Dashboard | ours, 1 | First | 9.10 (8.66 to 13.65) | 13.03 | 0 |
+| Dashboard | ours, 1 | Same | 8.97 (8.65 to 12.68) | 11.23 | 0 |
+| Dashboard | ours, 1 | Scroll | 4.89 (1.08 to 12.27) | 9.01 | 0 |
+| Dashboard | ours, 1 | Changed | 9.22 (8.72 to 14.04) | 9.82 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Dashboard | encoded, 16 | First | 1.13 (1.04 to 4.19) | 1.58 | 96 |
+| Dashboard | encoded, 16 | Same | 1.09 (1.05 to 1.41) | 1.23 | 69 |
+| Dashboard | encoded, 16 | Scroll | 0.77 (0.24 to 1.61) | 1.11 | 104 |
+| Dashboard | encoded, 16 | Changed | 1.23 (1.10 to 1.73) | 1.44 | 124 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| List | encoded, 1 | First | 4.01 (3.78 to 6.40) | 6.06 | 54 |
+| List | encoded, 1 | Same | 3.62 (3.39 to 5.95) | 4.71 | 0 |
+| List | encoded, 1 | Scroll | 4.10 (3.53 to 7.52) | 5.31 | 0 |
+| List | encoded, 1 | Changed | 5.15 (4.51 to 8.21) | 7.46 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| List | skia, 1 | First | 6.14 (5.54 to 10.13) | 9.13 | 0 |
+| List | skia, 1 | Same | 5.07 (4.46 to 8.59) | 7.42 | 0 |
+| List | skia, 1 | Scroll | 5.50 (4.47 to 8.94) | 8.16 | 80 |
+| List | skia, 1 | Changed | 7.21 (6.17 to 12.24) | 9.78 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| List | ours, 1 | First | 4.18 (3.92 to 6.63) | 6.15 | 45 |
+| List | ours, 1 | Same | 3.80 (3.56 to 6.45) | 5.83 | 0 |
+| List | ours, 1 | Scroll | 4.26 (3.70 to 7.32) | 5.83 | 0 |
+| List | ours, 1 | Changed | 5.16 (4.61 to 8.10) | 6.34 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| List | encoded, 16 | First | 1.04 (0.66 to 3.94) | 1.39 | 260 |
+| List | encoded, 16 | Same | 0.63 (0.59 to 1.00) | 0.76 | 5 |
+| List | encoded, 16 | Scroll | 0.70 (0.59 to 1.11) | 0.83 | 0 |
+| List | encoded, 16 | Changed | 0.91 (0.81 to 1.49) | 1.08 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Icons | encoded, 1 | First | 12.28 (11.62 to 21.86) | 19.11 | 509 |
+| Icons | encoded, 1 | Same | 12.25 (11.61 to 19.09) | 18.18 | 0 |
+| Icons | encoded, 1 | Scroll | 6.82 (1.95 to 18.14) | 13.28 | 0 |
+| Icons | encoded, 1 | Changed | 16.51 (15.51 to 24.20) | 22.39 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Icons | skia, 1 | First | 15.63 (14.78 to 25.85) | 17.76 | 0 |
+| Icons | skia, 1 | Same | 15.40 (14.45 to 29.28) | 23.11 | 0 |
+| Icons | skia, 1 | Scroll | 8.18 (2.45 to 26.93) | 16.16 | 0 |
+| Icons | skia, 1 | Changed | 18.16 (16.96 to 28.97) | 19.78 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Icons | ours, 1 | First | 13.11 (12.05 to 20.03) | 19.27 | 555 |
+| Icons | ours, 1 | Same | 12.67 (12.13 to 18.82) | 12.91 | 0 |
+| Icons | ours, 1 | Scroll | 7.48 (2.20 to 19.13) | 12.42 | 0 |
+| Icons | ours, 1 | Changed | 16.88 (15.80 to 24.07) | 22.13 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Icons | encoded, 16 | First | 2.00 (1.86 to 3.04) | 2.46 | 560 |
+| Icons | encoded, 16 | Same | 1.97 (1.89 to 2.76) | 2.37 | 134 |
+| Icons | encoded, 16 | Scroll | 1.08 (0.35 to 2.46) | 1.93 | 0 |
+| Icons | encoded, 16 | Changed | 2.36 (2.18 to 3.18) | 2.76 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Map | encoded, 1 | First | 24.02 (23.48 to 36.49) | 31.56 | 0 |
+| Map | encoded, 1 | Same | 23.60 (23.30 to 32.69) | 25.02 | 0 |
+| Map | encoded, 1 | Scroll | 23.26 (22.43 to 32.76) | 30.28 | 0 |
+| Map | encoded, 1 | Changed | 26.62 (24.46 to 34.23) | 33.51 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Map | skia, 1 | First | 60.94 (57.85 to 90.54) | 78.32 | 0 |
+| Map | skia, 1 | Same | 58.29 (56.49 to 86.15) | 74.53 | 0 |
+| Map | skia, 1 | Scroll | 56.63 (54.76 to 75.39) | 62.65 | 0 |
+| Map | skia, 1 | Changed | 61.88 (60.45 to 83.46) | 76.26 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Map | ours, 1 | First | 24.38 (23.87 to 34.96) | 34.49 | 0 |
+| Map | ours, 1 | Same | 24.14 (23.69 to 34.55) | 32.02 | 0 |
+| Map | ours, 1 | Scroll | 23.59 (22.83 to 28.93) | 25.64 | 0 |
+| Map | ours, 1 | Changed | 25.43 (24.69 to 35.27) | 30.68 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Map | encoded, 16 | First | 3.56 (3.17 to 11.81) | 4.12 | 5,949 |
+| Map | encoded, 16 | Same | 3.02 (2.97 to 3.80) | 3.45 | 0 |
+| Map | encoded, 16 | Scroll | 3.01 (1.93 to 3.81) | 3.50 | 0 |
+| Map | encoded, 16 | Changed | 3.33 (3.01 to 4.21) | 3.74 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Moving shapes | encoded, 1 | First | 21.22 (20.53 to 45.40) | 30.91 | 692 |
+| Moving shapes | encoded, 1 | Same | 20.93 (20.44 to 30.99) | 25.89 | 0 |
+| Moving shapes | encoded, 1 | Scroll | 21.13 (20.69 to 28.57) | 21.73 | 0 |
+| Moving shapes | encoded, 1 | Changed | 32.01 (30.56 to 46.53) | 43.05 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Moving shapes | skia, 1 | First | 37.19 (35.32 to 59.32) | 50.36 | 0 |
+| Moving shapes | skia, 1 | Same | 36.65 (35.38 to 52.69) | 47.71 | 0 |
+| Moving shapes | skia, 1 | Scroll | 36.89 (35.96 to 50.62) | 38.41 | 112,006 |
+| Moving shapes | skia, 1 | Changed | 59.04 (56.20 to 83.86) | 74.39 | 112,000 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Moving shapes | ours, 1 | First | 21.50 (20.83 to 31.87) | 30.50 | 1,082 |
+| Moving shapes | ours, 1 | Same | 21.25 (20.90 to 28.74) | 22.41 | 0 |
+| Moving shapes | ours, 1 | Scroll | 21.56 (21.24 to 31.95) | 27.15 | 0 |
+| Moving shapes | ours, 1 | Changed | 32.45 (31.13 to 42.80) | 33.47 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Moving shapes | encoded, 16 | First | 3.44 (2.98 to 4.70) | 4.20 | 1,875 |
+| Moving shapes | encoded, 16 | Same | 3.03 (2.96 to 4.37) | 3.75 | 0 |
+| Moving shapes | encoded, 16 | Scroll | 4.06 (3.18 to 4.95) | 4.59 | 0 |
+| Moving shapes | encoded, 16 | Changed | 4.63 (4.29 to 6.04) | 5.66 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Editor | encoded, 1 | First | 1.75 (1.62 to 5.74) | 2.76 | 0 |
+| Editor | encoded, 1 | Same | 1.45 (1.33 to 2.91) | 2.37 | 0 |
+| Editor | encoded, 1 | Scroll | 1.53 (1.38 to 3.19) | 2.31 | 0 |
+| Editor | encoded, 1 | Changed | 2.09 (1.85 to 4.03) | 3.11 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Editor | skia, 1 | First | 2.64 (2.14 to 5.72) | 4.72 | 0 |
+| Editor | skia, 1 | Same | 2.00 (1.89 to 4.38) | 3.20 | 0 |
+| Editor | skia, 1 | Scroll | 2.00 (1.89 to 5.02) | 2.72 | 160 |
+| Editor | skia, 1 | Changed | 2.91 (2.16 to 7.94) | 4.71 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Editor | ours, 1 | First | 1.77 (1.60 to 3.00) | 2.76 | 0 |
+| Editor | ours, 1 | Same | 1.43 (1.31 to 2.89) | 2.23 | 0 |
+| Editor | ours, 1 | Scroll | 1.50 (1.33 to 2.92) | 2.45 | 0 |
+| Editor | ours, 1 | Changed | 1.96 (1.67 to 4.01) | 2.68 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Editor | encoded, 16 | First | 0.64 (0.46 to 3.01) | 1.75 | 11 |
+| Editor | encoded, 16 | Same | 0.39 (0.37 to 0.86) | 0.55 | 0 |
+| Editor | encoded, 16 | Scroll | 0.40 (0.38 to 0.88) | 0.59 | 0 |
+| Editor | encoded, 16 | Changed | 0.65 (0.52 to 1.30) | 0.86 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Page | encoded, 1 | First | 3.73 (3.59 to 8.44) | 5.46 | 0 |
+| Page | encoded, 1 | Same | 3.57 (3.38 to 6.06) | 4.76 | 0 |
+| Page | encoded, 1 | Scroll | 3.55 (2.65 to 5.47) | 4.32 | 0 |
+| Page | encoded, 1 | Changed | 4.61 (3.66 to 7.57) | 6.14 | 60,479 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Page | skia, 1 | First | 5.57 (5.19 to 10.00) | 9.11 | 0 |
+| Page | skia, 1 | Same | 5.32 (5.04 to 9.41) | 6.13 | 0 |
+| Page | skia, 1 | Scroll | 5.30 (3.93 to 9.98) | 8.38 | 0 |
+| Page | skia, 1 | Changed | 5.76 (5.23 to 10.05) | 7.68 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Page | ours, 1 | First | 4.03 (3.76 to 8.99) | 5.77 | 0 |
+| Page | ours, 1 | Same | 3.75 (3.56 to 5.94) | 4.49 | 0 |
+| Page | ours, 1 | Scroll | 3.74 (2.85 to 5.76) | 4.50 | 0 |
+| Page | ours, 1 | Changed | 4.71 (3.79 to 8.07) | 6.73 | 61,492 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Page | encoded, 16 | First | 1.58 (1.39 to 4.23) | 2.33 | 0 |
+| Page | encoded, 16 | Same | 1.25 (1.22 to 2.76) | 2.02 | 0 |
+| Page | encoded, 16 | Scroll | 1.27 (0.96 to 2.47) | 1.79 | 0 |
+| Page | encoded, 16 | Changed | 1.64 (1.29 to 2.87) | 2.24 | 73 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Cut pictures | encoded, 1 | First | 14.99 (14.37 to 21.83) | 21.59 | 112 |
+| Cut pictures | encoded, 1 | Same | 14.82 (14.32 to 21.27) | 15.86 | 0 |
+| Cut pictures | encoded, 1 | Scroll | 15.21 (14.51 to 22.27) | 18.88 | 0 |
+| Cut pictures | encoded, 1 | Changed | 17.14 (16.40 to 23.70) | 21.53 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Cut pictures | skia, 1 | First | 28.53 (28.01 to 40.91) | 32.48 | 0 |
+| Cut pictures | skia, 1 | Same | 28.51 (27.92 to 38.82) | 32.55 | 0 |
+| Cut pictures | skia, 1 | Scroll | 28.88 (27.90 to 41.21) | 34.78 | 8,960 |
+| Cut pictures | skia, 1 | Changed | 30.62 (30.03 to 45.76) | 38.03 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Cut pictures | ours, 1 | First | 14.76 (14.16 to 21.91) | 19.92 | 45 |
+| Cut pictures | ours, 1 | Same | 14.88 (14.33 to 20.91) | 19.83 | 0 |
+| Cut pictures | ours, 1 | Scroll | 15.06 (14.26 to 22.21) | 20.51 | 0 |
+| Cut pictures | ours, 1 | Changed | 16.86 (16.52 to 24.60) | 23.21 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Cut pictures | encoded, 16 | First | 1.86 (1.73 to 5.32) | 4.14 | 4 |
+| Cut pictures | encoded, 16 | Same | 1.85 (1.76 to 2.62) | 2.23 | 258 |
+| Cut pictures | encoded, 16 | Scroll | 1.90 (1.74 to 2.41) | 2.15 | 0 |
+| Cut pictures | encoded, 16 | Changed | 2.12 (1.95 to 2.59) | 2.40 | 8 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Fading rows | encoded, 1 | First | 8.79 (8.23 to 14.38) | 14.05 | 51 |
+| Fading rows | encoded, 1 | Same | 8.29 (7.98 to 13.78) | 9.72 | 0 |
+| Fading rows | encoded, 1 | Scroll | 9.86 (7.96 to 16.98) | 14.03 | 0 |
+| Fading rows | encoded, 1 | Changed | 10.90 (10.25 to 16.57) | 11.37 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Fading rows | skia, 1 | First | 11.03 (10.39 to 17.76) | 15.52 | 0 |
+| Fading rows | skia, 1 | Same | 10.30 (9.82 to 14.07) | 10.74 | 0 |
+| Fading rows | skia, 1 | Scroll | 10.24 (9.65 to 16.50) | 11.67 | 0 |
+| Fading rows | skia, 1 | Changed | 11.49 (10.68 to 18.94) | 15.41 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Fading rows | ours, 1 | First | 9.29 (8.75 to 14.72) | 14.34 | 131 |
+| Fading rows | ours, 1 | Same | 8.97 (8.48 to 14.39) | 13.43 | 0 |
+| Fading rows | ours, 1 | Scroll | 10.28 (8.42 to 15.40) | 11.46 | 0 |
+| Fading rows | ours, 1 | Changed | 11.31 (10.68 to 18.44) | 15.06 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Fading rows | encoded, 16 | First | 1.65 (1.26 to 11.87) | 11.31 | 954 |
+| Fading rows | encoded, 16 | Same | 1.23 (1.11 to 1.51) | 1.38 | 0 |
+| Fading rows | encoded, 16 | Scroll | 1.42 (1.17 to 2.01) | 1.56 | 0 |
+| Fading rows | encoded, 16 | Changed | 1.55 (1.39 to 2.20) | 1.69 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Small groups | encoded, 1 | First | 14.01 (13.43 to 22.38) | 19.09 | 0 |
+| Small groups | encoded, 1 | Same | 13.92 (13.41 to 21.34) | 16.15 | 0 |
+| Small groups | encoded, 1 | Scroll | 13.42 (12.39 to 18.51) | 14.40 | 0 |
+| Small groups | encoded, 1 | Changed | 14.54 (13.75 to 22.56) | 20.53 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Small groups | skia, 1 | First | 14.40 (13.81 to 24.22) | 15.07 | 0 |
+| Small groups | skia, 1 | Same | 14.43 (13.69 to 21.92) | 17.34 | 0 |
+| Small groups | skia, 1 | Scroll | 14.19 (12.84 to 24.39) | 20.67 | 11,200 |
+| Small groups | skia, 1 | Changed | 22.65 (18.54 to 28.71) | 27.41 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Small groups | ours, 1 | First | 14.33 (13.80 to 22.63) | 22.32 | 119 |
+| Small groups | ours, 1 | Same | 14.23 (13.80 to 20.81) | 14.50 | 0 |
+| Small groups | ours, 1 | Scroll | 13.95 (12.64 to 22.77) | 20.56 | 0 |
+| Small groups | ours, 1 | Changed | 14.73 (14.01 to 21.53) | 16.57 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Small groups | encoded, 16 | First | 1.93 (1.74 to 5.65) | 2.46 | 51 |
+| Small groups | encoded, 16 | Same | 1.87 (1.77 to 2.32) | 2.07 | 0 |
+| Small groups | encoded, 16 | Scroll | 1.84 (1.61 to 2.24) | 2.06 | 0 |
+| Small groups | encoded, 16 | Changed | 1.91 (1.69 to 2.45) | 2.14 | 64 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Nested layers | encoded, 1 | First | 6.04 (5.85 to 9.65) | 7.09 | 0 |
+| Nested layers | encoded, 1 | Same | 6.28 (5.86 to 9.90) | 9.32 | 0 |
+| Nested layers | encoded, 1 | Scroll | 6.07 (5.86 to 9.70) | 6.94 | 0 |
+| Nested layers | encoded, 1 | Changed | 6.46 (5.77 to 10.18) | 7.93 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Nested layers | skia, 1 | First | 45.48 (44.62 to 61.12) | 57.26 | 144 |
+| Nested layers | skia, 1 | Same | 45.56 (44.74 to 62.45) | 56.04 | 0 |
+| Nested layers | skia, 1 | Scroll | 45.64 (44.94 to 55.84) | 47.05 | 0 |
+| Nested layers | skia, 1 | Changed | 55.63 (45.57 to 68.06) | 64.07 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Nested layers | ours, 1 | First | 5.98 (5.77 to 9.73) | 7.72 | 0 |
+| Nested layers | ours, 1 | Same | 6.06 (5.76 to 10.01) | 8.75 | 0 |
+| Nested layers | ours, 1 | Scroll | 6.20 (5.77 to 9.96) | 8.53 | 0 |
+| Nested layers | ours, 1 | Changed | 6.25 (5.50 to 10.02) | 6.94 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Nested layers | encoded, 16 | First | 0.84 (0.75 to 1.52) | 0.92 | 4 |
+| Nested layers | encoded, 16 | Same | 0.84 (0.76 to 1.03) | 0.90 | 0 |
+| Nested layers | encoded, 16 | Scroll | 0.84 (0.76 to 1.12) | 0.92 | 0 |
+| Nested layers | encoded, 16 | Changed | 0.92 (0.75 to 1.32) | 1.05 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blended cards | encoded, 1 | First | 10.64 (10.19 to 17.06) | 16.66 | 67 |
+| Blended cards | encoded, 1 | Same | 10.60 (10.16 to 16.48) | 13.86 | 0 |
+| Blended cards | encoded, 1 | Scroll | 11.21 (9.93 to 15.31) | 11.77 | 0 |
+| Blended cards | encoded, 1 | Changed | 11.85 (11.11 to 19.16) | 16.69 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blended cards | skia, 1 | First | 10.09 (8.04 to 14.31) | 12.91 | 0 |
+| Blended cards | skia, 1 | Same | 8.45 (7.80 to 13.77) | 9.81 | 0 |
+| Blended cards | skia, 1 | Scroll | 8.25 (7.60 to 13.93) | 10.22 | 1,344 |
+| Blended cards | skia, 1 | Changed | 9.15 (8.23 to 15.30) | 11.28 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blended cards | ours, 1 | First | 10.96 (10.37 to 17.06) | 16.82 | 70 |
+| Blended cards | ours, 1 | Same | 10.96 (10.54 to 17.09) | 13.02 | 0 |
+| Blended cards | ours, 1 | Scroll | 11.68 (10.37 to 18.11) | 14.30 | 0 |
+| Blended cards | ours, 1 | Changed | 12.16 (11.55 to 19.12) | 17.24 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blended cards | encoded, 16 | First | 1.45 (1.30 to 4.97) | 3.86 | 0 |
+| Blended cards | encoded, 16 | Same | 1.44 (1.33 to 1.86) | 1.55 | 0 |
+| Blended cards | encoded, 16 | Scroll | 1.54 (1.34 to 1.83) | 1.67 | 0 |
+| Blended cards | encoded, 16 | Changed | 1.58 (1.41 to 1.84) | 1.69 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Shadows | encoded, 1 | First | 35.24 (34.80 to 44.12) | 38.33 | 0 |
+| Shadows | encoded, 1 | Same | 35.09 (34.79 to 45.93) | 39.92 | 0 |
+| Shadows | encoded, 1 | Scroll | 34.87 (34.07 to 40.00) | 35.62 | 0 |
+| Shadows | encoded, 1 | Changed | 35.43 (34.48 to 43.93) | 38.14 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Shadows | skia, 1 | First | 18.44 (17.98 to 31.09) | 19.00 | 0 |
+| Shadows | skia, 1 | Same | 18.38 (18.06 to 27.59) | 22.01 | 0 |
+| Shadows | skia, 1 | Scroll | 18.36 (17.54 to 30.49) | 20.58 | 0 |
+| Shadows | skia, 1 | Changed | 21.20 (19.23 to 31.28) | 22.39 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Shadows | ours, 1 | First | 39.54 (39.16 to 51.42) | 46.24 | 0 |
+| Shadows | ours, 1 | Same | 39.34 (39.08 to 49.78) | 42.92 | 0 |
+| Shadows | ours, 1 | Scroll | 39.68 (38.48 to 49.13) | 46.41 | 0 |
+| Shadows | ours, 1 | Changed | 39.38 (38.52 to 50.84) | 50.08 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Shadows | encoded, 16 | First | 4.59 (3.94 to 5.16) | 4.87 | 0 |
+| Shadows | encoded, 16 | Same | 4.61 (4.07 to 5.18) | 4.90 | 0 |
+| Shadows | encoded, 16 | Scroll | 4.52 (3.98 to 5.18) | 4.87 | 0 |
+| Shadows | encoded, 16 | Changed | 4.61 (3.91 to 5.41) | 4.95 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Soft icons | encoded, 1 | First | 25.03 (24.54 to 38.91) | 30.98 | 0 |
+| Soft icons | encoded, 1 | Same | 25.09 (24.49 to 38.00) | 29.69 | 0 |
+| Soft icons | encoded, 1 | Scroll | 24.05 (22.26 to 30.32) | 25.70 | 0 |
+| Soft icons | encoded, 1 | Changed | 25.13 (24.04 to 37.99) | 35.22 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Soft icons | skia, 1 | First | 14.50 (13.90 to 21.79) | 15.71 | 0 |
+| Soft icons | skia, 1 | Same | 14.44 (13.90 to 21.40) | 16.57 | 0 |
+| Soft icons | skia, 1 | Scroll | 14.34 (12.72 to 23.01) | 20.14 | 22,400 |
+| Soft icons | skia, 1 | Changed | 15.07 (14.36 to 22.70) | 15.71 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Soft icons | ours, 1 | First | 27.49 (26.62 to 41.12) | 31.86 | 0 |
+| Soft icons | ours, 1 | Same | 27.43 (26.91 to 38.44) | 31.65 | 0 |
+| Soft icons | ours, 1 | Scroll | 26.68 (24.46 to 30.50) | 29.06 | 0 |
+| Soft icons | ours, 1 | Changed | 28.71 (26.54 to 37.92) | 34.51 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Soft icons | encoded, 16 | First | 13.14 (11.87 to 22.49) | 21.06 | 689 |
+| Soft icons | encoded, 16 | Same | 12.61 (11.77 to 17.46) | 16.73 | 273 |
+| Soft icons | encoded, 16 | Scroll | 12.10 (10.71 to 16.45) | 14.46 | 0 |
+| Soft icons | encoded, 16 | Changed | 12.65 (11.94 to 15.88) | 14.29 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blurred window | encoded, 1 | First | 68.91 (66.93 to 205.22) | 110.66 | 0 |
+| Blurred window | encoded, 1 | Same | 67.57 (66.74 to 104.75) | 77.72 | 0 |
+| Blurred window | encoded, 1 | Scroll | 67.42 (66.65 to 81.32) | 71.92 | 34 |
+| Blurred window | encoded, 1 | Changed | 54.10 (53.68 to 77.83) | 73.11 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blurred window | skia, 1 | First | 53.49 (50.89 to 60.92) | 58.47 | 0 |
+| Blurred window | skia, 1 | Same | 54.35 (52.85 to 61.76) | 59.77 | 0 |
+| Blurred window | skia, 1 | Scroll | 54.70 (52.11 to 66.32) | 60.79 | 672 |
+| Blurred window | skia, 1 | Changed | 53.83 (52.20 to 69.44) | 59.26 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blurred window | ours, 1 | First | 62.78 (59.24 to 109.08) | 95.75 | 0 |
+| Blurred window | ours, 1 | Same | 59.49 (58.74 to 86.65) | 73.52 | 0 |
+| Blurred window | ours, 1 | Scroll | 59.25 (58.51 to 74.31) | 70.58 | 30 |
+| Blurred window | ours, 1 | Changed | 54.84 (53.91 to 65.94) | 62.15 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blurred window | encoded, 16 | First | 12.34 (11.70 to 15.16) | 14.67 | 4,891 |
+| Blurred window | encoded, 16 | Same | 12.11 (11.61 to 13.63) | 12.62 | 24 |
+| Blurred window | encoded, 16 | Scroll | 12.32 (11.64 to 13.68) | 12.70 | 657 |
+| Blurred window | encoded, 16 | Changed | 10.91 (9.97 to 12.74) | 12.45 | 23 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Glass cards | encoded, 1 | First | 44.55 (42.50 to 163.73) | 110.00 | 0 |
+| Glass cards | encoded, 1 | Same | 43.06 (42.11 to 63.86) | 49.50 | 0 |
+| Glass cards | encoded, 1 | Scroll | 42.69 (40.53 to 55.40) | 46.94 | 1,768 |
+| Glass cards | encoded, 1 | Changed | 41.83 (40.47 to 54.87) | 53.64 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Glass cards | skia, 1 | First | 49.71 (48.68 to 61.25) | 57.95 | 0 |
+| Glass cards | skia, 1 | Same | 49.28 (48.56 to 68.39) | 58.63 | 0 |
+| Glass cards | skia, 1 | Scroll | 49.61 (47.09 to 60.66) | 58.29 | 1,152 |
+| Glass cards | skia, 1 | Changed | 49.83 (48.52 to 70.62) | 60.12 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Glass cards | ours, 1 | First | 45.86 (44.61 to 66.26) | 59.19 | 0 |
+| Glass cards | ours, 1 | Same | 45.87 (44.94 to 59.39) | 49.80 | 0 |
+| Glass cards | ours, 1 | Scroll | 45.64 (43.64 to 54.12) | 52.00 | 1,889 |
+| Glass cards | ours, 1 | Changed | 52.53 (43.34 to 63.42) | 60.78 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Glass cards | encoded, 16 | First | 6.48 (6.02 to 36.09) | 32.96 | 621 |
+| Glass cards | encoded, 16 | Same | 6.29 (6.01 to 8.28) | 7.09 | 629 |
+| Glass cards | encoded, 16 | Scroll | 5.76 (4.91 to 7.65) | 6.69 | 877 |
+| Glass cards | encoded, 16 | Changed | 6.60 (5.74 to 9.46) | 8.33 | 14 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Seamless map | encoded, 1 | First | 60.78 (58.48 to 80.60) | 69.89 | 0 |
+| Seamless map | encoded, 1 | Same | 58.93 (58.02 to 87.40) | 65.95 | 0 |
+| Seamless map | encoded, 1 | Scroll | 57.57 (55.74 to 72.57) | 64.00 | 0 |
+| Seamless map | encoded, 1 | Changed | 61.08 (60.45 to 78.32) | 64.28 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Seamless map | skia, 1 | First | 59.81 (57.65 to 82.77) | 69.98 | 0 |
+| Seamless map | skia, 1 | Same | 58.12 (56.45 to 78.25) | 64.77 | 0 |
+| Seamless map | skia, 1 | Scroll | 56.95 (54.35 to 86.04) | 73.50 | 0 |
+| Seamless map | skia, 1 | Changed | 60.64 (58.77 to 80.79) | 66.48 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Seamless map | ours, 1 | First | 60.94 (59.44 to 80.89) | 66.98 | 0 |
+| Seamless map | ours, 1 | Same | 60.03 (58.84 to 89.62) | 73.00 | 0 |
+| Seamless map | ours, 1 | Scroll | 58.64 (56.48 to 82.35) | 70.39 | 0 |
+| Seamless map | ours, 1 | Changed | 61.64 (60.84 to 80.47) | 66.37 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Seamless map | encoded, 16 | First | 7.41 (6.83 to 10.25) | 7.93 | 5,018 |
+| Seamless map | encoded, 16 | Same | 7.14 (6.61 to 7.86) | 7.52 | 0 |
+| Seamless map | encoded, 16 | Scroll | 6.94 (4.38 to 8.19) | 7.43 | 27 |
+| Seamless map | encoded, 16 | Changed | 7.48 (6.86 to 8.29) | 7.95 | 30 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web article | encoded, 1 | First | 3.64 (2.97 to 9.45) | 5.34 | 3,104 |
+| Web article | encoded, 1 | Same | 2.93 (2.73 to 4.78) | 3.58 | 0 |
+| Web article | encoded, 1 | Scroll | 2.62 (2.19 to 4.70) | 3.74 | 0 |
+| Web article | encoded, 1 | ScrollByParts | 3.03 (2.20 to 13.51) | 9.94 | 0 |
+| Web article | encoded, 1 | Changed | 3.44 (2.82 to 5.98) | 5.23 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web article | skia, 1 | First | 3.86 (3.59 to 7.05) | 6.27 | 2 |
+| Web article | skia, 1 | Same | 3.67 (3.46 to 7.07) | 4.41 | 0 |
+| Web article | skia, 1 | Scroll | 2.80 (2.20 to 5.68) | 3.96 | 80 |
+| Web article | skia, 1 | ScrollByParts | 2.70 (2.19 to 15.40) | 11.36 | 80 |
+| Web article | skia, 1 | Changed | 5.79 (2.12 to 10.26) | 9.07 | 80 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web article | ours, 1 | First | 3.40 (2.79 to 7.29) | 4.69 | 3,104 |
+| Web article | ours, 1 | Same | 2.81 (2.54 to 4.83) | 4.15 | 0 |
+| Web article | ours, 1 | Scroll | 2.43 (2.07 to 4.35) | 3.13 | 0 |
+| Web article | ours, 1 | ScrollByParts | 3.32 (2.09 to 11.28) | 8.59 | 0 |
+| Web article | ours, 1 | Changed | 3.19 (2.63 to 5.13) | 4.57 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web article | encoded, 16 | First | 0.82 (0.45 to 3.71) | 1.36 | 3,104 |
+| Web article | encoded, 16 | Same | 0.45 (0.43 to 0.85) | 0.59 | 0 |
+| Web article | encoded, 16 | Scroll | 0.42 (0.37 to 0.91) | 0.55 | 0 |
+| Web article | encoded, 16 | ScrollByParts | 0.50 (0.37 to 1.96) | 1.15 | 0 |
+| Web article | encoded, 16 | Changed | 0.50 (0.43 to 0.91) | 0.62 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web shop | encoded, 1 | First | 38.95 (34.27 to 76.73) | 63.90 | 9,610 |
+| Web shop | encoded, 1 | Same | 34.24 (33.55 to 47.05) | 42.35 | 3 |
+| Web shop | encoded, 1 | Scroll | 31.72 (30.21 to 38.67) | 36.40 | 772 |
+| Web shop | encoded, 1 | ScrollByParts | 38.91 (35.85 to 54.03) | 47.67 | 44 |
+| Web shop | encoded, 1 | Changed | 34.52 (33.99 to 39.88) | 35.63 | 8 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web shop | skia, 1 | First | 53.62 (52.88 to 69.10) | 66.59 | 352 |
+| Web shop | skia, 1 | Same | 52.16 (51.54 to 58.26) | 55.72 | 0 |
+| Web shop | skia, 1 | Scroll | 48.83 (44.89 to 68.44) | 60.57 | 7,816 |
+| Web shop | skia, 1 | ScrollByParts | 98.92 (97.75 to 115.13) | 113.77 | 7,816 |
+| Web shop | skia, 1 | Changed | 53.85 (52.34 to 82.35) | 82.12 | 7,842 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web shop | ours, 1 | First | 31.91 (27.61 to 59.77) | 58.53 | 9,336 |
+| Web shop | ours, 1 | Same | 27.81 (27.39 to 41.46) | 30.26 | 2 |
+| Web shop | ours, 1 | Scroll | 26.06 (24.05 to 36.70) | 30.85 | 273 |
+| Web shop | ours, 1 | ScrollByParts | 31.10 (29.85 to 41.81) | 37.80 | 36 |
+| Web shop | ours, 1 | Changed | 28.63 (27.51 to 41.08) | 34.31 | 7 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web shop | encoded, 16 | First | 5.54 (3.89 to 14.81) | 12.75 | 9,470 |
+| Web shop | encoded, 16 | Same | 4.09 (3.61 to 4.45) | 4.23 | 48 |
+| Web shop | encoded, 16 | Scroll | 3.80 (3.18 to 4.42) | 4.17 | 93 |
+| Web shop | encoded, 16 | ScrollByParts | 4.30 (3.51 to 5.10) | 4.83 | 52 |
+| Web shop | encoded, 16 | Changed | 4.15 (3.74 to 4.47) | 4.32 | 23 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web tables | encoded, 1 | First | 11.63 (8.03 to 26.63) | 19.28 | 6,548 |
+| Web tables | encoded, 1 | Same | 8.22 (7.91 to 12.23) | 9.72 | 0 |
+| Web tables | encoded, 1 | Scroll | 8.85 (8.21 to 12.92) | 11.77 | 21 |
+| Web tables | encoded, 1 | ScrollByParts | 8.80 (8.16 to 13.13) | 12.31 | 21 |
+| Web tables | encoded, 1 | Changed | 8.26 (7.87 to 11.51) | 8.73 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web tables | skia, 1 | First | 11.39 (10.51 to 20.72) | 18.90 | 5 |
+| Web tables | skia, 1 | Same | 10.85 (10.15 to 17.52) | 13.27 | 0 |
+| Web tables | skia, 1 | Scroll | 11.69 (10.43 to 20.83) | 18.66 | 1,152 |
+| Web tables | skia, 1 | ScrollByParts | 11.48 (10.61 to 19.07) | 17.41 | 1,152 |
+| Web tables | skia, 1 | Changed | 11.28 (10.37 to 16.94) | 13.10 | 1,152 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web tables | ours, 1 | First | 12.98 (8.86 to 55.25) | 30.92 | 6,548 |
+| Web tables | ours, 1 | Same | 8.97 (8.63 to 13.17) | 9.70 | 0 |
+| Web tables | ours, 1 | Scroll | 9.41 (8.69 to 13.37) | 10.81 | 24 |
+| Web tables | ours, 1 | ScrollByParts | 9.43 (8.79 to 13.58) | 12.09 | 24 |
+| Web tables | ours, 1 | Changed | 9.03 (8.62 to 11.98) | 9.36 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web tables | encoded, 16 | First | 2.40 (1.44 to 13.59) | 4.49 | 7,154 |
+| Web tables | encoded, 16 | Same | 1.35 (1.28 to 1.84) | 1.55 | 0 |
+| Web tables | encoded, 16 | Scroll | 1.49 (1.30 to 2.10) | 1.71 | 0 |
+| Web tables | encoded, 16 | ScrollByParts | 1.53 (1.34 to 2.13) | 1.86 | 0 |
+| Web tables | encoded, 16 | Changed | 1.37 (1.30 to 1.82) | 1.57 | 23 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web feed | encoded, 1 | First | 16.48 (14.71 to 57.17) | 55.26 | 5,760 |
+| Web feed | encoded, 1 | Same | 14.81 (14.37 to 20.36) | 15.20 | 0 |
+| Web feed | encoded, 1 | Scroll | 17.18 (14.94 to 24.96) | 20.62 | 11 |
+| Web feed | encoded, 1 | ScrollByParts | 17.24 (15.86 to 26.31) | 23.99 | 11 |
+| Web feed | encoded, 1 | Changed | 15.76 (14.45 to 22.80) | 17.40 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web feed | skia, 1 | First | 22.35 (21.49 to 32.77) | 31.73 | 162 |
+| Web feed | skia, 1 | Same | 22.17 (21.52 to 29.28) | 24.21 | 0 |
+| Web feed | skia, 1 | Scroll | 24.84 (23.04 to 31.80) | 28.95 | 160 |
+| Web feed | skia, 1 | ScrollByParts | 24.91 (22.67 to 35.86) | 32.42 | 160 |
+| Web feed | skia, 1 | Changed | 22.67 (21.39 to 29.41) | 24.29 | 160 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web feed | ours, 1 | First | 14.19 (12.59 to 62.53) | 55.69 | 5,903 |
+| Web feed | ours, 1 | Same | 13.00 (12.52 to 18.49) | 14.77 | 0 |
+| Web feed | ours, 1 | Scroll | 14.00 (12.95 to 20.26) | 17.79 | 12 |
+| Web feed | ours, 1 | ScrollByParts | 14.08 (13.17 to 19.91) | 16.48 | 12 |
+| Web feed | ours, 1 | Changed | 14.38 (12.58 to 20.06) | 17.32 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web feed | encoded, 16 | First | 5.40 (2.59 to 17.10) | 7.01 | 5,885 |
+| Web feed | encoded, 16 | Same | 2.40 (2.24 to 2.86) | 2.59 | 7 |
+| Web feed | encoded, 16 | Scroll | 2.60 (2.11 to 3.28) | 2.99 | 0 |
+| Web feed | encoded, 16 | ScrollByParts | 2.64 (2.14 to 3.23) | 3.04 | 0 |
+| Web feed | encoded, 16 | Changed | 2.58 (2.30 to 3.10) | 2.80 | 20 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web animations | encoded, 1 | First | 64.86 (53.89 to 264.07) | 143.02 | 752 |
+| Web animations | encoded, 1 | Same | 54.44 (53.84 to 81.02) | 65.60 | 0 |
+| Web animations | encoded, 1 | Scroll | 58.48 (48.74 to 69.69) | 65.16 | 7,288 |
+| Web animations | encoded, 1 | ScrollByParts | 59.93 (56.60 to 70.11) | 67.12 | 0 |
+| Web animations | encoded, 1 | Changed | 61.70 (51.12 to 80.00) | 66.79 | 226,619 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web animations | skia, 1 | First | 64.00 (60.20 to 84.09) | 71.87 | 397 |
+| Web animations | skia, 1 | Same | 62.67 (61.64 to 81.66) | 74.43 | 0 |
+| Web animations | skia, 1 | Scroll | 61.41 (58.61 to 80.20) | 73.05 | 2,848 |
+| Web animations | skia, 1 | ScrollByParts | 106.81 (105.35 to 123.59) | 120.43 | 2,848 |
+| Web animations | skia, 1 | Changed | 68.03 (57.75 to 90.59) | 76.25 | 1,126 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web animations | ours, 1 | First | 76.87 (54.05 to 330.46) | 190.32 | 883 |
+| Web animations | ours, 1 | Same | 53.23 (52.67 to 77.01) | 66.36 | 0 |
+| Web animations | ours, 1 | Scroll | 50.30 (46.69 to 59.34) | 52.95 | 10,656 |
+| Web animations | ours, 1 | ScrollByParts | 58.29 (56.18 to 71.05) | 63.79 | 0 |
+| Web animations | ours, 1 | Changed | 60.64 (47.41 to 72.17) | 68.79 | 221,522 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web animations | encoded, 16 | First | 8.84 (7.57 to 17.07) | 16.12 | 1,429 |
+| Web animations | encoded, 16 | Same | 7.84 (6.98 to 8.90) | 8.25 | 43 |
+| Web animations | encoded, 16 | Scroll | 5.95 (4.15 to 9.41) | 8.01 | 1,445 |
+| Web animations | encoded, 16 | ScrollByParts | 6.80 (4.68 to 9.05) | 8.49 | 22 |
+| Web animations | encoded, 16 | Changed | 8.80 (6.46 to 10.66) | 9.59 | 146,219 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web game | encoded, 1 | First | 26.12 (20.93 to 116.06) | 82.95 | 5,212 |
+| Web game | encoded, 1 | Same | 21.33 (20.91 to 30.26) | 25.79 | 2 |
+| Web game | encoded, 1 | Scroll | 11.49 (4.78 to 28.50) | 20.16 | 11 |
+| Web game | encoded, 1 | ScrollByParts | 23.80 (20.06 to 29.60) | 25.59 | 21 |
+| Web game | encoded, 1 | Changed | 21.29 (20.73 to 31.25) | 27.96 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web game | skia, 1 | First | 25.31 (24.62 to 39.43) | 38.68 | 0 |
+| Web game | skia, 1 | Same | 25.26 (24.69 to 37.97) | 33.30 | 0 |
+| Web game | skia, 1 | Scroll | 18.33 (9.39 to 36.10) | 24.65 | 888 |
+| Web game | skia, 1 | ScrollByParts | 27.70 (22.40 to 38.87) | 29.19 | 888 |
+| Web game | skia, 1 | Changed | 25.29 (24.62 to 37.93) | 34.77 | 888 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web game | ours, 1 | First | 27.92 (22.84 to 171.14) | 35.30 | 5,212 |
+| Web game | ours, 1 | Same | 23.25 (22.60 to 31.31) | 28.21 | 2 |
+| Web game | ours, 1 | Scroll | 12.94 (5.94 to 28.12) | 21.76 | 12 |
+| Web game | ours, 1 | ScrollByParts | 22.33 (16.74 to 28.14) | 25.00 | 19 |
+| Web game | ours, 1 | Changed | 22.99 (22.53 to 30.57) | 25.11 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web game | encoded, 16 | First | 3.03 (2.61 to 7.03) | 6.67 | 5,238 |
+| Web game | encoded, 16 | Same | 2.80 (2.47 to 3.08) | 2.93 | 0 |
+| Web game | encoded, 16 | Scroll | 1.65 (0.58 to 3.38) | 2.88 | 0 |
+| Web game | encoded, 16 | ScrollByParts | 2.53 (1.44 to 3.78) | 3.45 | 59 |
+| Web game | encoded, 16 | Changed | 2.83 (2.49 to 3.37) | 2.96 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Dashboard | encoded, 1 | First | 8.95 (8.57 to 15.55) | 11.22 | 0 |
+| Dashboard | encoded, 1 | Same | 10.09 (8.49 to 13.70) | 13.20 | 0 |
+| Dashboard | encoded, 1 | Scroll | 4.98 (1.03 to 9.21) | 8.76 | 0 |
+| Dashboard | encoded, 1 | Changed | 9.32 (8.71 to 13.67) | 10.90 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Dashboard | skia, 1 | First | 17.80 (17.34 to 27.13) | 22.95 | 0 |
+| Dashboard | skia, 1 | Same | 17.67 (17.30 to 26.79) | 21.59 | 0 |
+| Dashboard | skia, 1 | Scroll | 10.48 (2.91 to 17.77) | 15.77 | 672 |
+| Dashboard | skia, 1 | Changed | 24.66 (19.67 to 32.23) | 31.19 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Dashboard | ours, 1 | First | 9.15 (8.55 to 16.11) | 12.88 | 0 |
+| Dashboard | ours, 1 | Same | 8.97 (8.52 to 12.63) | 12.03 | 0 |
+| Dashboard | ours, 1 | Scroll | 5.39 (1.47 to 12.53) | 11.56 | 0 |
+| Dashboard | ours, 1 | Changed | 9.34 (8.58 to 13.24) | 12.94 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Dashboard | encoded, 16 | First | 1.22 (1.05 to 3.90) | 2.42 | 100 |
+| Dashboard | encoded, 16 | Same | 1.09 (1.05 to 1.70) | 1.21 | 0 |
+| Dashboard | encoded, 16 | Scroll | 0.79 (0.24 to 1.30) | 1.13 | 30 |
+| Dashboard | encoded, 16 | Changed | 1.21 (1.09 to 1.65) | 1.36 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| List | encoded, 1 | First | 4.09 (3.79 to 6.29) | 6.11 | 52 |
+| List | encoded, 1 | Same | 3.63 (3.42 to 5.97) | 5.50 | 0 |
+| List | encoded, 1 | Scroll | 4.09 (3.52 to 6.54) | 5.01 | 0 |
+| List | encoded, 1 | Changed | 5.14 (4.66 to 8.28) | 6.83 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| List | skia, 1 | First | 5.81 (5.39 to 8.91) | 7.66 | 0 |
+| List | skia, 1 | Same | 4.99 (4.48 to 9.05) | 8.41 | 0 |
+| List | skia, 1 | Scroll | 4.95 (4.45 to 8.16) | 7.66 | 80 |
+| List | skia, 1 | Changed | 7.63 (5.97 to 11.94) | 10.56 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| List | ours, 1 | First | 4.57 (3.90 to 6.51) | 6.28 | 52 |
+| List | ours, 1 | Same | 3.73 (3.55 to 6.08) | 5.57 | 0 |
+| List | ours, 1 | Scroll | 4.48 (3.68 to 7.85) | 6.91 | 0 |
+| List | ours, 1 | Changed | 5.18 (4.72 to 8.18) | 7.03 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| List | encoded, 16 | First | 0.98 (0.66 to 3.39) | 1.17 | 36 |
+| List | encoded, 16 | Same | 0.63 (0.60 to 0.96) | 0.78 | 0 |
+| List | encoded, 16 | Scroll | 0.70 (0.60 to 1.09) | 0.83 | 0 |
+| List | encoded, 16 | Changed | 0.94 (0.81 to 1.50) | 1.16 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Icons | encoded, 1 | First | 12.24 (11.59 to 19.31) | 18.39 | 1,165 |
+| Icons | encoded, 1 | Same | 11.96 (11.59 to 16.79) | 12.36 | 0 |
+| Icons | encoded, 1 | Scroll | 7.63 (1.90 to 17.51) | 12.02 | 0 |
+| Icons | encoded, 1 | Changed | 16.44 (15.01 to 23.68) | 20.25 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Icons | skia, 1 | First | 15.59 (14.67 to 28.63) | 22.90 | 0 |
+| Icons | skia, 1 | Same | 15.46 (14.56 to 27.05) | 17.08 | 0 |
+| Icons | skia, 1 | Scroll | 8.30 (2.54 to 21.42) | 16.65 | 0 |
+| Icons | skia, 1 | Changed | 18.47 (17.53 to 33.11) | 25.65 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Icons | ours, 1 | First | 12.45 (11.82 to 20.44) | 14.78 | 580 |
+| Icons | ours, 1 | Same | 12.29 (11.84 to 19.55) | 17.37 | 0 |
+| Icons | ours, 1 | Scroll | 7.18 (1.97 to 12.79) | 11.63 | 0 |
+| Icons | ours, 1 | Changed | 16.68 (15.48 to 23.69) | 21.54 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Icons | encoded, 16 | First | 2.02 (1.86 to 2.90) | 2.45 | 608 |
+| Icons | encoded, 16 | Same | 1.93 (1.88 to 2.73) | 2.30 | 0 |
+| Icons | encoded, 16 | Scroll | 1.10 (0.35 to 2.50) | 1.92 | 75 |
+| Icons | encoded, 16 | Changed | 2.58 (2.18 to 3.14) | 2.86 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Map | encoded, 1 | First | 23.66 (22.83 to 36.12) | 30.65 | 0 |
+| Map | encoded, 1 | Same | 23.13 (22.87 to 28.93) | 23.86 | 0 |
+| Map | encoded, 1 | Scroll | 22.69 (22.04 to 30.96) | 26.36 | 0 |
+| Map | encoded, 1 | Changed | 24.53 (23.95 to 36.81) | 28.58 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Map | skia, 1 | First | 59.42 (57.80 to 98.65) | 66.18 | 0 |
+| Map | skia, 1 | Same | 59.02 (56.79 to 84.55) | 78.77 | 0 |
+| Map | skia, 1 | Scroll | 56.83 (53.79 to 69.66) | 61.05 | 0 |
+| Map | skia, 1 | Changed | 62.60 (59.72 to 90.09) | 81.54 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Map | ours, 1 | First | 24.26 (23.45 to 35.09) | 30.11 | 0 |
+| Map | ours, 1 | Same | 23.91 (23.45 to 34.12) | 27.78 | 0 |
+| Map | ours, 1 | Scroll | 23.14 (22.57 to 33.47) | 26.98 | 0 |
+| Map | ours, 1 | Changed | 25.23 (24.63 to 34.73) | 27.08 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Map | encoded, 16 | First | 3.65 (3.19 to 7.04) | 4.02 | 8,830 |
+| Map | encoded, 16 | Same | 2.97 (2.90 to 3.86) | 3.40 | 0 |
+| Map | encoded, 16 | Scroll | 3.33 (2.05 to 3.93) | 3.65 | 0 |
+| Map | encoded, 16 | Changed | 3.26 (2.95 to 4.47) | 3.84 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Moving shapes | encoded, 1 | First | 21.29 (20.79 to 33.32) | 28.25 | 492 |
+| Moving shapes | encoded, 1 | Same | 21.01 (20.72 to 30.11) | 23.12 | 0 |
+| Moving shapes | encoded, 1 | Scroll | 21.27 (20.89 to 29.27) | 23.49 | 0 |
+| Moving shapes | encoded, 1 | Changed | 31.53 (30.35 to 46.67) | 37.26 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Moving shapes | skia, 1 | First | 38.03 (36.15 to 59.23) | 48.45 | 0 |
+| Moving shapes | skia, 1 | Same | 36.25 (34.91 to 57.31) | 50.59 | 0 |
+| Moving shapes | skia, 1 | Scroll | 37.63 (36.19 to 58.31) | 47.86 | 112,011 |
+| Moving shapes | skia, 1 | Changed | 58.91 (56.36 to 80.09) | 66.46 | 112,000 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Moving shapes | ours, 1 | First | 21.07 (20.60 to 31.34) | 25.62 | 942 |
+| Moving shapes | ours, 1 | Same | 21.08 (20.83 to 31.37) | 24.57 | 0 |
+| Moving shapes | ours, 1 | Scroll | 21.40 (20.94 to 29.31) | 22.87 | 0 |
+| Moving shapes | ours, 1 | Changed | 31.59 (30.89 to 37.47) | 33.54 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Moving shapes | encoded, 16 | First | 3.47 (2.99 to 12.83) | 4.33 | 1,699 |
+| Moving shapes | encoded, 16 | Same | 3.05 (2.99 to 4.61) | 3.74 | 0 |
+| Moving shapes | encoded, 16 | Scroll | 3.42 (3.17 to 4.88) | 4.27 | 0 |
+| Moving shapes | encoded, 16 | Changed | 4.56 (4.27 to 5.99) | 5.13 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Editor | encoded, 1 | First | 1.78 (1.60 to 3.09) | 2.74 | 0 |
+| Editor | encoded, 1 | Same | 1.45 (1.33 to 2.92) | 2.20 | 0 |
+| Editor | encoded, 1 | Scroll | 1.51 (1.35 to 2.77) | 2.07 | 0 |
+| Editor | encoded, 1 | Changed | 2.13 (1.82 to 5.15) | 3.37 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Editor | skia, 1 | First | 2.57 (2.19 to 5.72) | 4.12 | 0 |
+| Editor | skia, 1 | Same | 2.03 (1.89 to 4.37) | 3.31 | 0 |
+| Editor | skia, 1 | Scroll | 1.98 (1.84 to 3.75) | 2.72 | 160 |
+| Editor | skia, 1 | Changed | 2.91 (2.19 to 7.44) | 4.56 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Editor | ours, 1 | First | 1.77 (1.58 to 5.22) | 2.87 | 0 |
+| Editor | ours, 1 | Same | 1.44 (1.32 to 2.95) | 2.26 | 0 |
+| Editor | ours, 1 | Scroll | 1.49 (1.32 to 2.79) | 2.40 | 0 |
+| Editor | ours, 1 | Changed | 1.94 (1.70 to 3.48) | 2.71 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Editor | encoded, 16 | First | 0.60 (0.46 to 3.96) | 0.87 | 10 |
+| Editor | encoded, 16 | Same | 0.51 (0.37 to 0.99) | 0.68 | 0 |
+| Editor | encoded, 16 | Scroll | 0.40 (0.38 to 0.91) | 0.58 | 0 |
+| Editor | encoded, 16 | Changed | 0.64 (0.53 to 1.26) | 0.83 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Page | encoded, 1 | First | 3.65 (3.55 to 6.60) | 5.44 | 0 |
+| Page | encoded, 1 | Same | 3.51 (3.35 to 5.52) | 4.29 | 0 |
+| Page | encoded, 1 | Scroll | 3.48 (2.62 to 5.63) | 4.57 | 0 |
+| Page | encoded, 1 | Changed | 4.73 (3.87 to 7.59) | 6.05 | 61,788 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Page | skia, 1 | First | 5.59 (5.27 to 10.07) | 8.79 | 0 |
+| Page | skia, 1 | Same | 5.38 (5.09 to 9.91) | 7.33 | 0 |
+| Page | skia, 1 | Scroll | 5.24 (3.99 to 8.59) | 5.86 | 0 |
+| Page | skia, 1 | Changed | 5.83 (5.18 to 11.62) | 8.35 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Page | ours, 1 | First | 3.98 (3.71 to 8.81) | 5.59 | 0 |
+| Page | ours, 1 | Same | 3.70 (3.49 to 5.59) | 4.40 | 0 |
+| Page | ours, 1 | Scroll | 3.73 (2.76 to 5.62) | 4.73 | 0 |
+| Page | ours, 1 | Changed | 4.49 (3.65 to 7.37) | 5.37 | 58,417 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Page | encoded, 16 | First | 1.72 (1.51 to 5.55) | 2.48 | 0 |
+| Page | encoded, 16 | Same | 1.43 (1.39 to 2.78) | 2.04 | 0 |
+| Page | encoded, 16 | Scroll | 1.44 (1.10 to 2.80) | 2.04 | 0 |
+| Page | encoded, 16 | Changed | 1.67 (1.32 to 3.03) | 2.34 | 53 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Cut pictures | encoded, 1 | First | 14.55 (14.11 to 21.88) | 18.55 | 104 |
+| Cut pictures | encoded, 1 | Same | 14.56 (14.06 to 22.34) | 19.33 | 0 |
+| Cut pictures | encoded, 1 | Scroll | 14.88 (14.12 to 22.11) | 19.69 | 0 |
+| Cut pictures | encoded, 1 | Changed | 16.74 (16.38 to 25.22) | 21.07 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Cut pictures | skia, 1 | First | 28.98 (28.07 to 39.26) | 31.87 | 0 |
+| Cut pictures | skia, 1 | Same | 28.62 (27.97 to 34.62) | 29.39 | 0 |
+| Cut pictures | skia, 1 | Scroll | 29.06 (28.33 to 43.15) | 40.13 | 8,960 |
+| Cut pictures | skia, 1 | Changed | 30.99 (30.02 to 36.80) | 34.14 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Cut pictures | ours, 1 | First | 14.90 (14.19 to 21.99) | 20.83 | 110 |
+| Cut pictures | ours, 1 | Same | 14.58 (14.14 to 21.26) | 16.26 | 0 |
+| Cut pictures | ours, 1 | Scroll | 14.98 (14.18 to 21.34) | 18.44 | 0 |
+| Cut pictures | ours, 1 | Changed | 16.63 (16.24 to 24.24) | 18.25 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Cut pictures | encoded, 16 | First | 1.91 (1.74 to 5.59) | 2.44 | 272 |
+| Cut pictures | encoded, 16 | Same | 1.95 (1.75 to 2.50) | 2.24 | 4 |
+| Cut pictures | encoded, 16 | Scroll | 1.90 (1.77 to 2.45) | 2.22 | 0 |
+| Cut pictures | encoded, 16 | Changed | 2.10 (1.93 to 2.76) | 2.36 | 8 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Fading rows | encoded, 1 | First | 8.82 (8.29 to 14.44) | 12.65 | 109 |
+| Fading rows | encoded, 1 | Same | 8.46 (8.00 to 14.07) | 10.74 | 0 |
+| Fading rows | encoded, 1 | Scroll | 9.82 (7.95 to 15.76) | 10.74 | 0 |
+| Fading rows | encoded, 1 | Changed | 11.21 (10.46 to 18.00) | 16.18 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Fading rows | skia, 1 | First | 10.93 (10.37 to 17.08) | 13.64 | 0 |
+| Fading rows | skia, 1 | Same | 10.27 (9.77 to 16.68) | 11.31 | 0 |
+| Fading rows | skia, 1 | Scroll | 10.21 (9.56 to 17.07) | 15.55 | 0 |
+| Fading rows | skia, 1 | Changed | 11.33 (10.56 to 16.76) | 11.92 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Fading rows | ours, 1 | First | 9.41 (8.82 to 14.47) | 14.14 | 140 |
+| Fading rows | ours, 1 | Same | 8.88 (8.53 to 13.39) | 9.30 | 0 |
+| Fading rows | ours, 1 | Scroll | 10.42 (8.58 to 16.85) | 11.84 | 0 |
+| Fading rows | ours, 1 | Changed | 11.65 (10.89 to 18.74) | 17.29 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Fading rows | encoded, 16 | First | 1.67 (1.33 to 11.73) | 11.37 | 1,256 |
+| Fading rows | encoded, 16 | Same | 1.21 (1.11 to 1.66) | 1.35 | 0 |
+| Fading rows | encoded, 16 | Scroll | 1.40 (1.15 to 1.72) | 1.53 | 0 |
+| Fading rows | encoded, 16 | Changed | 1.53 (1.36 to 2.10) | 1.68 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Small groups | encoded, 1 | First | 13.91 (13.35 to 21.93) | 19.71 | 0 |
+| Small groups | encoded, 1 | Same | 13.83 (13.34 to 21.61) | 17.02 | 0 |
+| Small groups | encoded, 1 | Scroll | 14.05 (12.35 to 18.61) | 17.94 | 0 |
+| Small groups | encoded, 1 | Changed | 14.47 (13.78 to 21.78) | 17.43 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Small groups | skia, 1 | First | 14.39 (13.67 to 24.09) | 15.63 | 0 |
+| Small groups | skia, 1 | Same | 14.57 (13.76 to 23.55) | 19.60 | 0 |
+| Small groups | skia, 1 | Scroll | 13.83 (12.67 to 23.43) | 15.73 | 11,200 |
+| Small groups | skia, 1 | Changed | 19.02 (17.76 to 28.14) | 21.76 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Small groups | ours, 1 | First | 14.06 (13.48 to 22.41) | 21.53 | 0 |
+| Small groups | ours, 1 | Same | 14.01 (13.52 to 19.80) | 14.77 | 0 |
+| Small groups | ours, 1 | Scroll | 13.57 (12.61 to 19.70) | 17.57 | 0 |
+| Small groups | ours, 1 | Changed | 14.41 (13.85 to 20.29) | 15.15 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Small groups | encoded, 16 | First | 1.87 (1.74 to 6.92) | 3.66 | 56 |
+| Small groups | encoded, 16 | Same | 1.85 (1.70 to 2.33) | 2.06 | 0 |
+| Small groups | encoded, 16 | Scroll | 1.83 (1.61 to 2.20) | 2.03 | 0 |
+| Small groups | encoded, 16 | Changed | 1.97 (1.75 to 2.73) | 2.20 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Nested layers | encoded, 1 | First | 6.19 (5.93 to 9.64) | 8.72 | 0 |
+| Nested layers | encoded, 1 | Same | 7.58 (5.99 to 9.76) | 9.12 | 0 |
+| Nested layers | encoded, 1 | Scroll | 6.16 (5.93 to 9.57) | 6.71 | 0 |
+| Nested layers | encoded, 1 | Changed | 6.54 (5.96 to 10.32) | 8.06 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Nested layers | skia, 1 | First | 45.71 (44.97 to 55.63) | 51.62 | 140 |
+| Nested layers | skia, 1 | Same | 45.79 (44.88 to 60.75) | 55.61 | 0 |
+| Nested layers | skia, 1 | Scroll | 45.62 (44.57 to 65.02) | 50.64 | 0 |
+| Nested layers | skia, 1 | Changed | 55.49 (45.75 to 69.49) | 60.94 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Nested layers | ours, 1 | First | 6.14 (5.91 to 9.79) | 7.04 | 0 |
+| Nested layers | ours, 1 | Same | 6.15 (5.93 to 9.81) | 8.58 | 0 |
+| Nested layers | ours, 1 | Scroll | 6.23 (5.97 to 9.93) | 7.92 | 0 |
+| Nested layers | ours, 1 | Changed | 6.43 (5.79 to 10.59) | 7.72 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Nested layers | encoded, 16 | First | 0.84 (0.75 to 1.51) | 0.93 | 5 |
+| Nested layers | encoded, 16 | Same | 0.84 (0.76 to 1.06) | 0.91 | 0 |
+| Nested layers | encoded, 16 | Scroll | 0.84 (0.76 to 1.23) | 0.92 | 0 |
+| Nested layers | encoded, 16 | Changed | 0.91 (0.75 to 1.38) | 1.03 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blended cards | encoded, 1 | First | 10.81 (10.27 to 17.23) | 15.75 | 69 |
+| Blended cards | encoded, 1 | Same | 10.66 (10.18 to 16.69) | 12.18 | 0 |
+| Blended cards | encoded, 1 | Scroll | 11.29 (10.01 to 16.11) | 11.87 | 0 |
+| Blended cards | encoded, 1 | Changed | 11.91 (11.22 to 19.51) | 15.46 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blended cards | skia, 1 | First | 8.41 (7.84 to 14.38) | 10.78 | 0 |
+| Blended cards | skia, 1 | Same | 8.51 (7.86 to 14.09) | 12.56 | 0 |
+| Blended cards | skia, 1 | Scroll | 8.24 (7.63 to 14.11) | 8.94 | 1,344 |
+| Blended cards | skia, 1 | Changed | 9.20 (8.43 to 15.76) | 14.44 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blended cards | ours, 1 | First | 10.80 (10.29 to 17.44) | 16.63 | 68 |
+| Blended cards | ours, 1 | Same | 11.04 (10.50 to 17.06) | 14.85 | 0 |
+| Blended cards | ours, 1 | Scroll | 11.56 (10.23 to 18.03) | 13.71 | 0 |
+| Blended cards | ours, 1 | Changed | 12.05 (11.40 to 16.47) | 12.63 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blended cards | encoded, 16 | First | 1.45 (1.32 to 4.02) | 1.63 | 0 |
+| Blended cards | encoded, 16 | Same | 1.44 (1.32 to 2.14) | 1.55 | 0 |
+| Blended cards | encoded, 16 | Scroll | 1.54 (1.36 to 2.42) | 1.69 | 0 |
+| Blended cards | encoded, 16 | Changed | 1.57 (1.42 to 2.06) | 1.70 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Shadows | encoded, 1 | First | 35.50 (35.12 to 47.30) | 43.28 | 110 |
+| Shadows | encoded, 1 | Same | 35.38 (34.97 to 46.19) | 44.61 | 0 |
+| Shadows | encoded, 1 | Scroll | 35.37 (34.23 to 40.83) | 37.71 | 0 |
+| Shadows | encoded, 1 | Changed | 35.59 (34.51 to 39.82) | 38.37 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Shadows | skia, 1 | First | 19.67 (18.06 to 28.32) | 27.28 | 0 |
+| Shadows | skia, 1 | Same | 18.60 (18.16 to 29.00) | 20.45 | 0 |
+| Shadows | skia, 1 | Scroll | 18.63 (17.82 to 30.99) | 25.39 | 0 |
+| Shadows | skia, 1 | Changed | 21.32 (19.03 to 33.95) | 26.66 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Shadows | ours, 1 | First | 39.31 (38.96 to 51.11) | 46.09 | 0 |
+| Shadows | ours, 1 | Same | 39.36 (38.89 to 48.01) | 46.33 | 0 |
+| Shadows | ours, 1 | Scroll | 39.47 (38.27 to 44.56) | 42.83 | 0 |
+| Shadows | ours, 1 | Changed | 38.86 (38.01 to 50.49) | 47.01 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Shadows | encoded, 16 | First | 4.61 (3.93 to 5.08) | 4.89 | 0 |
+| Shadows | encoded, 16 | Same | 4.60 (4.05 to 5.29) | 4.88 | 0 |
+| Shadows | encoded, 16 | Scroll | 4.50 (3.83 to 5.15) | 4.87 | 0 |
+| Shadows | encoded, 16 | Changed | 4.65 (3.96 to 5.24) | 4.97 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Soft icons | encoded, 1 | First | 24.55 (23.97 to 38.77) | 36.76 | 0 |
+| Soft icons | encoded, 1 | Same | 24.95 (24.45 to 37.58) | 31.25 | 0 |
+| Soft icons | encoded, 1 | Scroll | 24.38 (22.25 to 35.27) | 31.54 | 0 |
+| Soft icons | encoded, 1 | Changed | 24.96 (23.49 to 38.64) | 31.73 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Soft icons | skia, 1 | First | 14.52 (13.95 to 22.33) | 15.29 | 0 |
+| Soft icons | skia, 1 | Same | 14.50 (13.88 to 21.72) | 21.07 | 0 |
+| Soft icons | skia, 1 | Scroll | 14.20 (12.78 to 19.33) | 15.47 | 22,400 |
+| Soft icons | skia, 1 | Changed | 15.07 (14.26 to 22.62) | 17.46 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Soft icons | ours, 1 | First | 27.38 (26.68 to 41.70) | 34.57 | 0 |
+| Soft icons | ours, 1 | Same | 27.47 (26.72 to 38.08) | 29.30 | 0 |
+| Soft icons | ours, 1 | Scroll | 26.93 (24.37 to 38.84) | 32.15 | 0 |
+| Soft icons | ours, 1 | Changed | 27.25 (25.78 to 35.30) | 28.70 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Soft icons | encoded, 16 | First | 12.41 (11.50 to 30.05) | 18.87 | 699 |
+| Soft icons | encoded, 16 | Same | 13.21 (11.51 to 17.30) | 16.84 | 729 |
+| Soft icons | encoded, 16 | Scroll | 12.04 (10.65 to 17.07) | 15.39 | 0 |
+| Soft icons | encoded, 16 | Changed | 12.45 (11.70 to 17.05) | 16.48 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blurred window | encoded, 1 | First | 68.86 (67.40 to 197.52) | 139.62 | 0 |
+| Blurred window | encoded, 1 | Same | 67.39 (66.71 to 105.89) | 81.90 | 0 |
+| Blurred window | encoded, 1 | Scroll | 68.06 (66.96 to 100.61) | 91.33 | 36 |
+| Blurred window | encoded, 1 | Changed | 55.07 (53.66 to 72.63) | 70.34 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blurred window | skia, 1 | First | 53.84 (52.68 to 68.20) | 63.85 | 0 |
+| Blurred window | skia, 1 | Same | 53.61 (52.04 to 61.38) | 57.16 | 0 |
+| Blurred window | skia, 1 | Scroll | 53.58 (52.37 to 73.47) | 60.56 | 672 |
+| Blurred window | skia, 1 | Changed | 55.21 (52.91 to 66.68) | 63.93 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blurred window | ours, 1 | First | 61.71 (59.06 to 110.91) | 99.52 | 0 |
+| Blurred window | ours, 1 | Same | 58.98 (58.39 to 85.83) | 64.24 | 0 |
+| Blurred window | ours, 1 | Scroll | 59.45 (58.45 to 71.48) | 70.40 | 30 |
+| Blurred window | ours, 1 | Changed | 55.10 (54.09 to 69.83) | 59.86 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blurred window | encoded, 16 | First | 12.33 (11.88 to 15.03) | 13.96 | 3,156 |
+| Blurred window | encoded, 16 | Same | 12.19 (11.74 to 13.29) | 12.58 | 24 |
+| Blurred window | encoded, 16 | Scroll | 12.35 (11.82 to 13.29) | 12.82 | 712 |
+| Blurred window | encoded, 16 | Changed | 10.93 (10.01 to 12.74) | 12.55 | 23 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Glass cards | encoded, 1 | First | 43.37 (41.90 to 64.54) | 59.00 | 0 |
+| Glass cards | encoded, 1 | Same | 42.58 (41.91 to 61.36) | 51.88 | 0 |
+| Glass cards | encoded, 1 | Scroll | 42.40 (40.11 to 51.10) | 44.57 | 1,732 |
+| Glass cards | encoded, 1 | Changed | 42.22 (40.55 to 68.68) | 54.23 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Glass cards | skia, 1 | First | 50.69 (48.75 to 65.04) | 59.32 | 0 |
+| Glass cards | skia, 1 | Same | 49.45 (48.43 to 60.87) | 50.74 | 0 |
+| Glass cards | skia, 1 | Scroll | 49.92 (48.87 to 70.01) | 67.76 | 1,152 |
+| Glass cards | skia, 1 | Changed | 50.02 (49.26 to 65.22) | 51.47 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Glass cards | ours, 1 | First | 47.43 (45.54 to 123.42) | 65.49 | 0 |
+| Glass cards | ours, 1 | Same | 46.29 (45.46 to 61.13) | 48.40 | 0 |
+| Glass cards | ours, 1 | Scroll | 45.34 (43.47 to 59.88) | 49.33 | 1,889 |
+| Glass cards | ours, 1 | Changed | 47.13 (43.76 to 63.33) | 55.89 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Glass cards | encoded, 16 | First | 6.66 (5.95 to 9.97) | 8.50 | 2,004 |
+| Glass cards | encoded, 16 | Same | 6.31 (6.00 to 8.40) | 7.35 | 609 |
+| Glass cards | encoded, 16 | Scroll | 5.74 (4.95 to 8.20) | 6.84 | 277 |
+| Glass cards | encoded, 16 | Changed | 6.53 (5.84 to 10.09) | 8.27 | 14 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Seamless map | encoded, 1 | First | 59.13 (57.67 to 83.27) | 73.65 | 0 |
+| Seamless map | encoded, 1 | Same | 58.11 (57.42 to 90.03) | 64.37 | 0 |
+| Seamless map | encoded, 1 | Scroll | 56.80 (55.17 to 76.19) | 67.32 | 0 |
+| Seamless map | encoded, 1 | Changed | 60.79 (60.40 to 76.28) | 63.68 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Seamless map | skia, 1 | First | 87.57 (63.04 to 92.80) | 91.06 | 0 |
+| Seamless map | skia, 1 | Same | 59.06 (56.24 to 94.39) | 82.49 | 0 |
+| Seamless map | skia, 1 | Scroll | 56.23 (54.15 to 83.96) | 69.38 | 0 |
+| Seamless map | skia, 1 | Changed | 61.07 (59.40 to 103.53) | 79.30 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Seamless map | ours, 1 | First | 59.11 (57.57 to 69.09) | 64.37 | 0 |
+| Seamless map | ours, 1 | Same | 59.03 (58.17 to 89.49) | 69.17 | 0 |
+| Seamless map | ours, 1 | Scroll | 57.34 (55.18 to 84.51) | 70.78 | 0 |
+| Seamless map | ours, 1 | Changed | 60.87 (60.41 to 74.18) | 63.89 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Seamless map | encoded, 16 | First | 7.51 (7.01 to 9.67) | 8.09 | 10,334 |
+| Seamless map | encoded, 16 | Same | 7.11 (6.40 to 8.24) | 7.58 | 0 |
+| Seamless map | encoded, 16 | Scroll | 6.96 (4.26 to 7.90) | 7.43 | 81 |
+| Seamless map | encoded, 16 | Changed | 7.48 (6.97 to 8.58) | 8.06 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web article | encoded, 1 | First | 3.73 (2.97 to 9.19) | 5.29 | 3,104 |
+| Web article | encoded, 1 | Same | 3.00 (2.78 to 5.13) | 3.93 | 0 |
+| Web article | encoded, 1 | Scroll | 2.60 (2.19 to 4.55) | 3.61 | 0 |
+| Web article | encoded, 1 | ScrollByParts | 3.14 (2.21 to 10.92) | 9.84 | 0 |
+| Web article | encoded, 1 | Changed | 3.46 (2.85 to 5.82) | 5.08 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web article | skia, 1 | First | 3.93 (3.60 to 6.81) | 6.33 | 2 |
+| Web article | skia, 1 | Same | 3.69 (3.50 to 6.72) | 5.12 | 0 |
+| Web article | skia, 1 | Scroll | 2.67 (2.16 to 6.71) | 4.29 | 80 |
+| Web article | skia, 1 | ScrollByParts | 2.75 (2.20 to 11.72) | 11.26 | 80 |
+| Web article | skia, 1 | Changed | 5.65 (2.10 to 12.22) | 8.63 | 80 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web article | ours, 1 | First | 3.16 (2.75 to 33.51) | 19.26 | 3,104 |
+| Web article | ours, 1 | Same | 2.81 (2.59 to 4.60) | 4.17 | 0 |
+| Web article | ours, 1 | Scroll | 2.41 (2.05 to 4.44) | 3.13 | 0 |
+| Web article | ours, 1 | ScrollByParts | 2.63 (2.03 to 9.91) | 7.43 | 0 |
+| Web article | ours, 1 | Changed | 3.21 (2.65 to 5.09) | 4.77 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web article | encoded, 16 | First | 0.80 (0.47 to 4.27) | 3.78 | 3,104 |
+| Web article | encoded, 16 | Same | 0.49 (0.43 to 1.01) | 0.64 | 0 |
+| Web article | encoded, 16 | Scroll | 0.42 (0.37 to 0.98) | 0.55 | 0 |
+| Web article | encoded, 16 | ScrollByParts | 0.47 (0.37 to 1.40) | 1.15 | 0 |
+| Web article | encoded, 16 | Changed | 0.53 (0.44 to 0.96) | 0.66 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web shop | encoded, 1 | First | 40.05 (33.90 to 144.90) | 73.37 | 9,336 |
+| Web shop | encoded, 1 | Same | 34.48 (33.92 to 47.10) | 39.96 | 3 |
+| Web shop | encoded, 1 | Scroll | 31.89 (30.03 to 38.85) | 36.97 | 772 |
+| Web shop | encoded, 1 | ScrollByParts | 38.03 (36.07 to 47.99) | 43.31 | 43 |
+| Web shop | encoded, 1 | Changed | 34.94 (34.17 to 43.46) | 38.84 | 9 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web shop | skia, 1 | First | 63.88 (52.72 to 81.91) | 75.21 | 397 |
+| Web shop | skia, 1 | Same | 53.35 (52.71 to 72.02) | 64.01 | 0 |
+| Web shop | skia, 1 | Scroll | 49.04 (45.68 to 58.78) | 52.38 | 7,816 |
+| Web shop | skia, 1 | ScrollByParts | 99.87 (96.80 to 120.75) | 111.06 | 7,816 |
+| Web shop | skia, 1 | Changed | 53.41 (53.03 to 73.04) | 65.19 | 7,838 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web shop | ours, 1 | First | 40.91 (27.58 to 100.07) | 63.78 | 9,336 |
+| Web shop | ours, 1 | Same | 28.37 (27.30 to 41.97) | 41.39 | 2 |
+| Web shop | ours, 1 | Scroll | 25.95 (24.31 to 32.83) | 27.38 | 266 |
+| Web shop | ours, 1 | ScrollByParts | 31.06 (29.87 to 42.61) | 38.84 | 36 |
+| Web shop | ours, 1 | Changed | 28.50 (27.62 to 36.94) | 29.12 | 7 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web shop | encoded, 16 | First | 5.24 (3.93 to 7.73) | 5.93 | 9,475 |
+| Web shop | encoded, 16 | Same | 4.11 (3.65 to 4.47) | 4.28 | 16 |
+| Web shop | encoded, 16 | Scroll | 3.81 (3.16 to 4.53) | 4.14 | 139 |
+| Web shop | encoded, 16 | ScrollByParts | 4.32 (3.50 to 5.15) | 4.84 | 0 |
+| Web shop | encoded, 16 | Changed | 4.17 (3.70 to 4.49) | 4.34 | 4 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web tables | encoded, 1 | First | 12.65 (8.27 to 19.99) | 15.35 | 6,647 |
+| Web tables | encoded, 1 | Same | 8.50 (8.16 to 12.62) | 10.18 | 0 |
+| Web tables | encoded, 1 | Scroll | 8.82 (8.11 to 12.89) | 10.41 | 21 |
+| Web tables | encoded, 1 | ScrollByParts | 8.82 (8.33 to 13.16) | 9.57 | 21 |
+| Web tables | encoded, 1 | Changed | 8.59 (8.09 to 12.46) | 10.54 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web tables | skia, 1 | First | 11.59 (10.49 to 18.97) | 18.68 | 116 |
+| Web tables | skia, 1 | Same | 11.19 (10.12 to 18.52) | 14.97 | 0 |
+| Web tables | skia, 1 | Scroll | 11.30 (10.18 to 17.92) | 14.75 | 1,152 |
+| Web tables | skia, 1 | ScrollByParts | 12.07 (10.65 to 20.38) | 18.80 | 1,152 |
+| Web tables | skia, 1 | Changed | 11.63 (10.47 to 18.42) | 17.35 | 1,152 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web tables | ours, 1 | First | 12.72 (8.73 to 125.89) | 25.00 | 6,661 |
+| Web tables | ours, 1 | Same | 9.04 (8.59 to 12.94) | 11.55 | 0 |
+| Web tables | ours, 1 | Scroll | 9.29 (8.59 to 13.11) | 9.87 | 22 |
+| Web tables | ours, 1 | ScrollByParts | 9.60 (8.83 to 14.02) | 13.04 | 25 |
+| Web tables | ours, 1 | Changed | 9.02 (8.53 to 12.98) | 10.84 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web tables | encoded, 16 | First | 1.95 (1.53 to 13.44) | 3.71 | 6,945 |
+| Web tables | encoded, 16 | Same | 1.42 (1.29 to 1.89) | 1.63 | 0 |
+| Web tables | encoded, 16 | Scroll | 1.51 (1.29 to 2.14) | 1.74 | 94 |
+| Web tables | encoded, 16 | ScrollByParts | 1.55 (1.34 to 2.20) | 1.85 | 13 |
+| Web tables | encoded, 16 | Changed | 1.39 (1.30 to 1.84) | 1.62 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web feed | encoded, 1 | First | 18.85 (14.73 to 160.00) | 114.28 | 5,952 |
+| Web feed | encoded, 1 | Same | 14.87 (14.34 to 21.58) | 18.45 | 0 |
+| Web feed | encoded, 1 | Scroll | 17.24 (15.38 to 24.12) | 19.70 | 11 |
+| Web feed | encoded, 1 | ScrollByParts | 17.36 (15.97 to 23.17) | 20.71 | 11 |
+| Web feed | encoded, 1 | Changed | 15.74 (14.36 to 22.48) | 20.36 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web feed | skia, 1 | First | 22.83 (21.55 to 32.01) | 31.55 | 166 |
+| Web feed | skia, 1 | Same | 22.69 (21.48 to 30.90) | 29.11 | 0 |
+| Web feed | skia, 1 | Scroll | 24.92 (22.76 to 34.80) | 28.61 | 160 |
+| Web feed | skia, 1 | ScrollByParts | 25.02 (22.48 to 35.31) | 28.90 | 160 |
+| Web feed | skia, 1 | Changed | 22.82 (21.60 to 30.84) | 25.31 | 160 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web feed | ours, 1 | First | 18.28 (12.87 to 75.30) | 59.12 | 5,760 |
+| Web feed | ours, 1 | Same | 13.19 (12.62 to 18.59) | 16.81 | 0 |
+| Web feed | ours, 1 | Scroll | 14.17 (13.08 to 19.47) | 16.27 | 12 |
+| Web feed | ours, 1 | ScrollByParts | 15.31 (13.44 to 20.62) | 18.72 | 14 |
+| Web feed | ours, 1 | Changed | 14.48 (12.73 to 20.21) | 17.87 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web feed | encoded, 16 | First | 3.21 (2.64 to 26.97) | 21.63 | 6,025 |
+| Web feed | encoded, 16 | Same | 2.42 (2.27 to 2.95) | 2.64 | 23 |
+| Web feed | encoded, 16 | Scroll | 2.60 (2.12 to 3.31) | 2.98 | 0 |
+| Web feed | encoded, 16 | ScrollByParts | 2.64 (2.08 to 3.39) | 3.07 | 0 |
+| Web feed | encoded, 16 | Changed | 2.60 (2.33 to 3.00) | 2.82 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web animations | encoded, 1 | First | 80.62 (55.16 to 308.61) | 103.44 | 789 |
+| Web animations | encoded, 1 | Same | 55.07 (54.51 to 71.40) | 60.68 | 0 |
+| Web animations | encoded, 1 | Scroll | 51.70 (48.68 to 64.97) | 53.76 | 10,656 |
+| Web animations | encoded, 1 | ScrollByParts | 61.28 (57.16 to 68.68) | 64.51 | 0 |
+| Web animations | encoded, 1 | Changed | 59.90 (52.09 to 92.54) | 79.35 | 218,591 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web animations | skia, 1 | First | 64.25 (61.41 to 80.67) | 78.79 | 397 |
+| Web animations | skia, 1 | Same | 70.11 (63.32 to 81.45) | 78.55 | 0 |
+| Web animations | skia, 1 | Scroll | 70.28 (59.66 to 79.98) | 79.19 | 2,848 |
+| Web animations | skia, 1 | ScrollByParts | 107.41 (105.74 to 144.81) | 115.45 | 2,848 |
+| Web animations | skia, 1 | Changed | 66.75 (58.82 to 85.23) | 72.62 | 1,161 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web animations | ours, 1 | First | 77.35 (55.24 to 333.15) | 170.39 | 883 |
+| Web animations | ours, 1 | Same | 53.52 (53.10 to 76.61) | 63.53 | 0 |
+| Web animations | ours, 1 | Scroll | 49.82 (47.39 to 63.36) | 58.17 | 10,396 |
+| Web animations | ours, 1 | ScrollByParts | 59.47 (56.95 to 72.12) | 63.95 | 0 |
+| Web animations | ours, 1 | Changed | 60.98 (50.53 to 71.67) | 65.37 | 226,591 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web animations | encoded, 16 | First | 8.50 (7.68 to 13.37) | 13.19 | 1,406 |
+| Web animations | encoded, 16 | Same | 8.02 (7.11 to 9.10) | 8.44 | 288 |
+| Web animations | encoded, 16 | Scroll | 6.16 (4.39 to 10.41) | 8.37 | 1,579 |
+| Web animations | encoded, 16 | ScrollByParts | 6.93 (4.92 to 9.74) | 8.74 | 16 |
+| Web animations | encoded, 16 | Changed | 8.73 (6.61 to 10.40) | 9.65 | 144,799 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web game | encoded, 1 | First | 26.48 (21.00 to 65.00) | 46.57 | 5,405 |
+| Web game | encoded, 1 | Same | 21.04 (20.72 to 29.05) | 21.64 | 1 |
+| Web game | encoded, 1 | Scroll | 13.59 (5.68 to 24.77) | 20.12 | 12 |
+| Web game | encoded, 1 | ScrollByParts | 24.59 (20.28 to 31.82) | 26.32 | 21 |
+| Web game | encoded, 1 | Changed | 21.28 (20.81 to 30.93) | 25.21 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web game | skia, 1 | First | 25.26 (24.72 to 39.02) | 29.31 | 3 |
+| Web game | skia, 1 | Same | 25.11 (24.63 to 36.55) | 27.15 | 0 |
+| Web game | skia, 1 | Scroll | 19.47 (10.62 to 32.91) | 24.89 | 888 |
+| Web game | skia, 1 | ScrollByParts | 27.66 (22.69 to 32.01) | 28.76 | 888 |
+| Web game | skia, 1 | Changed | 25.35 (24.69 to 38.46) | 30.66 | 888 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web game | ours, 1 | First | 30.15 (22.83 to 67.05) | 66.08 | 5,212 |
+| Web game | ours, 1 | Same | 23.00 (22.59 to 27.99) | 25.18 | 2 |
+| Web game | ours, 1 | Scroll | 13.64 (6.17 to 23.22) | 21.43 | 12 |
+| Web game | ours, 1 | ScrollByParts | 22.21 (17.02 to 33.56) | 29.36 | 20 |
+| Web game | ours, 1 | Changed | 23.26 (22.56 to 31.53) | 30.76 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web game | encoded, 16 | First | 3.07 (2.67 to 7.33) | 6.89 | 5,238 |
+| Web game | encoded, 16 | Same | 2.78 (2.47 to 3.08) | 2.91 | 0 |
+| Web game | encoded, 16 | Scroll | 1.68 (0.59 to 3.22) | 2.90 | 0 |
+| Web game | encoded, 16 | ScrollByParts | 2.56 (1.51 to 3.74) | 3.45 | 0 |
+| Web game | encoded, 16 | Changed | 2.84 (2.59 to 3.17) | 2.99 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Dashboard | encoded, 1 | First | 8.97 (8.52 to 13.15) | 12.88 | 0 |
+| Dashboard | encoded, 1 | Same | 9.01 (8.51 to 12.73) | 10.65 | 0 |
+| Dashboard | encoded, 1 | Scroll | 4.72 (1.01 to 12.51) | 9.84 | 0 |
+| Dashboard | encoded, 1 | Changed | 9.21 (8.75 to 13.13) | 9.83 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Dashboard | skia, 1 | First | 18.36 (17.59 to 26.99) | 24.21 | 0 |
+| Dashboard | skia, 1 | Same | 18.31 (17.66 to 24.56) | 19.08 | 0 |
+| Dashboard | skia, 1 | Scroll | 10.64 (4.30 to 19.09) | 16.74 | 672 |
+| Dashboard | skia, 1 | Changed | 20.84 (20.07 to 31.12) | 24.14 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Dashboard | ours, 1 | First | 9.02 (8.51 to 15.15) | 12.71 | 0 |
+| Dashboard | ours, 1 | Same | 9.44 (8.54 to 13.02) | 11.81 | 0 |
+| Dashboard | ours, 1 | Scroll | 5.91 (1.10 to 11.06) | 10.17 | 0 |
+| Dashboard | ours, 1 | Changed | 9.15 (8.53 to 13.18) | 10.78 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Dashboard | encoded, 16 | First | 1.12 (1.06 to 4.48) | 2.53 | 224 |
+| Dashboard | encoded, 16 | Same | 1.09 (1.05 to 1.47) | 1.23 | 0 |
+| Dashboard | encoded, 16 | Scroll | 0.77 (0.25 to 1.42) | 1.13 | 34 |
+| Dashboard | encoded, 16 | Changed | 1.22 (1.09 to 1.72) | 1.37 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| List | encoded, 1 | First | 4.07 (3.81 to 6.78) | 6.12 | 24 |
+| List | encoded, 1 | Same | 3.61 (3.39 to 6.04) | 4.66 | 0 |
+| List | encoded, 1 | Scroll | 4.07 (3.52 to 7.54) | 5.19 | 0 |
+| List | encoded, 1 | Changed | 5.19 (4.60 to 8.57) | 6.95 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| List | skia, 1 | First | 5.94 (5.41 to 8.75) | 6.65 | 0 |
+| List | skia, 1 | Same | 4.97 (4.45 to 8.37) | 6.82 | 0 |
+| List | skia, 1 | Scroll | 4.89 (4.46 to 8.78) | 6.50 | 80 |
+| List | skia, 1 | Changed | 7.14 (5.81 to 12.30) | 9.05 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| List | ours, 1 | First | 4.17 (3.87 to 6.36) | 6.14 | 74 |
+| List | ours, 1 | Same | 3.69 (3.49 to 6.36) | 4.53 | 0 |
+| List | ours, 1 | Scroll | 4.31 (3.61 to 7.67) | 6.05 | 0 |
+| List | ours, 1 | Changed | 5.15 (4.56 to 8.05) | 6.85 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| List | encoded, 16 | First | 1.02 (0.68 to 4.19) | 1.93 | 287 |
+| List | encoded, 16 | Same | 0.63 (0.59 to 1.06) | 0.76 | 0 |
+| List | encoded, 16 | Scroll | 0.70 (0.59 to 1.27) | 0.85 | 0 |
+| List | encoded, 16 | Changed | 0.92 (0.80 to 1.42) | 1.08 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Icons | encoded, 1 | First | 11.80 (11.06 to 18.71) | 13.18 | 590 |
+| Icons | encoded, 1 | Same | 11.59 (11.05 to 18.42) | 13.80 | 0 |
+| Icons | encoded, 1 | Scroll | 6.45 (1.93 to 15.46) | 11.29 | 0 |
+| Icons | encoded, 1 | Changed | 16.05 (14.95 to 21.94) | 16.54 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Icons | skia, 1 | First | 15.78 (14.86 to 26.37) | 22.89 | 0 |
+| Icons | skia, 1 | Same | 15.50 (14.49 to 28.79) | 17.17 | 0 |
+| Icons | skia, 1 | Scroll | 8.64 (2.74 to 20.56) | 15.92 | 0 |
+| Icons | skia, 1 | Changed | 18.50 (17.84 to 31.75) | 19.47 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Icons | ours, 1 | First | 12.41 (11.70 to 19.55) | 16.36 | 580 |
+| Icons | ours, 1 | Same | 12.22 (11.61 to 19.07) | 16.05 | 0 |
+| Icons | ours, 1 | Scroll | 7.02 (1.87 to 18.45) | 11.58 | 0 |
+| Icons | ours, 1 | Changed | 16.36 (15.36 to 23.62) | 20.89 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Icons | encoded, 16 | First | 2.10 (1.90 to 13.97) | 2.82 | 1,005 |
+| Icons | encoded, 16 | Same | 1.95 (1.90 to 2.73) | 2.29 | 0 |
+| Icons | encoded, 16 | Scroll | 1.12 (0.34 to 2.73) | 1.96 | 0 |
+| Icons | encoded, 16 | Changed | 2.52 (2.21 to 3.18) | 2.84 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Map | encoded, 1 | First | 23.53 (22.75 to 33.37) | 33.18 | 0 |
+| Map | encoded, 1 | Same | 23.11 (22.44 to 32.34) | 26.89 | 0 |
+| Map | encoded, 1 | Scroll | 22.37 (21.81 to 28.21) | 23.13 | 0 |
+| Map | encoded, 1 | Changed | 24.47 (23.84 to 35.31) | 29.68 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Map | skia, 1 | First | 60.08 (58.28 to 78.03) | 72.60 | 0 |
+| Map | skia, 1 | Same | 58.74 (56.82 to 88.81) | 68.15 | 0 |
+| Map | skia, 1 | Scroll | 58.84 (55.41 to 77.65) | 75.72 | 0 |
+| Map | skia, 1 | Changed | 62.10 (60.11 to 84.65) | 66.83 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Map | ours, 1 | First | 24.29 (23.66 to 36.42) | 33.87 | 0 |
+| Map | ours, 1 | Same | 23.71 (23.33 to 30.15) | 25.04 | 0 |
+| Map | ours, 1 | Scroll | 23.55 (22.67 to 33.62) | 29.46 | 0 |
+| Map | ours, 1 | Changed | 24.79 (24.17 to 35.14) | 26.87 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Map | encoded, 16 | First | 3.58 (3.16 to 4.42) | 3.99 | 9,498 |
+| Map | encoded, 16 | Same | 3.02 (2.90 to 3.98) | 3.52 | 0 |
+| Map | encoded, 16 | Scroll | 2.96 (1.88 to 3.81) | 3.53 | 4 |
+| Map | encoded, 16 | Changed | 3.36 (2.97 to 4.07) | 3.82 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Moving shapes | encoded, 1 | First | 21.31 (20.46 to 32.26) | 30.09 | 807 |
+| Moving shapes | encoded, 1 | Same | 20.85 (20.49 to 31.86) | 28.51 | 0 |
+| Moving shapes | encoded, 1 | Scroll | 20.98 (20.62 to 30.63) | 23.53 | 0 |
+| Moving shapes | encoded, 1 | Changed | 31.68 (30.30 to 43.41) | 38.03 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Moving shapes | skia, 1 | First | 38.45 (36.67 to 62.80) | 51.65 | 0 |
+| Moving shapes | skia, 1 | Same | 38.01 (36.24 to 59.77) | 51.87 | 0 |
+| Moving shapes | skia, 1 | Scroll | 38.22 (36.62 to 57.89) | 51.87 | 112,006 |
+| Moving shapes | skia, 1 | Changed | 60.85 (57.76 to 75.44) | 73.70 | 112,000 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Moving shapes | ours, 1 | First | 21.52 (20.98 to 33.95) | 28.26 | 859 |
+| Moving shapes | ours, 1 | Same | 21.60 (21.14 to 31.16) | 30.49 | 0 |
+| Moving shapes | ours, 1 | Scroll | 21.78 (21.37 to 30.75) | 27.33 | 0 |
+| Moving shapes | ours, 1 | Changed | 32.21 (31.00 to 46.33) | 41.69 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Moving shapes | encoded, 16 | First | 3.43 (2.98 to 11.63) | 4.22 | 1,508 |
+| Moving shapes | encoded, 16 | Same | 3.06 (2.99 to 4.63) | 3.65 | 0 |
+| Moving shapes | encoded, 16 | Scroll | 3.60 (3.19 to 5.26) | 4.67 | 0 |
+| Moving shapes | encoded, 16 | Changed | 4.60 (4.29 to 6.46) | 5.74 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Editor | encoded, 1 | First | 1.82 (1.59 to 4.23) | 2.86 | 0 |
+| Editor | encoded, 1 | Same | 1.46 (1.29 to 3.80) | 2.46 | 0 |
+| Editor | encoded, 1 | Scroll | 1.49 (1.31 to 3.42) | 2.51 | 0 |
+| Editor | encoded, 1 | Changed | 2.08 (1.76 to 3.86) | 3.04 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Editor | skia, 1 | First | 2.64 (2.19 to 5.38) | 3.86 | 0 |
+| Editor | skia, 1 | Same | 2.14 (1.99 to 4.41) | 3.32 | 0 |
+| Editor | skia, 1 | Scroll | 1.99 (1.84 to 4.25) | 2.81 | 160 |
+| Editor | skia, 1 | Changed | 3.11 (2.19 to 9.09) | 5.31 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Editor | ours, 1 | First | 1.92 (1.64 to 5.85) | 2.92 | 0 |
+| Editor | ours, 1 | Same | 1.42 (1.29 to 2.84) | 2.33 | 0 |
+| Editor | ours, 1 | Scroll | 1.49 (1.31 to 3.03) | 2.49 | 0 |
+| Editor | ours, 1 | Changed | 1.95 (1.67 to 3.70) | 2.85 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Editor | encoded, 16 | First | 0.62 (0.45 to 5.24) | 3.43 | 11 |
+| Editor | encoded, 16 | Same | 0.39 (0.38 to 0.99) | 0.57 | 0 |
+| Editor | encoded, 16 | Scroll | 0.39 (0.37 to 0.89) | 0.58 | 0 |
+| Editor | encoded, 16 | Changed | 0.64 (0.52 to 1.21) | 0.88 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Page | encoded, 1 | First | 3.66 (3.56 to 6.88) | 5.43 | 0 |
+| Page | encoded, 1 | Same | 4.10 (3.35 to 5.85) | 5.30 | 0 |
+| Page | encoded, 1 | Scroll | 3.52 (2.65 to 5.37) | 4.34 | 0 |
+| Page | encoded, 1 | Changed | 4.68 (3.68 to 7.89) | 5.73 | 60,622 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Page | skia, 1 | First | 6.30 (5.52 to 10.52) | 9.07 | 32 |
+| Page | skia, 1 | Same | 5.48 (5.19 to 9.50) | 6.22 | 0 |
+| Page | skia, 1 | Scroll | 5.52 (4.17 to 9.01) | 7.40 | 0 |
+| Page | skia, 1 | Changed | 6.07 (5.38 to 12.17) | 7.88 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Page | ours, 1 | First | 3.84 (3.65 to 26.18) | 6.18 | 0 |
+| Page | ours, 1 | Same | 3.64 (3.40 to 5.62) | 5.33 | 0 |
+| Page | ours, 1 | Scroll | 3.61 (2.72 to 5.94) | 4.55 | 0 |
+| Page | ours, 1 | Changed | 4.59 (3.74 to 7.57) | 5.91 | 60,196 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Page | encoded, 16 | First | 1.74 (1.47 to 6.63) | 4.15 | 0 |
+| Page | encoded, 16 | Same | 1.86 (1.46 to 2.81) | 2.40 | 0 |
+| Page | encoded, 16 | Scroll | 1.62 (1.07 to 2.89) | 2.30 | 0 |
+| Page | encoded, 16 | Changed | 1.74 (1.37 to 3.22) | 2.35 | 67 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Cut pictures | encoded, 1 | First | 14.81 (14.17 to 21.95) | 20.84 | 109 |
+| Cut pictures | encoded, 1 | Same | 14.72 (14.08 to 20.23) | 16.95 | 0 |
+| Cut pictures | encoded, 1 | Scroll | 15.06 (14.19 to 22.25) | 20.94 | 0 |
+| Cut pictures | encoded, 1 | Changed | 17.04 (16.50 to 23.38) | 20.57 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Cut pictures | skia, 1 | First | 28.50 (27.52 to 39.63) | 29.64 | 0 |
+| Cut pictures | skia, 1 | Same | 28.70 (27.80 to 41.67) | 34.11 | 0 |
+| Cut pictures | skia, 1 | Scroll | 28.75 (27.85 to 38.44) | 32.23 | 8,960 |
+| Cut pictures | skia, 1 | Changed | 31.03 (30.12 to 45.29) | 38.59 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Cut pictures | ours, 1 | First | 14.80 (14.08 to 22.34) | 19.66 | 106 |
+| Cut pictures | ours, 1 | Same | 14.69 (14.10 to 19.93) | 15.65 | 0 |
+| Cut pictures | ours, 1 | Scroll | 15.08 (14.19 to 22.12) | 18.70 | 0 |
+| Cut pictures | ours, 1 | Changed | 16.79 (16.29 to 22.26) | 17.30 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Cut pictures | encoded, 16 | First | 1.87 (1.75 to 5.69) | 3.12 | 0 |
+| Cut pictures | encoded, 16 | Same | 1.83 (1.75 to 2.35) | 2.13 | 62 |
+| Cut pictures | encoded, 16 | Scroll | 1.90 (1.75 to 2.37) | 2.18 | 4 |
+| Cut pictures | encoded, 16 | Changed | 2.11 (1.94 to 2.66) | 2.45 | 17 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Fading rows | encoded, 1 | First | 8.92 (8.22 to 14.19) | 11.91 | 130 |
+| Fading rows | encoded, 1 | Same | 8.54 (7.98 to 13.77) | 12.24 | 0 |
+| Fading rows | encoded, 1 | Scroll | 9.85 (7.99 to 16.63) | 12.62 | 0 |
+| Fading rows | encoded, 1 | Changed | 11.07 (10.04 to 17.74) | 11.79 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Fading rows | skia, 1 | First | 11.25 (10.37 to 17.19) | 14.96 | 0 |
+| Fading rows | skia, 1 | Same | 10.60 (9.86 to 15.16) | 11.60 | 0 |
+| Fading rows | skia, 1 | Scroll | 10.46 (9.61 to 17.35) | 14.29 | 0 |
+| Fading rows | skia, 1 | Changed | 11.65 (10.70 to 17.87) | 14.12 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Fading rows | ours, 1 | First | 9.36 (8.75 to 14.56) | 11.92 | 130 |
+| Fading rows | ours, 1 | Same | 8.89 (8.46 to 14.42) | 10.17 | 0 |
+| Fading rows | ours, 1 | Scroll | 10.31 (8.29 to 16.40) | 11.92 | 0 |
+| Fading rows | ours, 1 | Changed | 11.49 (10.75 to 18.14) | 15.17 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Fading rows | encoded, 16 | First | 1.73 (1.33 to 4.63) | 3.07 | 987 |
+| Fading rows | encoded, 16 | Same | 1.24 (1.16 to 1.64) | 1.37 | 0 |
+| Fading rows | encoded, 16 | Scroll | 1.42 (1.17 to 1.84) | 1.58 | 0 |
+| Fading rows | encoded, 16 | Changed | 1.56 (1.40 to 1.86) | 1.71 | 84 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Small groups | encoded, 1 | First | 14.06 (13.41 to 22.29) | 21.91 | 125 |
+| Small groups | encoded, 1 | Same | 13.90 (13.31 to 18.94) | 14.59 | 0 |
+| Small groups | encoded, 1 | Scroll | 13.71 (12.41 to 23.07) | 21.16 | 0 |
+| Small groups | encoded, 1 | Changed | 14.48 (13.53 to 22.79) | 19.14 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Small groups | skia, 1 | First | 14.61 (13.75 to 23.95) | 17.46 | 0 |
+| Small groups | skia, 1 | Same | 14.59 (13.71 to 24.08) | 21.51 | 0 |
+| Small groups | skia, 1 | Scroll | 14.20 (12.68 to 25.02) | 19.63 | 11,200 |
+| Small groups | skia, 1 | Changed | 19.16 (17.74 to 31.29) | 20.56 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Small groups | ours, 1 | First | 14.10 (13.40 to 22.75) | 19.17 | 0 |
+| Small groups | ours, 1 | Same | 14.15 (13.58 to 21.83) | 17.15 | 0 |
+| Small groups | ours, 1 | Scroll | 13.85 (12.48 to 22.66) | 20.00 | 0 |
+| Small groups | ours, 1 | Changed | 14.50 (13.91 to 21.10) | 16.37 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Small groups | encoded, 16 | First | 1.85 (1.68 to 5.72) | 3.81 | 0 |
+| Small groups | encoded, 16 | Same | 1.85 (1.69 to 2.55) | 2.07 | 0 |
+| Small groups | encoded, 16 | Scroll | 1.82 (1.61 to 2.25) | 2.04 | 0 |
+| Small groups | encoded, 16 | Changed | 1.98 (1.71 to 2.78) | 2.18 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Nested layers | encoded, 1 | First | 6.21 (5.97 to 9.92) | 8.24 | 0 |
+| Nested layers | encoded, 1 | Same | 6.19 (5.97 to 8.75) | 6.79 | 0 |
+| Nested layers | encoded, 1 | Scroll | 6.73 (6.03 to 9.92) | 9.49 | 0 |
+| Nested layers | encoded, 1 | Changed | 7.14 (6.07 to 10.39) | 9.78 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Nested layers | skia, 1 | First | 46.14 (45.00 to 65.70) | 61.84 | 147 |
+| Nested layers | skia, 1 | Same | 51.14 (45.53 to 61.65) | 59.22 | 0 |
+| Nested layers | skia, 1 | Scroll | 46.33 (45.17 to 61.46) | 51.70 | 0 |
+| Nested layers | skia, 1 | Changed | 55.99 (46.65 to 78.56) | 66.58 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Nested layers | ours, 1 | First | 6.32 (6.10 to 9.74) | 7.01 | 0 |
+| Nested layers | ours, 1 | Same | 6.38 (6.08 to 10.34) | 7.68 | 0 |
+| Nested layers | ours, 1 | Scroll | 6.49 (6.17 to 10.59) | 9.07 | 0 |
+| Nested layers | ours, 1 | Changed | 6.62 (6.01 to 11.30) | 10.19 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Nested layers | encoded, 16 | First | 0.86 (0.76 to 1.47) | 0.99 | 4 |
+| Nested layers | encoded, 16 | Same | 0.83 (0.75 to 1.28) | 0.91 | 0 |
+| Nested layers | encoded, 16 | Scroll | 0.84 (0.77 to 1.15) | 0.94 | 0 |
+| Nested layers | encoded, 16 | Changed | 0.90 (0.76 to 1.26) | 1.04 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blended cards | encoded, 1 | First | 10.76 (10.13 to 16.89) | 16.57 | 69 |
+| Blended cards | encoded, 1 | Same | 10.80 (10.10 to 16.97) | 15.26 | 0 |
+| Blended cards | encoded, 1 | Scroll | 11.37 (10.05 to 17.12) | 12.66 | 0 |
+| Blended cards | encoded, 1 | Changed | 11.86 (11.08 to 16.72) | 13.06 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blended cards | skia, 1 | First | 8.65 (7.90 to 14.32) | 12.52 | 0 |
+| Blended cards | skia, 1 | Same | 8.52 (7.94 to 14.18) | 9.79 | 0 |
+| Blended cards | skia, 1 | Scroll | 8.56 (7.82 to 14.56) | 13.56 | 1,344 |
+| Blended cards | skia, 1 | Changed | 9.24 (8.17 to 15.43) | 10.02 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blended cards | ours, 1 | First | 11.05 (10.37 to 16.87) | 15.81 | 24 |
+| Blended cards | ours, 1 | Same | 10.99 (10.60 to 16.82) | 14.86 | 0 |
+| Blended cards | ours, 1 | Scroll | 11.67 (10.39 to 16.58) | 12.39 | 0 |
+| Blended cards | ours, 1 | Changed | 12.36 (11.55 to 18.90) | 17.56 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blended cards | encoded, 16 | First | 1.44 (1.29 to 4.17) | 1.97 | 0 |
+| Blended cards | encoded, 16 | Same | 1.44 (1.30 to 1.81) | 1.56 | 0 |
+| Blended cards | encoded, 16 | Scroll | 1.52 (1.34 to 2.03) | 1.64 | 0 |
+| Blended cards | encoded, 16 | Changed | 1.57 (1.39 to 2.13) | 1.69 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Shadows | encoded, 1 | First | 35.56 (35.09 to 45.40) | 44.46 | 114 |
+| Shadows | encoded, 1 | Same | 35.18 (34.94 to 41.02) | 36.62 | 0 |
+| Shadows | encoded, 1 | Scroll | 35.35 (34.34 to 45.74) | 43.08 | 0 |
+| Shadows | encoded, 1 | Changed | 35.63 (34.61 to 40.16) | 36.60 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Shadows | skia, 1 | First | 18.68 (18.10 to 30.63) | 19.69 | 0 |
+| Shadows | skia, 1 | Same | 19.07 (18.25 to 28.67) | 26.70 | 0 |
+| Shadows | skia, 1 | Scroll | 18.47 (17.89 to 25.91) | 19.90 | 0 |
+| Shadows | skia, 1 | Changed | 21.76 (19.85 to 34.73) | 27.24 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Shadows | ours, 1 | First | 39.72 (39.26 to 51.42) | 48.02 | 0 |
+| Shadows | ours, 1 | Same | 39.77 (39.39 to 48.44) | 42.29 | 0 |
+| Shadows | ours, 1 | Scroll | 39.62 (38.74 to 50.14) | 45.27 | 0 |
+| Shadows | ours, 1 | Changed | 39.11 (38.08 to 45.68) | 41.07 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Shadows | encoded, 16 | First | 4.60 (3.93 to 7.60) | 4.90 | 0 |
+| Shadows | encoded, 16 | Same | 4.59 (3.93 to 5.03) | 4.87 | 0 |
+| Shadows | encoded, 16 | Scroll | 4.52 (3.93 to 5.44) | 4.84 | 0 |
+| Shadows | encoded, 16 | Changed | 4.62 (3.81 to 5.39) | 4.96 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Soft icons | encoded, 1 | First | 25.73 (24.38 to 34.31) | 32.46 | 0 |
+| Soft icons | encoded, 1 | Same | 28.26 (24.43 to 33.57) | 31.97 | 0 |
+| Soft icons | encoded, 1 | Scroll | 24.13 (22.11 to 33.57) | 26.51 | 0 |
+| Soft icons | encoded, 1 | Changed | 24.81 (23.64 to 38.26) | 28.16 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Soft icons | skia, 1 | First | 14.59 (13.94 to 22.84) | 18.24 | 0 |
+| Soft icons | skia, 1 | Same | 14.67 (13.90 to 22.05) | 18.43 | 0 |
+| Soft icons | skia, 1 | Scroll | 14.25 (12.60 to 21.61) | 15.64 | 22,400 |
+| Soft icons | skia, 1 | Changed | 15.20 (14.44 to 20.77) | 16.79 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Soft icons | ours, 1 | First | 27.38 (26.37 to 45.12) | 34.22 | 0 |
+| Soft icons | ours, 1 | Same | 26.99 (26.36 to 34.94) | 27.61 | 0 |
+| Soft icons | ours, 1 | Scroll | 26.40 (24.18 to 36.47) | 30.66 | 0 |
+| Soft icons | ours, 1 | Changed | 26.75 (25.54 to 37.70) | 31.18 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Soft icons | encoded, 16 | First | 12.53 (11.52 to 30.24) | 25.30 | 1,789 |
+| Soft icons | encoded, 16 | Same | 12.25 (11.62 to 16.65) | 13.17 | 0 |
+| Soft icons | encoded, 16 | Scroll | 11.94 (10.50 to 16.98) | 15.45 | 0 |
+| Soft icons | encoded, 16 | Changed | 12.44 (11.60 to 16.45) | 14.45 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blurred window | encoded, 1 | First | 69.08 (67.86 to 196.90) | 141.49 | 0 |
+| Blurred window | encoded, 1 | Same | 69.09 (67.91 to 106.19) | 82.27 | 0 |
+| Blurred window | encoded, 1 | Scroll | 68.82 (67.65 to 90.47) | 81.25 | 36 |
+| Blurred window | encoded, 1 | Changed | 55.13 (53.82 to 69.00) | 67.56 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blurred window | skia, 1 | First | 54.44 (52.95 to 64.76) | 60.96 | 0 |
+| Blurred window | skia, 1 | Same | 54.48 (52.48 to 62.31) | 61.19 | 0 |
+| Blurred window | skia, 1 | Scroll | 54.42 (51.86 to 59.98) | 58.70 | 672 |
+| Blurred window | skia, 1 | Changed | 54.14 (53.16 to 66.95) | 60.19 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blurred window | ours, 1 | First | 60.46 (58.38 to 117.75) | 93.75 | 0 |
+| Blurred window | ours, 1 | Same | 59.28 (58.17 to 86.19) | 80.03 | 0 |
+| Blurred window | ours, 1 | Scroll | 59.19 (58.33 to 71.97) | 63.57 | 30 |
+| Blurred window | ours, 1 | Changed | 54.58 (53.63 to 70.59) | 59.53 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Blurred window | encoded, 16 | First | 12.41 (11.79 to 21.44) | 20.28 | 5,428 |
+| Blurred window | encoded, 16 | Same | 12.15 (11.62 to 13.46) | 12.59 | 0 |
+| Blurred window | encoded, 16 | Scroll | 12.30 (11.60 to 13.01) | 12.68 | 619 |
+| Blurred window | encoded, 16 | Changed | 10.96 (9.81 to 12.78) | 12.55 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Glass cards | encoded, 1 | First | 44.98 (43.15 to 128.82) | 71.86 | 0 |
+| Glass cards | encoded, 1 | Same | 44.57 (43.45 to 55.20) | 51.44 | 0 |
+| Glass cards | encoded, 1 | Scroll | 43.28 (40.15 to 62.51) | 48.55 | 1,807 |
+| Glass cards | encoded, 1 | Changed | 42.87 (42.03 to 76.81) | 56.52 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Glass cards | skia, 1 | First | 50.19 (48.90 to 62.60) | 56.48 | 0 |
+| Glass cards | skia, 1 | Same | 50.39 (48.95 to 73.13) | 71.90 | 0 |
+| Glass cards | skia, 1 | Scroll | 49.78 (47.70 to 71.27) | 64.95 | 1,152 |
+| Glass cards | skia, 1 | Changed | 50.20 (49.11 to 65.97) | 64.07 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Glass cards | ours, 1 | First | 46.02 (44.75 to 73.05) | 60.08 | 0 |
+| Glass cards | ours, 1 | Same | 45.96 (45.04 to 61.99) | 49.63 | 0 |
+| Glass cards | ours, 1 | Scroll | 45.15 (43.34 to 56.15) | 49.00 | 1,889 |
+| Glass cards | ours, 1 | Changed | 44.61 (43.44 to 54.62) | 48.57 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Glass cards | encoded, 16 | First | 6.74 (6.02 to 10.82) | 9.73 | 658 |
+| Glass cards | encoded, 16 | Same | 6.30 (5.99 to 9.17) | 7.13 | 0 |
+| Glass cards | encoded, 16 | Scroll | 5.68 (4.80 to 8.09) | 6.82 | 403 |
+| Glass cards | encoded, 16 | Changed | 6.53 (5.81 to 9.27) | 8.23 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Seamless map | encoded, 1 | First | 58.48 (57.72 to 79.76) | 64.02 | 0 |
+| Seamless map | encoded, 1 | Same | 58.65 (57.59 to 89.72) | 73.91 | 0 |
+| Seamless map | encoded, 1 | Scroll | 56.82 (55.33 to 73.64) | 65.48 | 0 |
+| Seamless map | encoded, 1 | Changed | 61.12 (60.14 to 90.69) | 72.13 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Seamless map | skia, 1 | First | 59.71 (58.73 to 78.04) | 65.95 | 0 |
+| Seamless map | skia, 1 | Same | 59.01 (57.38 to 76.09) | 65.92 | 0 |
+| Seamless map | skia, 1 | Scroll | 63.22 (57.07 to 88.70) | 82.15 | 0 |
+| Seamless map | skia, 1 | Changed | 62.71 (60.17 to 87.04) | 82.04 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Seamless map | ours, 1 | First | 59.07 (57.94 to 78.90) | 67.41 | 0 |
+| Seamless map | ours, 1 | Same | 59.02 (58.07 to 90.27) | 71.55 | 0 |
+| Seamless map | ours, 1 | Scroll | 57.57 (55.95 to 70.69) | 63.43 | 0 |
+| Seamless map | ours, 1 | Changed | 61.69 (60.42 to 84.14) | 72.38 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Seamless map | encoded, 16 | First | 7.57 (7.04 to 10.39) | 8.11 | 10,109 |
+| Seamless map | encoded, 16 | Same | 7.21 (6.85 to 8.47) | 7.73 | 0 |
+| Seamless map | encoded, 16 | Scroll | 6.97 (4.40 to 7.69) | 7.48 | 27 |
+| Seamless map | encoded, 16 | Changed | 7.51 (7.02 to 8.90) | 7.96 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web article | encoded, 1 | First | 3.81 (2.99 to 10.35) | 5.23 | 3,104 |
+| Web article | encoded, 1 | Same | 2.96 (2.74 to 4.75) | 3.65 | 0 |
+| Web article | encoded, 1 | Scroll | 2.70 (2.20 to 4.93) | 3.84 | 0 |
+| Web article | encoded, 1 | ScrollByParts | 3.09 (2.23 to 13.56) | 10.07 | 0 |
+| Web article | encoded, 1 | Changed | 3.61 (2.85 to 5.71) | 5.30 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web article | skia, 1 | First | 3.88 (3.63 to 7.10) | 6.44 | 50 |
+| Web article | skia, 1 | Same | 3.69 (3.51 to 6.47) | 4.47 | 0 |
+| Web article | skia, 1 | Scroll | 2.77 (2.29 to 5.92) | 3.90 | 80 |
+| Web article | skia, 1 | ScrollByParts | 2.80 (2.28 to 12.21) | 11.05 | 80 |
+| Web article | skia, 1 | Changed | 5.48 (2.11 to 9.65) | 6.37 | 80 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web article | ours, 1 | First | 3.50 (2.76 to 7.34) | 5.00 | 3,145 |
+| Web article | ours, 1 | Same | 2.76 (2.57 to 4.48) | 4.18 | 0 |
+| Web article | ours, 1 | Scroll | 2.46 (2.07 to 4.24) | 3.30 | 0 |
+| Web article | ours, 1 | ScrollByParts | 2.69 (2.05 to 8.76) | 7.50 | 0 |
+| Web article | ours, 1 | Changed | 3.19 (2.65 to 5.03) | 3.91 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web article | encoded, 16 | First | 0.80 (0.46 to 4.72) | 3.91 | 3,104 |
+| Web article | encoded, 16 | Same | 0.45 (0.42 to 0.85) | 0.59 | 0 |
+| Web article | encoded, 16 | Scroll | 0.43 (0.37 to 0.89) | 0.55 | 0 |
+| Web article | encoded, 16 | ScrollByParts | 0.48 (0.38 to 1.39) | 1.16 | 0 |
+| Web article | encoded, 16 | Changed | 0.51 (0.44 to 1.09) | 0.66 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web shop | encoded, 1 | First | 47.80 (34.01 to 75.56) | 69.10 | 9,336 |
+| Web shop | encoded, 1 | Same | 33.92 (33.54 to 49.53) | 42.85 | 3 |
+| Web shop | encoded, 1 | Scroll | 31.69 (30.07 to 40.18) | 34.93 | 772 |
+| Web shop | encoded, 1 | ScrollByParts | 37.89 (36.20 to 56.27) | 43.70 | 43 |
+| Web shop | encoded, 1 | Changed | 34.62 (34.06 to 41.67) | 36.37 | 8 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web shop | skia, 1 | First | 55.62 (52.00 to 76.82) | 72.91 | 373 |
+| Web shop | skia, 1 | Same | 52.51 (51.88 to 70.55) | 68.14 | 0 |
+| Web shop | skia, 1 | Scroll | 48.84 (44.84 to 66.65) | 56.79 | 7,816 |
+| Web shop | skia, 1 | ScrollByParts | 100.56 (96.33 to 130.78) | 112.82 | 7,816 |
+| Web shop | skia, 1 | Changed | 52.96 (52.09 to 62.53) | 57.78 | 7,838 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web shop | ours, 1 | First | 30.91 (27.34 to 52.42) | 52.37 | 9,336 |
+| Web shop | ours, 1 | Same | 27.60 (27.14 to 41.08) | 31.96 | 2 |
+| Web shop | ours, 1 | Scroll | 25.73 (24.06 to 35.93) | 30.22 | 269 |
+| Web shop | ours, 1 | ScrollByParts | 30.57 (29.46 to 44.68) | 36.59 | 35 |
+| Web shop | ours, 1 | Changed | 28.15 (27.28 to 39.48) | 33.01 | 7 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web shop | encoded, 16 | First | 6.09 (4.04 to 7.38) | 6.85 | 9,536 |
+| Web shop | encoded, 16 | Same | 4.15 (3.63 to 4.61) | 4.32 | 31 |
+| Web shop | encoded, 16 | Scroll | 3.82 (3.26 to 4.53) | 4.22 | 93 |
+| Web shop | encoded, 16 | ScrollByParts | 4.32 (3.45 to 5.27) | 4.86 | 88 |
+| Web shop | encoded, 16 | Changed | 4.18 (3.85 to 4.60) | 4.35 | 23 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web tables | encoded, 1 | First | 10.65 (8.20 to 27.75) | 18.51 | 6,548 |
+| Web tables | encoded, 1 | Same | 8.47 (8.00 to 12.75) | 12.25 | 0 |
+| Web tables | encoded, 1 | Scroll | 8.67 (8.00 to 12.46) | 9.26 | 19 |
+| Web tables | encoded, 1 | ScrollByParts | 8.78 (8.22 to 12.19) | 10.15 | 21 |
+| Web tables | encoded, 1 | Changed | 8.37 (7.99 to 12.71) | 9.34 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web tables | skia, 1 | First | 11.34 (10.51 to 18.92) | 18.51 | 111 |
+| Web tables | skia, 1 | Same | 11.10 (10.14 to 17.92) | 14.67 | 0 |
+| Web tables | skia, 1 | Scroll | 11.02 (10.13 to 18.22) | 11.82 | 1,152 |
+| Web tables | skia, 1 | ScrollByParts | 11.38 (10.52 to 18.97) | 16.51 | 1,152 |
+| Web tables | skia, 1 | Changed | 11.35 (10.42 to 19.26) | 12.87 | 1,152 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web tables | ours, 1 | First | 12.95 (8.80 to 26.68) | 19.27 | 6,654 |
+| Web tables | ours, 1 | Same | 9.01 (8.65 to 12.71) | 11.22 | 0 |
+| Web tables | ours, 1 | Scroll | 9.33 (8.64 to 13.38) | 10.01 | 24 |
+| Web tables | ours, 1 | ScrollByParts | 9.41 (8.86 to 13.52) | 11.76 | 24 |
+| Web tables | ours, 1 | Changed | 8.97 (8.54 to 13.21) | 10.95 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web tables | encoded, 16 | First | 2.23 (1.56 to 8.01) | 7.35 | 6,940 |
+| Web tables | encoded, 16 | Same | 1.37 (1.30 to 1.87) | 1.63 | 0 |
+| Web tables | encoded, 16 | Scroll | 1.49 (1.31 to 2.08) | 1.71 | 12 |
+| Web tables | encoded, 16 | ScrollByParts | 1.52 (1.32 to 2.11) | 1.75 | 13 |
+| Web tables | encoded, 16 | Changed | 1.39 (1.30 to 1.82) | 1.61 | 64 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web feed | encoded, 1 | First | 19.09 (14.77 to 165.99) | 112.10 | 5,944 |
+| Web feed | encoded, 1 | Same | 15.01 (14.40 to 21.65) | 19.39 | 0 |
+| Web feed | encoded, 1 | Scroll | 17.13 (15.40 to 24.66) | 20.32 | 11 |
+| Web feed | encoded, 1 | ScrollByParts | 17.48 (15.51 to 24.48) | 22.04 | 11 |
+| Web feed | encoded, 1 | Changed | 15.93 (14.54 to 24.70) | 22.01 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web feed | skia, 1 | First | 22.25 (21.58 to 32.13) | 31.49 | 164 |
+| Web feed | skia, 1 | Same | 22.39 (21.47 to 32.03) | 27.44 | 0 |
+| Web feed | skia, 1 | Scroll | 24.64 (22.60 to 33.48) | 28.63 | 160 |
+| Web feed | skia, 1 | ScrollByParts | 24.93 (22.68 to 32.08) | 30.46 | 160 |
+| Web feed | skia, 1 | Changed | 22.76 (21.58 to 32.94) | 29.77 | 160 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web feed | ours, 1 | First | 18.34 (12.85 to 68.76) | 65.11 | 5,760 |
+| Web feed | ours, 1 | Same | 13.09 (12.66 to 18.39) | 14.87 | 0 |
+| Web feed | ours, 1 | Scroll | 14.25 (12.96 to 20.32) | 15.60 | 12 |
+| Web feed | ours, 1 | ScrollByParts | 14.36 (13.20 to 19.21) | 16.39 | 12 |
+| Web feed | ours, 1 | Changed | 14.55 (12.85 to 20.86) | 18.43 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web feed | encoded, 16 | First | 6.24 (2.65 to 22.70) | 21.75 | 6,033 |
+| Web feed | encoded, 16 | Same | 2.39 (2.23 to 2.93) | 2.60 | 49 |
+| Web feed | encoded, 16 | Scroll | 2.60 (2.12 to 3.15) | 2.99 | 36 |
+| Web feed | encoded, 16 | ScrollByParts | 2.64 (2.13 to 3.27) | 3.05 | 0 |
+| Web feed | encoded, 16 | Changed | 2.58 (2.27 to 3.05) | 2.78 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web animations | encoded, 1 | First | 80.56 (54.43 to 321.07) | 157.22 | 296 |
+| Web animations | encoded, 1 | Same | 54.33 (53.71 to 80.64) | 60.57 | 342 |
+| Web animations | encoded, 1 | Scroll | 51.12 (48.41 to 65.40) | 57.86 | 10,656 |
+| Web animations | encoded, 1 | ScrollByParts | 60.53 (57.08 to 71.00) | 63.63 | 0 |
+| Web animations | encoded, 1 | Changed | 61.27 (51.62 to 75.50) | 67.40 | 226,591 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web animations | skia, 1 | First | 62.37 (61.38 to 83.59) | 76.93 | 0 |
+| Web animations | skia, 1 | Same | 64.07 (60.67 to 75.41) | 69.69 | 0 |
+| Web animations | skia, 1 | Scroll | 68.57 (64.49 to 83.42) | 78.88 | 2,848 |
+| Web animations | skia, 1 | ScrollByParts | 109.21 (107.07 to 122.24) | 121.20 | 2,848 |
+| Web animations | skia, 1 | Changed | 67.47 (56.80 to 79.78) | 72.04 | 1,134 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web animations | ours, 1 | First | 71.84 (53.52 to 312.54) | 95.03 | 736 |
+| Web animations | ours, 1 | Same | 53.85 (53.09 to 75.94) | 68.87 | 0 |
+| Web animations | ours, 1 | Scroll | 50.47 (47.14 to 58.56) | 57.98 | 10,396 |
+| Web animations | ours, 1 | ScrollByParts | 58.84 (56.30 to 67.82) | 60.84 | 0 |
+| Web animations | ours, 1 | Changed | 60.84 (48.20 to 75.68) | 68.14 | 226,591 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web animations | encoded, 16 | First | 8.40 (7.52 to 13.37) | 13.08 | 1,505 |
+| Web animations | encoded, 16 | Same | 8.13 (7.53 to 8.75) | 8.47 | 0 |
+| Web animations | encoded, 16 | Scroll | 6.12 (4.25 to 10.99) | 8.85 | 1,616 |
+| Web animations | encoded, 16 | ScrollByParts | 6.94 (4.91 to 9.22) | 8.64 | 16 |
+| Web animations | encoded, 16 | Changed | 8.79 (6.64 to 10.45) | 9.80 | 145,433 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web game | encoded, 1 | First | 23.84 (21.45 to 113.63) | 34.06 | 5,396 |
+| Web game | encoded, 1 | Same | 21.66 (21.29 to 26.84) | 22.85 | 2 |
+| Web game | encoded, 1 | Scroll | 15.40 (8.00 to 26.33) | 22.28 | 14 |
+| Web game | encoded, 1 | ScrollByParts | 25.09 (21.24 to 36.09) | 34.92 | 23 |
+| Web game | encoded, 1 | Changed | 21.74 (21.21 to 31.33) | 27.72 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web game | skia, 1 | First | 25.55 (24.84 to 39.26) | 33.88 | 0 |
+| Web game | skia, 1 | Same | 25.33 (24.76 to 34.43) | 27.84 | 0 |
+| Web game | skia, 1 | Scroll | 20.44 (10.70 to 31.86) | 24.89 | 888 |
+| Web game | skia, 1 | ScrollByParts | 28.25 (22.97 to 44.02) | 32.54 | 888 |
+| Web game | skia, 1 | Changed | 25.35 (24.47 to 36.85) | 30.46 | 888 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web game | ours, 1 | First | 28.59 (22.66 to 121.13) | 86.17 | 5,438 |
+| Web game | ours, 1 | Same | 22.83 (22.24 to 31.15) | 26.17 | 2 |
+| Web game | ours, 1 | Scroll | 13.33 (6.14 to 28.14) | 21.42 | 12 |
+| Web game | ours, 1 | ScrollByParts | 22.40 (17.64 to 29.97) | 25.40 | 20 |
+| Web game | ours, 1 | Changed | 23.10 (22.25 to 31.06) | 29.00 | 0 |
+| Scene | Renderer | Frame | Median in ms | 95 % | Bytes for each frame |
+|---|---|---|--:|--:|--:|
+| Web game | encoded, 16 | First | 3.37 (2.62 to 7.77) | 4.76 | 5,236 |
+| Web game | encoded, 16 | Same | 2.80 (2.42 to 3.20) | 2.94 | 0 |
+| Web game | encoded, 16 | Scroll | 1.79 (0.60 to 3.36) | 2.93 | 0 |
+| Web game | encoded, 16 | ScrollByParts | 2.56 (1.49 to 3.75) | 3.44 | 0 |
+| Web game | encoded, 16 | Changed | 2.83 (2.57 to 3.20) | 2.98 | 0 |
