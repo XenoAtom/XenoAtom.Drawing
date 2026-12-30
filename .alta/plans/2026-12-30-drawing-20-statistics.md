@@ -1,6 +1,6 @@
 ---
 title: "Drawing 20: what a frame did"
-status: in-progress
+status: done
 created: 2026-12-30
 summary: Both renderers say what they did for a frame - draw calls, layers, clips, pixels, new and reused glyphs and shapes, caches, and the time of the GPU.
 ---
@@ -14,8 +14,8 @@ XenoAtom.UI shows statistics over a window and tests how much work a change of t
 - [x] `RenderStatistics` and `CacheStatistics`, with `CollectsStatistics` and `LastStatistics` on both renderers.
 - [x] The time of the GPU: `CanMeasureGpuTime`, `MeasuresGpuTime` and `ReadGpuTimes` of `VulkanRenderer`.
 - [x] Tests on both renderers, the [page of the guide](../../site/docs/statistics.md), and a study of the cost.
-- [ ] Benchmarks before and after, and with it on.
-- [ ] Two reviews by other models.
+- [x] Benchmarks before and after, and with it on. [What it costs](#what-it-costs).
+- [x] Two reviews by other models. [What they found](#what-the-reviews-found).
 
 ## Decisions
 
@@ -45,6 +45,32 @@ XenoAtom.UI shows statistics over a window and tests how much work a change of t
 - **Work that the renderer submits itself is not in it:** uploads, the atlas and picture images. It is in another command buffer, which has its own order.
 
 Nothing had to change in XenoAtom.Graphics.
+
+## What it costs
+
+On an Apple M4 Pro with KosmicKrisp, while other sessions used it too. Frames of 3072 × 2048 pixels, except `Small`, which has three shapes.
+
+**Off, nothing can be seen.** The times vary more than any difference, so the instructions of a fixed number of frames were counted three times, in turns with the code from before. Without a GPU, a frame of `Dashboard`, `Editor` and `Small groups` takes 0.00 to 0.08 % fewer. With a GPU, `Editor` takes 0.7 % more and `Small groups` 0.03 % more. `Dashboard` jumps between 0.91 and 1.35 million instructions with both versions, and its least count is 1.2 % lower than before.
+
+**On**, the study `statistics` ran four times. These are the shortest blocks of each kind, in microseconds until a frame is recorded, and until the GPU is done:
+
+| Scene | Off | Counted | With the time of the GPU |
+| :--- | --: | --: | --: |
+| Small | 9.3 / 140 | 9.5 / 138 | 17.5 / 232 |
+| Dashboard | 40.0 / 666 | 47.6 / 689 | 53.3 / 746 |
+| Icons | 162.6 / 466 | 172.2 / 487 | 180.7 / 563 |
+| Editor | 30.4 / 216 | 33.1 / 225 | 43.7 / 312 |
+| Small groups | 99.1 / 573 | 101.5 / 587 | 109.6 / 662 |
+
+So counting takes up to 10 µs, and the two timestamps about 0.1 ms, because they divide the pass on this GPU. Without a GPU, counting is lost in the noise.
+
+**In a native program** that never asks, `HelloDrawing`, empty methods of 4 bytes are left of `GpuTimer` and `FrameCounters`. The file has 16 KB more, of 9.2 MB.
+
+## What nobody has tested
+
+- Other GPUs than the one of this Mac, and so other clocks. The CI will run the tests with a software driver on Linux, and has not done so yet.
+- A driver without timestamps. The test for it only runs on one.
+- A real window, where the GPU can wait for the image of the screen before the first timestamp.
 
 ## What the reviews found
 
