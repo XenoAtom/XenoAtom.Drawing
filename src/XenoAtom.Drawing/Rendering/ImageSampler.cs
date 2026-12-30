@@ -52,6 +52,7 @@ internal sealed class ImageSampler
         ref readonly var paint = ref paints[index];
         GpuPaintTarget target;
         int tint;
+        var alreadyInTarget = false;
         if (GetKind(paint) == GpuPaintKind.ImageInParts)
         {
             (target, tint) = ReadParts(paint, paints.Slice((int)paint.FirstStop, 9), images, left, top, box);
@@ -59,8 +60,16 @@ internal sealed class ImageSampler
         else
         {
             ref readonly var image = ref AsImage(paint);
-            Read(image, images, left, top, box, _colors);
             (target, tint) = (image.Target, image.Tint);
+            if (tint < 0 && TryReadEncodedDirect(image, images, left, top, box, _colors))
+            {
+                alreadyInTarget = true;
+            }
+            else
+            {
+                Read(image, images, left, top, box, _colors);
+                alreadyInTarget = CanSkipToTarget(image, images);
+            }
         }
 
         // The kernels always take four rows at once, and nothing in them may be NaN.
@@ -71,7 +80,7 @@ internal sealed class ImageSampler
         {
             GradientKernels.SetColor(cell, box, table.Stops[tint].Color);
         }
-        else
+        else if (!alreadyInTarget)
         {
             GradientKernels.ToTarget(cell, box, target);
         }
@@ -260,6 +269,141 @@ internal sealed class ImageSampler
             }
         }
         return (target, tint);
+    }
+
+    private static bool CanSkipToTarget(in GpuImage image, ReadOnlySpan<ImagePyramid> images)
+    {
+        if ((image.Target & GpuPaintTarget.Encoded) != 0)
+        {
+            return false;
+        }
+        if ((image.Target & GpuPaintTarget.Clipped) == 0)
+        {
+            return true;
+        }
+        var sourceIsP3 = (GpuImage.GetColors(image.Flags) & ImageColors.DisplayP3) != 0;
+        var targetIsP3 = (image.Target & GpuPaintTarget.DisplayP3) != 0;
+        if (sourceIsP3 != targetIsP3)
+        {
+            return false;
+        }
+        var filter = (GpuImageFilter)(image.Flags >> 20 & 0xF);
+        if (filter == GpuImageFilter.Cubic)
+        {
+            return false;
+        }
+        var pixels = images[(int)image.Texture].GetLevel(image.FirstLevel);
+        return pixels.Format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb;
+    }
+
+    // Exact float values produced by DecodeOpaque followed by SrgbLines.Encode for each 8-bit sRGB channel value.
+    private static readonly float[] s_roundTripSrgb = CreateRoundTripSrgb();
+
+    private static float[] CreateRoundTripSrgb()
+    {
+        var table = new float[256];
+        var packed = new uint[256];
+        for (var i = 0; i < 256; i++)
+        {
+            packed[i] = (uint)i | (0xFFu << 24);
+        }
+        var decoded = new Vector4[256];
+        SrgbKernels.DecodeOpaque(packed, false, decoded);
+        ref var lines = ref SrgbLines.Reference;
+        for (var i = 0; i < 256; i += 4)
+        {
+            var v = Vector128.Create(decoded[i].X, decoded[i + 1].X, decoded[i + 2].X, decoded[i + 3].X);
+            var encoded = SrgbLines.Encode(v, ref lines);
+            table[i] = encoded[0];
+            table[i + 1] = encoded[1];
+            table[i + 2] = encoded[2];
+            table[i + 3] = encoded[3];
+        }
+        return table;
+    }
+
+    // For unblended 1:1 or nearest reads of opaque 8-bit sRGB images into EncodedSrgb targets, look up the exact
+    // Encode(Decode(b)) value directly instead of decoding to linear light and running SrgbLines.Encode per pixel.
+    [SkipLocalsInit]
+    private bool TryReadEncodedDirect(in GpuImage image, ReadOnlySpan<ImagePyramid> images, int left, int top, TileBox box, Span<Vector4> colors)
+    {
+        if ((image.Target & GpuPaintTarget.Encoded) == 0 || image.NextShare > 0)
+        {
+            return false;
+        }
+        var sourceIsP3 = (GpuImage.GetColors(image.Flags) & ImageColors.DisplayP3) != 0;
+        var targetIsP3 = (image.Target & GpuPaintTarget.DisplayP3) != 0;
+        if (sourceIsP3 != targetIsP3)
+        {
+            return false;
+        }
+        var pyramid = images[(int)image.Texture];
+        var level = new Level(image, pyramid, isNext: false, left, top);
+        if (level.Pixels.Format is not (BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb)
+            || level.Pixels.Alpha != BitmapAlpha.Opaque)
+        {
+            return false;
+        }
+        if (level.Filter != GpuImageFilter.Nearest)
+        {
+            if (level.Filter != GpuImageFilter.Linear || !level.IsExactPixelAligned(box))
+            {
+                return false;
+            }
+        }
+        var isBgra = level.Pixels.Format == BitmapFormat.Bgra8Srgb;
+        ref var table = ref MemoryMarshal.GetArrayDataReference(s_roundTripSrgb);
+
+        if (level.IsUpright)
+        {
+            Span<int> cols = stackalloc int[TileSize];
+            for (var column = box.Left; column <= box.LastColumn; column++)
+            {
+                var px = level.GetPixel(column, box.Top, out _)[0];
+                cols[column] = GetTiledPixel(level.HasTiles ? px + level.Part.Left : px, level.Part.Left, level.Part.Right, level.TileX);
+            }
+            for (var row = box.Top; row <= box.LastRow; row++)
+            {
+                var py = level.GetPixel(box.Left, row, out _)[1];
+                var srcRow = GetTiledPixel(level.HasTiles ? py + level.Part.Top : py, level.Part.Top, level.Part.Bottom, level.TileY);
+                var dst = colors.Slice(row * TileSize, TileSize);
+                if (srcRow < 0)
+                {
+                    dst.Slice(box.Left, box.LastColumn - box.Left + 1).Clear();
+                    continue;
+                }
+                var bytes = level.Pixels.GetRow(srcRow);
+                for (var column = box.Left; column <= box.LastColumn; column++)
+                {
+                    var srcCol = cols[column];
+                    dst[column] = srcCol < 0 ? default : DecodeOpaqueBytePixel(bytes, srcCol * 4, isBgra, ref table);
+                }
+            }
+            return true;
+        }
+        for (var row = box.Top; row <= box.LastRow; row++)
+        {
+            var dst = colors.Slice(row * TileSize, TileSize);
+            for (var column = box.Left; column <= box.LastColumn; column++)
+            {
+                var p = level.GetPixel(column, row, out _);
+                var srcRow = GetTiledPixel(level.HasTiles ? p[1] + level.Part.Top : p[1], level.Part.Top, level.Part.Bottom, level.TileY);
+                var srcCol = GetTiledPixel(level.HasTiles ? p[0] + level.Part.Left : p[0], level.Part.Left, level.Part.Right, level.TileX);
+                dst[column] = srcRow < 0 || srcCol < 0 ? default : DecodeOpaqueBytePixel(level.Pixels.GetRow(srcRow), srcCol * 4, isBgra, ref table);
+            }
+        }
+        return true;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector4 DecodeOpaqueBytePixel(ReadOnlySpan<byte> bytes, int offset, bool isBgra, ref float table)
+        {
+            var b0 = bytes[offset];
+            var b1 = bytes[offset + 1];
+            var b2 = bytes[offset + 2];
+            var r = isBgra ? b2 : b0;
+            var b = isBgra ? b0 : b2;
+            return new(Unsafe.Add(ref table, r), Unsafe.Add(ref table, b1), Unsafe.Add(ref table, b), 1f);
+        }
     }
 
     private void Read(in GpuImage image, ReadOnlySpan<ImagePyramid> images, int left, int top, TileBox box, Span<Vector4> colors)
@@ -485,6 +629,11 @@ internal sealed class ImageSampler
     [SkipLocalsInit]
     private static void SampleLinearUpright(in Level level, TileBox box, ReadOnlySpan<Vector4> source, int width, Vector128<int> first, Span<Vector4> colors)
     {
+        if (level.IsExactPixelAligned(box))
+        {
+            SampleNearest(level, box, source, width, first, colors);
+            return;
+        }
         Span<int> pixels = stackalloc int[TileSize];
         Span<float> shares = stackalloc float[TileSize];
         for (var column = box.Left; column <= box.LastColumn; column++)
@@ -660,6 +809,23 @@ internal sealed class ImageSampler
 
         /// <summary>Whether the image is not turned, so that a column of the cell decides about x alone, and a row about y.</summary>
         public bool IsUpright => _perColumn[1] == 0 && _perRow[0] == 0;
+
+        /// <summary>Whether every pixel in <paramref name="box"/> lands on an exact integer texel center (zero horizontal and vertical blend share).</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool IsExactPixelAligned(TileBox box)
+        {
+            if (!IsUpright || _perColumn[0] * _scale[0] != 1f || _perRow[1] * _scale[1] != 1f)
+            {
+                return false;
+            }
+            _ = GetPixel(box.Left, box.Top, out var firstShare);
+            if (firstShare[0] != 0f || firstShare[1] != 0f)
+            {
+                return false;
+            }
+            _ = GetPixel(box.LastColumn, box.LastRow, out var lastShare);
+            return lastShare[0] == 0f && lastShare[1] == 0f;
+        }
 
         public Level(in GpuImage image, ImagePyramid pyramid, bool isNext, int left, int top)
         {
