@@ -360,26 +360,6 @@ internal static class GradientKernels
             return;
         }
         ref var pixels = ref MemoryMarshal.GetReference(cell);
-        if (!isEncoded)
-        {
-            for (var column = box.Left; column <= box.LastColumn; column++)
-            {
-                for (var row = box.Top & ~3; row <= box.LastRow; row += 4)
-                {
-                    var i = (nuint)(column * ColumnLength + row);
-                    var colors = PixelColors.Load(ref pixels, i);
-                    var alpha = Clamp(colors.Alpha);
-                    colors = new(
-                        VectorHelper.Min(VectorHelper.Max(colors.Red, Vector128<float>.Zero), alpha),
-                        VectorHelper.Min(VectorHelper.Max(colors.Green, Vector128<float>.Zero), alpha),
-                        VectorHelper.Min(VectorHelper.Max(colors.Blue, Vector128<float>.Zero), alpha),
-                        alpha);
-                    colors.Keep(Vector128.GreaterThanOrEqual(alpha, Vector128.Create(MinAlpha)));
-                    colors.Store(ref pixels, i);
-                }
-            }
-            return;
-        }
         ref var lines = ref SrgbLines.Reference;
         for (var column = box.Left; column <= box.LastColumn; column++)
         {
@@ -388,30 +368,35 @@ internal static class GradientKernels
                 var i = (nuint)(column * ColumnLength + row);
                 var colors = PixelColors.Load(ref pixels, i);
                 var alpha = colors.Alpha;
-                if (Vector128.EqualsAll(alpha, Vector128<float>.One))
+                var opaque = Vector128.EqualsAll(alpha, Vector128<float>.One);
+                if (!opaque)
                 {
-                    Vector128<float> r = colors.Red, g = colors.Green, b = colors.Blue;
-                    var smallest = Vector128.MinNative(Vector128.MinNative(r, g), b);
-                    var largest = Vector128.MaxNative(Vector128.MaxNative(r, g), b);
-                    Vector128<float> er = SrgbLines.Encode(r, ref lines), eg = SrgbLines.Encode(g, ref lines), eb = SrgbLines.Encode(b, ref lines);
-                    if (!isClipped && (Vector128.LessThan(smallest, Vector128<float>.Zero) | Vector128.GreaterThan(largest, Vector128<float>.One)) != Vector128<float>.Zero)
+                    // Clip straight channels: even in range, dividing and multiplying back can change the last bit.
+                    colors = new(colors.Red / alpha, colors.Green / alpha, colors.Blue / alpha, alpha);
+                }
+                if (isEncoded)
+                {
+                    var (red, green, blue) = (colors.Red, colors.Green, colors.Blue);
+                    colors = new(SrgbLines.Encode(red, ref lines), SrgbLines.Encode(green, ref lines), SrgbLines.Encode(blue, ref lines), alpha);
+                    if (!isClipped)
                     {
-                        (er, eg, eb) = (SrgbLines.EncodeOutside(r, er), SrgbLines.EncodeOutside(g, eg), SrgbLines.EncodeOutside(b, eb));
+                        var smallest = Vector128.MinNative(Vector128.MinNative(red, green), blue);
+                        var largest = Vector128.MaxNative(Vector128.MaxNative(red, green), blue);
+                        if ((Vector128.LessThan(smallest, Vector128<float>.Zero) | Vector128.GreaterThan(largest, Vector128<float>.One)) != Vector128<float>.Zero)
+                        {
+                            colors = new(SrgbLines.EncodeOutside(red, colors.Red), SrgbLines.EncodeOutside(green, colors.Green), SrgbLines.EncodeOutside(blue, colors.Blue), alpha);
+                        }
                     }
-                    new PixelColors(er, eg, eb, alpha).Store(ref pixels, i);
-                    continue;
                 }
-                Vector128<float> red = colors.Red / alpha, green = colors.Green / alpha, blue = colors.Blue / alpha;
-                var (light, minVal, maxVal) = (new PixelColors(red, green, blue, alpha), Vector128.MinNative(Vector128.MinNative(red, green), blue), Vector128.MaxNative(Vector128.MaxNative(red, green), blue));
-                (red, green, blue) = (SrgbLines.Encode(red, ref lines), SrgbLines.Encode(green, ref lines), SrgbLines.Encode(blue, ref lines));
-
-                // An image can have colors that are larger than their alpha, or outside of sRGB. Only a pixel without alpha has NaN, and it is cleared below.
-                if (!isClipped && (Vector128.LessThan(minVal, Vector128<float>.Zero) | Vector128.GreaterThan(maxVal, Vector128<float>.One)) != Vector128<float>.Zero)
+                else
                 {
-                    (red, green, blue) = (SrgbLines.EncodeOutside(light.Red, red), SrgbLines.EncodeOutside(light.Green, green), SrgbLines.EncodeOutside(light.Blue, blue));
+                    colors = new(Clamp(colors.Red), Clamp(colors.Green), Clamp(colors.Blue), alpha);
                 }
-                colors = new(red * alpha, green * alpha, blue * alpha, alpha);
-                colors.Keep(Vector128.GreaterThanOrEqual(alpha, Vector128.Create(MinAlpha)));
+                if (!opaque)
+                {
+                    colors = new(colors.Red * alpha, colors.Green * alpha, colors.Blue * alpha, alpha);
+                    colors.Keep(Vector128.GreaterThanOrEqual(alpha, Vector128.Create(MinAlpha)));
+                }
                 colors.Store(ref pixels, i);
             }
         }

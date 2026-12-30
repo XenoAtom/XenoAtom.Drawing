@@ -61,14 +61,10 @@ internal sealed class ImageSampler
         {
             ref readonly var image = ref AsImage(paint);
             (target, tint) = (image.Target, image.Tint);
-            if (tint < 0 && TryReadEncodedDirect(image, images, left, top, box, _colors))
-            {
-                alreadyInTarget = true;
-            }
-            else
+            alreadyInTarget = tint < 0 && TryReadEncodedDirect(image, images, left, top, box, _colors);
+            if (!alreadyInTarget)
             {
                 Read(image, images, left, top, box, _colors);
-                alreadyInTarget = CanSkipToTarget(image, images);
             }
         }
 
@@ -80,7 +76,8 @@ internal sealed class ImageSampler
         {
             GradientKernels.SetColor(cell, box, table.Stops[tint].Color);
         }
-        else if (!alreadyInTarget)
+        // GpuImage.CreateFlags already removes Clipped for sRGB. Otherwise even a byte mip can have more light than alpha.
+        else if (!alreadyInTarget && (target & (GpuPaintTarget.Encoded | GpuPaintTarget.Clipped)) != 0)
         {
             GradientKernels.ToTarget(cell, box, target);
         }
@@ -269,31 +266,6 @@ internal sealed class ImageSampler
             }
         }
         return (target, tint);
-    }
-
-    private static bool CanSkipToTarget(in GpuImage image, ReadOnlySpan<ImagePyramid> images)
-    {
-        if ((image.Target & GpuPaintTarget.Encoded) != 0)
-        {
-            return false;
-        }
-        if ((image.Target & GpuPaintTarget.Clipped) == 0)
-        {
-            return true;
-        }
-        var sourceIsP3 = (GpuImage.GetColors(image.Flags) & ImageColors.DisplayP3) != 0;
-        var targetIsP3 = (image.Target & GpuPaintTarget.DisplayP3) != 0;
-        if (sourceIsP3 != targetIsP3)
-        {
-            return false;
-        }
-        var filter = (GpuImageFilter)(image.Flags >> 20 & 0xF);
-        if (filter == GpuImageFilter.Cubic)
-        {
-            return false;
-        }
-        var pixels = images[(int)image.Texture].GetLevel(image.FirstLevel);
-        return pixels.Format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb;
     }
 
     // Exact float values produced by DecodeOpaque followed by SrgbLines.Encode for each 8-bit sRGB channel value.
@@ -818,13 +790,17 @@ internal sealed class ImageSampler
             {
                 return false;
             }
-            _ = GetPixel(box.Left, box.Top, out var firstShare);
-            if (firstShare[0] != 0f || firstShare[1] != 0f)
+            // The product can round to one while the two steps in GetPixel round differently inside the box.
+            // X and Y are independent, so one diagonal (continued along the longer side) checks every share.
+            for (var i = 0; i <= Math.Max(box.LastColumn - box.Left, box.LastRow - box.Top); i++)
             {
-                return false;
+                _ = GetPixel(Math.Min(box.Left + i, box.LastColumn), Math.Min(box.Top + i, box.LastRow), out var share);
+                if (share[0] != 0 || share[1] != 0)
+                {
+                    return false;
+                }
             }
-            _ = GetPixel(box.LastColumn, box.LastRow, out var lastShare);
-            return lastShare[0] == 0f && lastShare[1] == 0f;
+            return true;
         }
 
         public Level(in GpuImage image, ImagePyramid pyramid, bool isNext, int left, int top)

@@ -16,6 +16,57 @@ public sealed class GradientKernelsTests
     private const int TileSize = TileBuilder.TileSize;
 
     [TestMethod]
+    public void ClippedLinearTarget_ClipsStraightChannelsAndKeepsTheOriginalAlpha()
+    {
+        // Dividing 0.22 by 0.8 and multiplying back rounds up one step.
+        float[] alphas = [-1, 0, Paint.MinAlpha / 2, Paint.MinAlpha, 0.8f, 1, 2, float.NaN];
+        float[] channels = [float.NaN, -1, 0, 0.22f, 0.25f, 0.7f, 1.5f, float.PositiveInfinity];
+        var cell = new float[TileBlendKernels.CellLength];
+        foreach (var alpha in alphas)
+        {
+            foreach (var channel in channels)
+            {
+                new PixelColors(new Vector4(channel, channel, channel, alpha)).Store(ref cell[0], 0);
+                GradientKernels.ToTarget(cell, new(0, 0, 0, 3), GpuPaintTarget.Clipped);
+                var straight = channel / alpha;
+                var expected = alpha >= Paint.MinAlpha && straight > 0 ? Math.Min(straight, 1) * alpha : 0;
+                Assert.AreEqual(expected, cell[0], $"Channel {channel}, alpha {alpha}");
+                Assert.AreEqual(alpha >= Paint.MinAlpha ? alpha : 0, cell[3 * TileSize]);
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void OpaqueEncoding_MatchesEncodingBesideATranslucentPixel(bool clipped)
+    {
+        var target = GpuPaintTarget.Encoded | (clipped ? GpuPaintTarget.Clipped : 0);
+        var cell = new float[TileBlendKernels.CellLength];
+        var colors = PixelColors.FromPixels(new(-0.2f, 2, 0.5f, 1), new(float.NaN, 0, 1, 1), new(1, 0.7f, 0, 1), Vector4.One);
+        colors.Store(ref cell[0], 0);
+        colors.Alpha = colors.Alpha.WithElement(3, 0.5f);
+        colors.Store(ref cell[0], 4);
+        GradientKernels.ToTarget(cell, new(0, 0, 0, 7), target);
+        for (var channel = 0; channel < 4; channel++)
+        {
+            var start = channel * TileSize;
+            Assert.IsTrue(cell.AsSpan(start, 3).SequenceEqual(cell.AsSpan(start + 4, 3)));
+        }
+        Assert.AreEqual(0f, cell[1]);
+        if (clipped)
+        {
+            Assert.AreEqual(0f, cell[0]);
+            Assert.AreEqual(1f, cell[TileSize]);
+        }
+        else
+        {
+            Assert.IsLessThan(0f, cell[0]);
+            Assert.IsGreaterThan(1f, cell[TileSize]);
+        }
+    }
+
+    [TestMethod]
     [DataRow(false, false, 0)]
     [DataRow(false, false, 8)]
     [DataRow(false, false, 10)]
