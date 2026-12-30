@@ -76,6 +76,12 @@ public static class GpuDevice
                 return;
             }
 
+            // The loader found the same layer twice, as with two installations of the Vulkan SDK.
+            if (kind == DebugLogKind.General && (message.Contains("because it is a duplicate of", StringComparison.Ordinal) || message.Contains("was found to differ from OS loaded path", StringComparison.Ordinal)))
+            {
+                return;
+            }
+
             // The layer is missing, or too old to check the synchronization.
             if (!IsRequired && message.Contains("The layer VK_LAYER_KHRONOS_validation is ", StringComparison.Ordinal))
             {
