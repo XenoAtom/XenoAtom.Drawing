@@ -68,11 +68,12 @@ public sealed class BlurPlanTests
                 var (sum, variance, varianceAcross, covariance) = (0.0, 0.0, 0.0, 0.0);
                 foreach (var tap in slanted.AsSpan(0, BlurFormula.GetSlantedTaps(along, slanted)))
                 {
+                    var shareAlong = tap.Along - MathF.Floor(tap.Along);
                     var share = tap.Across - MathF.Floor(tap.Across);
-                    Assert.AreEqual(0, tap.Along % 1);
+                    Assert.AreEqual(0, tap.Along * 256 % 1);
                     Assert.AreEqual(0, tap.Across * 256 % 1); // The place is one that a GPU knows
                     sum += 2 * tap.Weight;
-                    variance += 2 * tap.Weight * tap.Along * tap.Along;
+                    variance += 2 * tap.Weight * (tap.Along * tap.Along + shareAlong * (1 - shareAlong));
                     covariance += 2 * tap.Weight * tap.Along * tap.Across;
                     varianceAcross += 2 * tap.Weight * (tap.Across * tap.Across + share * (1 - share));
                 }
@@ -108,7 +109,10 @@ public sealed class BlurPlanTests
                 Assert.AreEqual(ellipse.Correlation != 0, rows.Slope != 0 || columns.Slope != 0, message);
                 foreach (var pass in new[] { rows, columns })
                 {
-                    Assert.IsInRange(0, pass.Slope == 0 ? 2 * BlurFormula.MaxTaps : BlurFormula.MaxSlantedTaps, BlurFormula.GetReachOfTaps(pass.Variance) + 1, message);
+                    var tapCount = pass.Slope == 0
+                        ? (BlurFormula.GetReachOfTaps(pass.Variance) + 1) / 2
+                        : BlurFormula.IsPairedSlanted(pass.Variance) ? (BlurFormula.GetReachOfTaps(pass.Variance) + 1) / 2 : BlurFormula.GetReachOfTaps(pass.Variance) + 1;
+                    Assert.IsInRange(0, pass.Slope == 0 ? BlurFormula.MaxTaps : BlurFormula.MaxSlantedTaps, tapCount, message);
                     Assert.IsLessThan(1.3, Math.Abs(pass.Slope), message);
                 }
             }

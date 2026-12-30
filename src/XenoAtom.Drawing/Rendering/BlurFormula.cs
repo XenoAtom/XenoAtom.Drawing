@@ -30,7 +30,10 @@ internal static class BlurFormula
     public const int MaxTaps = 8;
 
     /// <summary>The most taps of <see cref="GetSlantedTaps"/>.</summary>
-    public const int MaxSlantedTaps = 40;
+    public const int MaxSlantedTaps = 24;
+
+    // Above this variance, slanted taps pair two adjacent pixels along the primary axis with 2D bilinear sampling, halving GPU texture fetches.
+    private const double MinPairedSlantedVariance = 5.0;
 
     // The least deviation of the blur between the smaller copies, in their pixels.
     private const double MinDeviation = 1.4;
@@ -113,8 +116,10 @@ internal static class BlurFormula
         }
         var (covariance, isRow) = GetCovariance(ellipse, halvingsX, halvingsY);
         var (along, across) = isRow ? (restX, restY) : (restY, restX);
-        var slope = covariance / along;
-        var (slanted, straight) = (new BlurPass(along, slope), new BlurPass(Math.Max(across - slope * covariance - GetVarianceAcross(along, slope), 0), 0));
+        var slope = GetSlantedSlope(along, covariance);
+        var slanted = new BlurPass(along, slope);
+        var varianceAcross = GetTotalVarianceAcross(slanted);
+        var straight = new BlurPass(Math.Max(across - varianceAcross, 0), 0);
         return isRow ? (slanted, straight) : (straight, slanted);
     }
 
@@ -125,17 +130,46 @@ internal static class BlurFormula
         return (ellipse.Correlation * deviationX * deviationY, deviationX >= deviationY);
     }
 
-    // What a slanted blur adds in the other direction, because it reads between two pixels there.
-    private static double GetVarianceAcross(double variance, double slope)
+    // Whether slanted taps pair adjacent pixels along the primary axis using 2D bilinear sampling.
+    internal static bool IsPairedSlanted(double variance) => variance >= MinPairedSlantedVariance;
+
+    // Pairing two adjacent pixels along the primary axis with 2D bilinear sampling keeps the full variance along that axis, while the covariance comes
+    // only from the mean tap offsets (along^2 without the intra-pair share * (1 - share)). Compensate the slope so the resulting covariance stays exact.
+    private static double GetSlantedSlope(double variance, double covariance)
     {
-        var (sum, all) = (0.0, 0.5);
-        for (var i = GetReachOfTaps(variance); i > 0; i--)
+        if (!IsPairedSlanted(variance))
         {
-            var (weight, place) = (Math.Exp(-0.5 * i * i / variance), RoundPlace(slope * i));
-            var share = place - Math.Floor(place);
-            (sum, all) = (sum + weight * share * (1 - share), all + weight);
+            return covariance / variance;
         }
-        return sum / all;
+        Span<double> weights = stackalloc double[2 * MaxSlantedTaps];
+        var reach = GetReachOfTaps(variance);
+        weights = weights[..(reach + 1)];
+        SetWeights(variance, weights);
+        var count = (reach + 1) / 2;
+        var sumAlongSquared = 0.0;
+        for (var i = 0; i < count; i++)
+        {
+            var (near, far) = (weights[2 * i], weights[2 * i + 1]);
+            var weight = near + far;
+            var offset = 2 * i + RoundPlace(far / weight);
+            sumAlongSquared += 2 * weight * offset * offset;
+        }
+        return covariance / sumAlongSquared;
+    }
+
+    // Total variance contributed in the across direction by the slanted pass (both from the slanted offsets and from sub-pixel bilinear mixing).
+    private static double GetTotalVarianceAcross(BlurPass pass)
+    {
+        Span<(float Along, float Across, float Weight)> taps = stackalloc (float, float, float)[MaxSlantedTaps];
+        var count = GetSlantedTaps(pass, taps);
+        var total = 0.0;
+        for (var i = 0; i < count; i++)
+        {
+            double across = taps[i].Across;
+            var share = across - Math.Floor(across);
+            total += 2 * (double)taps[i].Weight * (across * across + share * (1 - share));
+        }
+        return total;
     }
 
     // To a place that a GPU knows.
@@ -194,15 +228,28 @@ internal static class BlurFormula
         return count;
     }
 
-    /// <summary>Gets the same for a blur along a slanted line. Each tap is one pixel further than the one before it.</summary>
+    /// <summary>Gets the same for a blur along a slanted line. Larger blurs pair two adjacent pixels along the primary axis into one bilinear tap.</summary>
     /// <param name="pass">The blur, with a slope.</param>
-    /// <param name="taps">The offset along the pixels, the one across them, which is a place that a GPU knows exactly, and the weight. It has <see cref="MaxSlantedTaps"/> items.</param>
+    /// <param name="taps">The offset along the pixels, the one across them (both places that a GPU knows exactly), and the weight. It has <see cref="MaxSlantedTaps"/> items.</param>
     /// <returns>The number of taps.</returns>
     public static int GetSlantedTaps(BlurPass pass, Span<(float Along, float Across, float Weight)> taps)
     {
-        Span<double> weights = stackalloc double[MaxSlantedTaps];
-        weights = weights[..(GetReachOfTaps(pass.Variance) + 1)];
+        Span<double> weights = stackalloc double[2 * MaxSlantedTaps];
+        var reach = GetReachOfTaps(pass.Variance);
+        weights = weights[..(reach + 1)];
         SetWeights(pass.Variance, weights);
+        if (IsPairedSlanted(pass.Variance))
+        {
+            var count = (reach + 1) / 2;
+            for (var i = 0; i < count; i++)
+            {
+                var (near, far) = (weights[2 * i], weights[2 * i + 1]);
+                var weight = near + far;
+                var along = 2 * i + RoundPlace(far / weight);
+                taps[i] = ((float)along, (float)RoundPlace(pass.Slope * along), (float)weight);
+            }
+            return count;
+        }
         for (var i = 0; i < weights.Length; i++)
         {
             taps[i] = (i, (float)RoundPlace(pass.Slope * i), (float)weights[i]);

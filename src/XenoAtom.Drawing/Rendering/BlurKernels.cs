@@ -219,7 +219,7 @@ internal sealed class BlurKernels
         }
     }
 
-    // Each tap is one pixel further than the one before it, and between two pixels in the other direction.
+    // Each tap reads a 1D or 2D bilinear position along the slanted line and its opposite side.
     [SkipLocalsInit]
     private void BlurSlanted(LightSurface source, LightSurface target, BlurPass blur, bool isRow, bool repeatsEdge, int firstRow, int endRow)
     {
@@ -232,21 +232,91 @@ internal sealed class BlurKernels
             result.Clear();
             foreach (var (along, across, weight) in taps)
             {
-                var first = MathF.Floor(across);
-                var (near, far, share) = ((int)first, across == first ? (int)first : (int)first + 1, across - first);
-                AddPlace(y, (int)along, near, weight * (1 - share), result);
-                AddPlace(y, (int)along, far, weight * share, result);
+                var firstAlong = MathF.Floor(along);
+                var (nearAlong, shareAlong) = ((int)firstAlong, along - firstAlong);
+                var firstAcross = MathF.Floor(across);
+                var (nearAcross, shareAcross) = ((int)firstAcross, across - firstAcross);
+                if (isRow)
+                {
+                    var w0 = weight * (1 - shareAcross);
+                    if (w0 > 0)
+                    {
+                        AddRowPair(source, y, nearAcross, left + nearAlong, left - nearAlong, w0 * (1 - shareAlong), w0 * shareAlong, repeatsEdge, result);
+                    }
+                    var w1 = weight * shareAcross;
+                    if (w1 > 0)
+                    {
+                        AddRowPair(source, y, nearAcross + 1, left + nearAlong, left - nearAlong, w1 * (1 - shareAlong), w1 * shareAlong, repeatsEdge, result);
+                    }
+                }
+                else
+                {
+                    var w0 = weight * (1 - shareAlong);
+                    if (w0 > 0)
+                    {
+                        AddRowPair(source, y, nearAlong, left + nearAcross, left - nearAcross, w0 * (1 - shareAcross), w0 * shareAcross, repeatsEdge, result);
+                    }
+                    var w1 = weight * shareAlong;
+                    if (w1 > 0)
+                    {
+                        AddRowPair(source, y, nearAlong + 1, left + nearAcross, left - nearAcross, w1 * (1 - shareAcross), w1 * shareAcross, repeatsEdge, result);
+                    }
+                }
             }
         }
+    }
 
-        // Adds the two pixels at an offset on both sides.
-        void AddPlace(int y, int along, int across, float weight, Span<Vector4> result)
+    // Adds (rowPlus[firstPlus + x] + rowMinus[firstMinus + x]) * w0 + (rowPlus[firstPlus + 1 + x] + rowMinus[firstMinus - 1 + x]) * w1.
+    private void AddRowPair(LightSurface source, int y, int down, long firstPlus, long firstMinus, float w0, float w1, bool repeatsEdge, Span<Vector4> result)
+    {
+        var rowPlus = GetRow(source, (long)y + down, repeatsEdge);
+        var rowMinus = GetRow(source, (long)y - down, repeatsEdge);
+        var maxPlus = w1 > 0 ? rowPlus.Length - 1 : rowPlus.Length;
+        var minMinus = w1 > 0 ? 1L : 0L;
+        var start = (int)Math.Clamp(Math.Max(-firstPlus, minMinus - firstMinus), 0, result.Length);
+        var end = (int)Math.Clamp(Math.Min(maxPlus - firstPlus, rowMinus.Length - firstMinus), start, result.Length);
+        if (start > 0)
         {
-            if (weight > 0)
+            var head = result[..start];
+            AddRow(rowPlus, firstPlus, repeatsEdge, w0, head);
+            AddRow(rowMinus, firstMinus, repeatsEdge, w0, head);
+            if (w1 > 0)
             {
-                var (x, down) = isRow ? (along, across) : (across, along);
-                AddRow(GetRow(source, (long)y + down, repeatsEdge), left + x, repeatsEdge, weight, result);
-                AddRow(GetRow(source, (long)y - down, repeatsEdge), left - x, repeatsEdge, weight, result);
+                AddRow(rowPlus, firstPlus + 1, repeatsEdge, w1, head);
+                AddRow(rowMinus, firstMinus - 1, repeatsEdge, w1, head);
+            }
+        }
+        if (end > start)
+        {
+            ref var dst = ref Unsafe.Add(ref MemoryMarshal.GetReference(result), start);
+            ref var plus = ref Unsafe.Add(ref MemoryMarshal.GetReference(rowPlus), (int)(firstPlus + start));
+            ref var minus = ref Unsafe.Add(ref MemoryMarshal.GetReference(rowMinus), (int)(firstMinus + start));
+            var count = end - start;
+            if (w1 > 0)
+            {
+                for (var x = 0; x < count; x++)
+                {
+                    Unsafe.Add(ref dst, x) += (Unsafe.Add(ref plus, x) + Unsafe.Add(ref minus, x)) * w0
+                        + (Unsafe.Add(ref plus, x + 1) + Unsafe.Add(ref minus, x - 1)) * w1;
+                }
+            }
+            else
+            {
+                for (var x = 0; x < count; x++)
+                {
+                    Unsafe.Add(ref dst, x) += (Unsafe.Add(ref plus, x) + Unsafe.Add(ref minus, x)) * w0;
+                }
+            }
+        }
+        if (end < result.Length)
+        {
+            var tail = result[end..];
+            AddRow(rowPlus, firstPlus + end, repeatsEdge, w0, tail);
+            AddRow(rowMinus, firstMinus + end, repeatsEdge, w0, tail);
+            if (w1 > 0)
+            {
+                AddRow(rowPlus, firstPlus + 1 + end, repeatsEdge, w1, tail);
+                AddRow(rowMinus, firstMinus - 1 + end, repeatsEdge, w1, tail);
             }
         }
     }
