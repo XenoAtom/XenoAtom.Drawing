@@ -23,7 +23,7 @@ For a fix, make a test fail first. Start with the project beside the code you ch
 
 ## Test with Vulkan
 
-You need a Vulkan 1.3 driver. For validation, install the Khronos validation layer. On macOS, [load the environment of the Vulkan SDK](../site/docs/vulkan.md#vulkan-on-macos) in the same shell.
+You need a Vulkan 1.3 driver and, for validation, the Khronos validation layer. On macOS, the tests run with the bundled MoltenVK by default. For validation or KosmicKrisp, [set up the Vulkan SDK](../site/docs/vulkan.md#vulkan-on-macos) in the same shell.
 
 ```sh
 cd src

@@ -94,7 +94,7 @@ renderer
     .Save("gpu.png");
 ```
 
-On Windows and Linux, a current driver has Vulkan 1.3. macOS needs [a driver from the Vulkan SDK](vulkan.md#vulkan-on-macos).
+On Windows and Linux, a current driver has Vulkan 1.3. On macOS, the package includes [MoltenVK](vulkan.md#vulkan-on-macos). You have nothing else to install.
 
 ## Show it in a window
 
