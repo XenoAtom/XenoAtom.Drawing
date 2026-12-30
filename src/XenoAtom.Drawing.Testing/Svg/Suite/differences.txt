@@ -156,3 +156,7 @@ text/tspan/mixed-font-size: 1.00 0.683 0.003: resvg moves the `e` to the `T` bef
 text/tspan/mixed-xml-space-1: 1.00 0.423 0.079: resvg drops a space that can be dropped after one that is kept. CSS Text supports us: it only goes after another one that can be dropped.
 text/tspan/mixed-xml-space-2: 1.00 0.550 0.140: resvg drops a space that can be dropped after one that is kept. CSS Text supports us: it only goes after another one that can be dropped.
 text/tspan/mixed-xml-space-3: 1.00 0.505 0.002: resvg drops a space that can be dropped after one that is kept. CSS Text supports us: it only goes after another one that can be dropped.
+text/tspan/with-clip-path: 1.00 0.679 0.412: resvg ignores the clip of a `tspan`. SVG 2 supports us: a `tspan` is a graphics element. Edge and WebKit draw it as we do.
+text/tspan/with-filter: 1.00 0.641 0.002: resvg ignores the filter of a `tspan`. SVG 2 supports us: a `tspan` is a graphics element. Edge and WebKit draw it as we do.
+text/tspan/with-mask: 1.00 0.543 0.437: resvg ignores the mask of a `tspan`. SVG 2 supports us: a `tspan` is a graphics element. Edge and WebKit draw it as we do.
+text/tspan/with-opacity: 0.93 0.196 0.070: resvg ignores the opacity of a `tspan`. SVG 2 supports us: a `tspan` is a graphics element. Edge and WebKit draw it as we do.

@@ -21,12 +21,12 @@ internal sealed partial class SvgReader
 
     private TextLayoutBuilder? _textBuilder;
 
-    /// <summary>Reads a text as one node for each piece with a style.</summary>
+    /// <summary>Reads a text as one node for each piece with a style. The pieces of an element with an opacity or another effect are in a node of their own.</summary>
     private List<SvgNode> ReadText(SvgElement text, SvgStyle style, SizeF64 viewport, out RectF64? bounds)
     {
         bounds = null;
         var letters = new List<Letter>();
-        ReadLetters(text, style, viewport, letters);
+        ReadLetters(text, style, viewport, null, letters);
         if (letters is [.., { IsCollapsible: true }])
         {
             letters.RemoveAt(letters.Count - 1);
@@ -48,8 +48,39 @@ internal sealed partial class SvgReader
             start = end;
         }
 
-        var all = bounds;
-        return pieces.ConvertAll(piece => new SvgNode { Style = piece.Style, Viewport = viewport, Path = piece.Path, Glyphs = piece.Glyphs, GlyphTransform = piece.GlyphTransform, TextBounds = all });
+        var next = 0;
+        return CreateNodes(pieces, null, viewport, bounds, ref next);
+    }
+
+    /// <summary>Creates the nodes of the pieces in a group, up to the first piece that is not in it.</summary>
+    private List<SvgNode> CreateNodes(List<Piece> pieces, Group? group, SizeF64 viewport, RectF64? bounds, ref int next)
+    {
+        using var level = _context.Enter();
+        var nodes = new List<SvgNode>();
+        while (next < pieces.Count)
+        {
+            var piece = pieces[next];
+            Group? inner = null;
+            for (var around = piece.Letter.Group; around != group; around = around.Outside)
+            {
+                _context.Spend(1);
+                if (around is null)
+                {
+                    return nodes;
+                }
+                inner = around;
+            }
+            if (inner is null)
+            {
+                nodes.Add(new() { Style = piece.Style, Viewport = viewport, Path = piece.Path, Glyphs = piece.Glyphs, GlyphTransform = piece.GlyphTransform, TextBounds = bounds });
+                next++;
+            }
+            else
+            {
+                nodes.Add(new() { Style = inner.Style, Viewport = viewport, TextBounds = bounds, Children = CreateNodes(pieces, inner, viewport, bounds, ref next) });
+            }
+        }
+        return nodes;
     }
 
     /// <summary>Adds a part of a text whose letters follow each other, and returns where it would end without its anchor. The next part starts there.</summary>
@@ -127,7 +158,7 @@ internal sealed partial class SvgReader
                     Decoration.Overline => (-metrics.Ascent, metrics.UnderlineThickness),
                     _ => (-metrics.StrikeoutPosition, metrics.StrikeoutThickness),
                 };
-                AddLine(kind == Decoration.Strikethrough ? above : below, new(owner, RectF64.FromSize(place.X + run.Left, place.Y + top, run.Width, thickness), turn));
+                AddLine(kind == Decoration.Strikethrough ? above : below, new(owner, letter, RectF64.FromSize(place.X + run.Left, place.Y + top, run.Width, thickness), turn));
             }
             if (run.Glyphs is { } glyphs)
             {
@@ -138,12 +169,13 @@ internal sealed partial class SvgReader
                 var transform = Matrix3x2F64.CreateTranslation(place.X, place.Y - baseline) * turn;
                 var path = new PathBuilder().AddGlyphs(glyphs).Build().Transform(transform);
                 _context.Spend(path.Points.Length);
-                glyphPieces.Add(new(letter.Style, path) { Glyphs = run.Font.Face.HasColorGlyphs ? glyphs : null, GlyphTransform = transform });
+                glyphPieces.Add(new(letter.Style, letter, path) { Glyphs = run.Font.Face.HasColorGlyphs ? glyphs : null, GlyphTransform = transform });
             }
         }
-        pieces.AddRange(below.Select(static line => line.ToPiece()));
-        pieces.AddRange(glyphPieces);
-        pieces.AddRange(above.Select(static line => line.ToPiece()));
+
+        // Lines are below or above all letters, but only of their group: what comes after a group is above all of it
+        IEnumerable<Piece> all = [.. below.Select(static line => line.ToPiece()), .. glyphPieces, .. above.Select(static line => line.ToPiece())];
+        pieces.AddRange(letters[0].Section == letters[^1].Section ? all : all.OrderBy(static piece => piece.Letter.Section));
         return next;
     }
 
@@ -151,7 +183,7 @@ internal sealed partial class SvgReader
     private static void AddLine(List<Line> lines, Line line)
     {
         const double error = 1e-6;
-        if (lines is [.., var last] && last.Style == line.Style && last.Turn.IsIdentity && line.Turn.IsIdentity && last.Rect.Top == line.Rect.Top && last.Rect.Bottom == line.Rect.Bottom
+        if (lines is [.., var last] && last.Style == line.Style && last.Letter.Section == line.Letter.Section && last.Turn.IsIdentity && line.Turn.IsIdentity && last.Rect.Top == line.Rect.Top && last.Rect.Bottom == line.Rect.Bottom
             && Math.Abs(last.Rect.Right - line.Rect.Left) <= error * (1 + line.Rect.Height))
         {
             lines[^1] = last with { Rect = new(last.Rect.TopLeft, line.Rect.BottomRight) };
@@ -337,7 +369,12 @@ internal sealed partial class SvgReader
     });
 
     /// <summary>Reads the letters of an element and of those in it, without the spaces that do not count.</summary>
-    private void ReadLetters(SvgElement element, SvgStyle style, SizeF64 viewport, List<Letter> letters)
+    /// <param name="element">The element.</param>
+    /// <param name="style">Its style.</param>
+    /// <param name="viewport">What 100 % is.</param>
+    /// <param name="group">The innermost part of the text with an effect that has the element, or that it is.</param>
+    /// <param name="letters">Gets the letters.</param>
+    private void ReadLetters(SvgElement element, SvgStyle style, SizeF64 viewport, Group? group, List<Letter> letters)
     {
         using var level = _context.Enter();
         var first = letters.Count;
@@ -361,7 +398,8 @@ internal sealed partial class SvgReader
                     {
                         // A text of SVG has one line, whatever is in it
                         var isBreak = rune.Value is '\v' or '\f' or 0x85 or 0x2028 or 0x2029;
-                        letters.Add(new(isSpace || isBreak ? new(' ') : rune, style, isSpace && !keepsSpaces));
+                        var section = letters is [.., var last] ? last.Group == group ? last.Section : last.Section + 1 : 0;
+                        letters.Add(new(isSpace || isBreak ? new(' ') : rune, style, isSpace && !keepsSpaces) { Group = group, Section = section });
                     }
                 }
             }
@@ -372,8 +410,7 @@ internal sealed partial class SvgReader
                 {
                     if (Passes(child) && CreateStyle(child, style) is var own && !IsHidden(own))
                     {
-                        OmitEffects(own);
-                        ReadLetters(child, own, viewport, letters);
+                        ReadLetters(child, own, viewport, HasEffect(own) ? new(own, group) : group, letters);
                     }
                 }
                 else
@@ -425,17 +462,10 @@ internal sealed partial class SvgReader
         }
     }
 
-    // A part of a text is no group. resvg draws it without these effects too.
-    private static void OmitEffects(SvgStyle style)
-    {
-        foreach (var name in (ReadOnlySpan<string>)["opacity", "clip-path", "mask", "filter"])
-        {
-            if (style.Has(name) && (name == "opacity" ? style.Get(name, 1.0, SvgText.TryParseShare) < 1 : style.GetText(name) != "none"))
-            {
-                style.Omit($"'{name}' of a part of a text");
-            }
-        }
-    }
+    /// <summary>Gets whether a part of a text has to be drawn as a group. Browsers ignore its transform.</summary>
+    private static bool HasEffect(SvgStyle style)
+        => (style.Has("opacity") && style.Get("opacity", 1.0, SvgText.TryParseShare) < 1) || (style.Has("clip-path") && style.GetText("clip-path") != "none")
+           || (style.Has("mask") && style.GetText("mask") != "none") || (style.Has("filter") && style.GetText("filter") != "none") || style.Has("mix-blend-mode") || style.Has("isolation");
 
     private enum Decoration
     {
@@ -453,17 +483,34 @@ internal sealed partial class SvgReader
     private sealed record TextFormat(Font Font, double LetterSpacing, double WordSpacing, double Shift, List<(Decoration, SvgStyle)> Decorations);
 
     /// <summary>A line under, over or through a text.</summary>
-    private readonly record struct Line(SvgStyle Style, RectF64 Rect, Matrix3x2F64 Turn)
+    /// <param name="Style">The style that paints it, of the element that has the line.</param>
+    /// <param name="Letter">The first letter at the line, whose group it is in.</param>
+    /// <param name="Rect">The line.</param>
+    /// <param name="Turn">How the letter is turned.</param>
+    private readonly record struct Line(SvgStyle Style, Letter Letter, RectF64 Rect, Matrix3x2F64 Turn)
     {
-        public Piece ToPiece() => new(Style, new PathBuilder().AddRect(Rect).Build().Transform(Turn));
+        public Piece ToPiece() => new(Style, Letter, new PathBuilder().AddRect(Rect).Build().Transform(Turn));
     }
 
     /// <summary>Outlines with one style.</summary>
-    private readonly record struct Piece(SvgStyle Style, GeometryPath Path)
+    /// <param name="Style">The style.</param>
+    /// <param name="Letter">The first letter, whose group the piece is in.</param>
+    /// <param name="Path">The outlines.</param>
+    private readonly record struct Piece(SvgStyle Style, Letter Letter, GeometryPath Path)
     {
         public GlyphRun? Glyphs { get; init; }
 
         public Matrix3x2F64 GlyphTransform { get; init; }
+    }
+
+    /// <summary>A part of a text that is drawn as a group, because its element has an effect.</summary>
+    /// <param name="style">The style of the element.</param>
+    /// <param name="outside">The group around it, or <c>null</c>.</param>
+    private sealed class Group(SvgStyle style, Group? outside)
+    {
+        public SvgStyle Style { get; } = style;
+
+        public Group? Outside { get; } = outside;
     }
 
     /// <summary>A character of a text.</summary>
@@ -477,6 +524,12 @@ internal sealed partial class SvgReader
         public SvgStyle Style { get; } = style;
 
         public bool IsCollapsible { get; } = isCollapsible;
+
+        /// <summary>Gets the innermost group with the letter, or <c>null</c>.</summary>
+        public Group? Group { get; init; }
+
+        /// <summary>Gets how many times the group has changed before the letter.</summary>
+        public int Section { get; init; }
 
         /// <summary>Gets whether it belongs to the letter before it, and has no place of its own.</summary>
         public bool IsMark { get; } = value.Value >= 0x300 && Rune.GetUnicodeCategory(value) is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark or UnicodeCategory.SpacingCombiningMark;

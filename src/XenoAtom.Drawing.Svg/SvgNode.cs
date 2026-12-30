@@ -46,7 +46,7 @@ internal sealed class SvgNode
 
     public IReadOnlyList<SvgNode> Children { get; init; } = [];
 
-    /// <summary>Gets the bounds of a whole text: the lines in which its letters stand, and not their outlines. Each piece of the text has them too.</summary>
+    /// <summary>Gets the bounds of a whole text: the lines in which its letters stand, and not their outlines. Its pieces and its groups have them too, as in browsers.</summary>
     public RectF64? TextBounds { get; init; }
 
     /// <summary>Gets whether the node is a piece of a text, which has no clip, opacity or filter of its own.</summary>

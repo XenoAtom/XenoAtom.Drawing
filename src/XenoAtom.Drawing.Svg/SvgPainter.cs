@@ -77,7 +77,7 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
             hasMode = false;
             foreach (var child in node.Children)
             {
-                hasMode |= (child.Style is { } style && GetBlendMode(style) != BlendMode.SourceOver) || HasBlendMode(child);
+                hasMode |= (child is { IsPiece: false, Style: { } style } && GetBlendMode(style) != BlendMode.SourceOver) || HasBlendMode(child);
             }
             node.HasBlendMode = hasMode;
         }

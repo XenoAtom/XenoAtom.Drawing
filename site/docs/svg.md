@@ -87,11 +87,10 @@ foreach (SvgOmission omission in SvgPicture.Load("map.svg").Omissions)
 | :--- | :--- |
 | Shapes, paths, strokes, dashes and markers | Animations and scripts |
 | Gradients, patterns, clips and masks | `foreignObject` |
-| Text with `tspan`, and fonts by name | Text on a path, vertical text, and fonts inside the file |
+| Text with `tspan`, also with effects, and fonts by name | Text on a path, vertical text, and fonts inside the file |
 | Style sheets with simple selectors | Rules with `@`, such as `@media` |
 | Filters | `BackgroundImage`, `FillPaint` and `StrokePaint` in a filter |
 | `use`, `symbol`, `switch` and images | Links to other SVG files |
-| Opacity, clips, masks and filters of a whole text | The same for a part of a text |
 
 ## Files from strangers
 

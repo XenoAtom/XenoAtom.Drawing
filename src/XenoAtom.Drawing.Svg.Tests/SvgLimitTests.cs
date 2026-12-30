@@ -43,6 +43,8 @@ public sealed class SvgLimitTests
         yield return ("paint order", () => $"""<g paint-order="{Repeat(1_000_000, i => "a ")}">{Repeat(100_000, _ => """<rect width="1" height="1"/>""")}</g>""");
         yield return ("fonts", () => $"""<g font-family="{Repeat(100_000, i => $"a{i},")}">{Repeat(10_000, _ => """<text>a</text>""")}</g>""");
         yield return ("spans", () => $"""<text>{Repeat(200, _ => "<tspan text-decoration='underline'>a")}{Repeat(200, _ => "</tspan>")}</text>""");
+        yield return ("groups in a text", () => $"""<text font-size="9">{Repeat(200, _ => "<tspan opacity='0.9'>a")}{Repeat(200, _ => "b</tspan>")}</text>""");
+        yield return ("groups in a text many times", () => $"""<defs><text id="e0">{Repeat(200, _ => "<tspan opacity='0.9'>")}{Repeat(1_000, _ => "<tspan filter='blur(1px)'>a</tspan>")}{Repeat(200, _ => "</tspan>")}</text></defs>{Repeat(50_000, _ => """<use href="#e0"/>""")}""");
         yield return ("attributes", () => $"""<rect {Repeat(100_000, i => $"a{i}='1' ")}/>""");
         yield return ("tiles far away", () => """<pattern id="p" width="1" height="1" patternUnits="userSpaceOnUse" overflow="visible"><defs/></pattern><rect x="1e17" width="16" height="1" fill="url(#p)"/>""");
         yield return ("tiles far away in no column", () => """<pattern id="p" width="1e30" height="1" patternUnits="userSpaceOnUse" overflow="visible"><defs/></pattern><path d="M0 0V1e300" stroke-width="0" fill="url(#p)"/>""");

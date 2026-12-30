@@ -175,14 +175,89 @@ public sealed class SvgBrowserTests
         Assert.AreEqual("ff0000", pixels.GetHex(60, 60));
     }
 
+    private const string TextStyle = "font-family='Noto Sans' font-size='40'";
+
+    private const string TextDefinitions = """
+        <clipPath id="c"><rect width="50" height="100"/></clipPath>
+        <clipPath id="b" clipPathUnits="objectBoundingBox"><rect width="0.5" height="1"/></clipPath>
+        <mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="50" height="100" fill="#fff"/></mask>
+        <filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><feOffset dy="30"/></filter>
+        <filter id="g" x="0" y="0" width="1" height="1"><feFlood flood-color="red"/></filter>
+        """;
+
+    // The letters HHH stand at 5, 35 and 65, so an effect of one of them does not touch the others
     [TestMethod]
-    [DataRow("opacity='0.5'", "'opacity' of a part of a text")]
-    [DataRow("clip-path='url(#c)'", "'clip-path' of a part of a text")]
-    [DataRow("mask='url(#c)'", "'mask' of a part of a text")]
-    [DataRow("filter='blur(2px)'", "'filter' of a part of a text")]
-    [DataRow("opacity='1' filter='none'", "")]
-    public void PartOfAText_SaysWhichEffectIsMissing(string attribute, string expected)
-        => Assert.AreEqual(expected, string.Join(", ", SvgFile.GetOmissions($"<text y='50' font-family='Noto Sans'><tspan {attribute}>ABC</tspan></text>")));
+    [DataRow("opacity='0'", "<text x='5 65' y='40'>HH</text>")]
+    [DataRow("opacity='0.5'", "<text x='5 65' y='40'>HH</text><text x='35' y='40' opacity='0.5'>H</text>")]
+    [DataRow("clip-path='url(#c)'", "<text x='5 65' y='40'>HH</text><text x='35' y='40' clip-path='url(#c)'>H</text>")]
+    [DataRow("clip-path='url(#b)'", "<text x='5 65' y='40'>HH</text><text x='35' y='40' clip-path='url(#half)'>H</text>")]
+    [DataRow("mask='url(#m)'", "<text x='5 65' y='40'>HH</text><text x='35' y='40' mask='url(#m)'>H</text>")]
+    [DataRow("filter='url(#f)'", "<text x='5 65' y='40'>HH</text><text x='35' y='70'>H</text>")]
+    [DataRow("transform='translate(0 30)'", "<text x='5 35 65' y='40'>HHH</text>")]
+    public void PartOfAText_HasEffects(string attribute, string expected)
+    {
+        var width = new Text.Font(Text.FontFace.Load(Testing.TestFonts.GetPath(Testing.TestFonts.NotoSans)), 40);
+        using var builder = new Text.TextLayoutBuilder(SvgFile.Fonts);
+        var middle = (5 + 65 + builder.Append("H", new Text.TextStyle(width)).Build().Width) / 2; // Of the whole text, and not of its part
+        var definitions = TextDefinitions + FormattableString.Invariant($"<clipPath id='half'><rect width='{middle}' height='100'/></clipPath>");
+        var actual = SvgFile.Read($"{definitions}<text x='5' y='40' {TextStyle}>H<tspan x='35' {attribute}>H</tspan><tspan x='65'>H</tspan></text>");
+        AssertEqual(SvgFile.Draw($"{definitions}<g {TextStyle}>{expected}</g>"), SvgFile.Draw(actual));
+        Assert.IsTrue(actual.Omissions.IsEmpty);
+    }
+
+    // The bounds are those of the whole text, and what comes later in the file is above
+    [TestMethod]
+    public void PartOfAText_IsDrawnAtItsPlaceInTheFile()
+    {
+        var pixels = SvgFile.Draw($"{TextDefinitions}<text x='5' y='40' {TextStyle}>H<tspan x='35' filter='url(#g)'>H</tspan><tspan x='65'>H</tspan></text>");
+        Assert.AreEqual("ff0000 ff0000 000000", $"{pixels.GetHex(11, 25)} {pixels.GetHex(41, 25)} {pixels.GetHex(71, 25)}");
+    }
+
+    // Letters and lines that are over each other are one group, also if they stand at several places
+    [TestMethod]
+    [DataRow("<tspan opacity='0.5' x='5 10' stroke='#000' stroke-width='4'>HH</tspan>")]
+    [DataRow("<tspan opacity='0.5' x='5 10'>H<tspan stroke='#000'>H</tspan></tspan>")]
+    [DataRow("<tspan opacity='0.5' text-decoration='line-through' stroke='#000'>HHH</tspan>")]
+    [DataRow("<a opacity='0.5' x='5 10' stroke='#000'>H<tspan x='10'>H</tspan></a>")]
+    public void PartOfAText_IsOneGroup(string content)
+    {
+        var values = SvgFile.Draw($"<text x='5' y='40' {TextStyle}>{content}</text>").Values;
+        Assert.AreEqual(128.0, values.Max(static value => value.A), 1.0);
+    }
+
+    [TestMethod]
+    public void PartsOfAText_CanBeInEachOther()
+    {
+        var actual = SvgFile.Draw($"<text x='5' y='40' {TextStyle}><tspan opacity='0.5'>H<tspan x='35' opacity='0.5'>H</tspan><tspan x='65'>H</tspan></tspan></text>");
+        var expected = SvgFile.Draw($"<g {TextStyle}><text x='5 65' y='40' opacity='0.5'>HH</text><text x='35' y='40' opacity='0.25'>H</text></g>");
+        AssertEqual(expected, actual);
+    }
+
+    // The line of an element belongs to the letters over it
+    [TestMethod]
+    public void PartOfAText_HasItsPieceOfTheLineAroundIt()
+    {
+        var actual = SvgFile.Draw($"<text x='5' y='40' {TextStyle} text-decoration='underline'>H<tspan x='35' opacity='0'>H</tspan><tspan x='65'>H</tspan></text>");
+        AssertEqual(SvgFile.Draw($"<text x='5 65' y='40' {TextStyle} text-decoration='underline'>HH</text>"), actual);
+    }
+
+    [TestMethod]
+    public void PartOfAText_CanMixWithWhatIsBelow()
+    {
+        var pixels = SvgFile.Draw($"<rect width='100' height='100' fill='red'/><text x='5' y='40' {TextStyle}><tspan fill='#fff' style='mix-blend-mode:difference'>H</tspan></text>");
+        Assert.AreEqual("00ffff", pixels.GetHex(11, 25));
+    }
+
+    // In a clip only the shapes count, and a clip of a part cuts them
+    [TestMethod]
+    public void PartOfAText_InAClip()
+    {
+        string Draw(string attribute) => $"<clipPath id='t'><text x='5' y='40' {TextStyle}>H<tspan x='35' {attribute}>H</tspan></text></clipPath><rect width='100' height='100' clip-path='url(#t)'/>";
+        AssertEqual(SvgFile.Draw(TextDefinitions + Draw("")), SvgFile.Draw(TextDefinitions + Draw("opacity='0.2' filter='url(#g)'")));
+    }
+
+    private static void AssertEqual(SvgFile.Pixels expected, SvgFile.Pixels actual)
+        => Assert.AreEqual(0, expected.Values.Zip(actual.Values).Count(static pair => Math.Abs(pair.First.A - pair.Second.A) > 2 || Math.Abs(pair.First.R - pair.Second.R) > 2));
 
     // The rest of the file is still there
     [TestMethod]
