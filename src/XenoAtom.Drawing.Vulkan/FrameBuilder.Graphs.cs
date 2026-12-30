@@ -165,7 +165,7 @@ internal sealed partial class FrameBuilder
         _reducedBy |= plan.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
         if (plan.ReadsContent)
         {
-            if (!TryBeginPass(plan, 0, firstPass, NeedsDepth(content.GetClosedContent(layer), layer.Style.IsSeamless)))
+            if (!TryBeginPass(plan, 0, firstPass, NeedsDepth(content.GetContent(layer, isClosed: true), layer.Style.IsSeamless)))
             {
                 return;
             }

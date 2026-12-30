@@ -20,7 +20,7 @@ internal sealed partial class FrameBuilder
             AddSharpShape(content, command, transform, clip);
             return;
         }
-        _isSharp = command.IsImage || command.Kind is PictureCommandKind.Layer or PictureCommandKind.Plane or PictureCommandKind.Space;
+        _isSharp = command.IsImage;
         AddObject(content, command, transform, clip);
         _isSharp = true;
     }

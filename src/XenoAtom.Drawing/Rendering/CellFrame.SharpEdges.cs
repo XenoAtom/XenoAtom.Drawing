@@ -17,7 +17,7 @@ internal sealed partial class CellFrame
     {
         if (command.Kind > PictureCommandKind.PathCopy && !command.IsImage)
         {
-            _isSharp = command.Kind is PictureCommandKind.Layer or PictureCommandKind.Plane or PictureCommandKind.Space;
+            _isSharp = false;
             AddObject(content, command, transform, clip);
             _isSharp = true;
             return;

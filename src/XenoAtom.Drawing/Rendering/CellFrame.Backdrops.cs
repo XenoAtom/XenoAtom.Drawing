@@ -522,7 +522,7 @@ internal sealed partial class CellFrame
         var (layer, back) = (waiting.Layer, new Size32(-_options.Way.Width, -_options.Way.Height));
         var seen = Rect32.Union(backdrop.Pixels, Rect32.Intersect(waiting.Area, _view));
         var owner = backdrop.Owner is null ? content : backdrop.Owner.Content;
-        owner = owner.GetClosedContent(owner.GetLayer(layer.Index));
+        owner = owner.GetContent(owner.GetLayer(layer.Index), isClosed: true);
         TryFindSteps(owner, layer, backdrop.Matrix, backdrop.Pixels.Offset(back), seen.Offset(back), out var first, out _);
         var hasRoom = TryDrawSteps(owner, layer, waiting.Options, first, waiting.FirstPicture, below, out picture);
         if (!hasRoom)

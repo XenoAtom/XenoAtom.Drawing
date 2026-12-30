@@ -78,7 +78,7 @@ internal sealed unsafe class BlurBatchWork(CellLimits limits, int costPerHelper)
         ref readonly var item = ref frame.PendingBlurs[chunk];
         var steps = frame.PendingSteps.Slice(item.FirstStep, item.StepCount);
         var owner = item.Owner is null ? Unsafe.AsRef<PictureContent>(_rootContent) : item.Owner.Content;
-        var layerContent = owner.GetClosedContent(owner.GetLayer(item.LayerIndex));
+        var layerContent = owner.GetContent(owner.GetLayer(item.LayerIndex), isClosed: true);
         _workers[worker].Draw(layerContent, item, steps, Cancellation);
     }
 

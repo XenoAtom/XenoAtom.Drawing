@@ -18,10 +18,6 @@ partial class CellFrame
     private void AddRarePicture(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         var picture = content.GetPicture(command);
-        if ((picture.Effects & PictureEffects.ReachesOut) == 0 && RectF64.Intersect(picture.GetBoundsInPixels(transform), Clips[clip].Rect).IsEmpty)
-        {
-            return;
-        }
         if (command.MaxWork == 0)
         {
             Add(picture.Content, transform, clip);

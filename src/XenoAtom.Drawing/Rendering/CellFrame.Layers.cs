@@ -105,17 +105,25 @@ internal sealed partial class CellFrame
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddLayerWithPixels(in PictureContent content, in PictureCommand command, in PictureLayer layer, in Matrix3x2F64 transform, int clip)
     {
+        var bounds = CreateLayer(content, command, layer, transform, out var options);
+        AddLayer(content.GetContent(layer, isClosed: options.HasSteps), bounds, options, transform, clip);
+    }
+
+    // Returns the bounds of the finished layer, in pixels.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private RectF64 CreateLayer(in PictureContent content, in PictureCommand command, in PictureLayer layer, in Matrix3x2F64 transform, out CellLayer options)
+    {
         var (style, filter) = (layer.Style, layer.Style.Filter);
         var blendSpace = style.HasSpaceOf(_options.BlendSpace) ? null : style.BlendSpace;
         var hasBackdrop = content.TryGetBackdropOfLayer(layer, out _);
         _below = hasBackdrop ? GetBelow(transform) : null;
-        var options = new CellLayer
+        options = new CellLayer
         {
             Index = command.Shape,
             Opacity = command.Opacity, BlendMode = style.BlendMode, Filter = CreateFilter(content, filter, blendSpace), IsSeamless = style.IsSeamless,
             Steps = filter, InnerBounds = layer.Bounds, ClipReach = layer.ClipReach, HasBackdrop = hasBackdrop, BlendSpace = blendSpace,
         };
-        AddLayer(options.HasSteps ? content.GetClosedContent(layer) : content.GetContent(layer), content.GetBoundsInPixels(layer, transform), options, transform, clip);
+        return content.GetBoundsInPixels(layer, transform);
     }
 
     // The space is the one of the pixels that it changes, if this is not the one of the frame.
@@ -129,6 +137,75 @@ internal sealed partial class CellFrame
     // Adds what is in a layer, and how the finished layer is drawn. The bounds are the ones of the finished layer, in pixels.
     private void AddLayer(in PictureContent content, RectF64 bounds, in CellLayer layer, in Matrix3x2F64 transform, int clip)
     {
+        if (!TryBeginLayer(content, bounds, layer, clip, out var open))
+        {
+            return;
+        }
+        if (open.HasSteps)
+        {
+            if (!TryAddSteps(content, layer, open.IsLeftOut, transform, open.Pixels, open.Visible, out var hasBlur))
+            {
+                RemoveStart(open.Start);
+                return;
+            }
+            open.HasSlowChanges |= hasBlur;
+        }
+        else if (open.HasContent)
+        {
+            if ((content.Effects & PictureEffects.IsOpen) != 0)
+            {
+                open.IndexOfOpen = LayersOpenToBackdrops.Count;
+                AddContentOfOpenLayer(content, open.IsSeamless, open.IsLeftOut, transform, open.InnerClip, open.Pixels);
+            }
+            else
+            {
+                AddContent(content, open.IsSeamless, open.IsLeftOut, transform, open.InnerClip, open.Pixels);
+            }
+        }
+        if (open.IsAdded)
+        {
+            EndLayer(content, layer, open, clip);
+        }
+    }
+
+    // What the end of a layer has to know from its beginning.
+    private struct OpenLayer
+    {
+        public Rect32 Pixels;
+
+        /// <summary>The pixels that its clip shows.</summary>
+        public Rect32 Visible;
+
+        /// <summary>Where the finished layer changes something.</summary>
+        public Rect32 Area;
+
+        /// <summary>The index of its first item.</summary>
+        public int Start;
+
+        /// <summary>The clip for its content.</summary>
+        public int InnerClip;
+
+        /// <summary>Its index in <see cref="LayersOpenToBackdrops"/>, or -1.</summary>
+        public int IndexOfOpen;
+
+        public bool IsAdded;
+        public bool IsLeftOut;
+        public bool IsSeamless;
+        public bool IsOneShape;
+        public bool HasSlowChanges;
+
+        /// <summary>Whether its content is drawn into the frame, and is not empty.</summary>
+        public bool HasContent;
+
+        /// <summary>Whether its content is drawn into another picture, and is not empty.</summary>
+        public bool HasSteps;
+    }
+
+    // Returns false if nothing of the layer is drawn.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryBeginLayer(in PictureContent content, RectF64 bounds, in CellLayer layer, int clip, out OpenLayer open)
+    {
+        open = new() { IndexOfOpen = -1 };
         // All decisions are the same ones in each part of a frame, except which items there are. The first cells of a picture that is blurred can begin before
         // its pixels, but what is in the layer must not see more than these.
         var (mode, visible) = (layer.BlendMode, Rect32.Intersect(Clips[clip].Pixels, _cut));
@@ -137,12 +214,12 @@ internal sealed partial class CellFrame
         var pixels = bounds.IsEmpty || (mode == BlendMode.SourceOver && layer.Opacity < Paint.MinAlpha) ? Rect32.Empty : Rect32.Intersect(bounds.RoundOut(), visible);
         if (pixels.IsEmpty && !reachesOut)
         {
-            return;
+            return false;
         }
         if (_layerCount >= _options.MaxLayers)
         {
             AddLimit(RenderLimitKinds.Nesting);
-            return;
+            return false;
         }
         var hasSteps = layer.HasSteps;
         if (HasBackdrop(content) && !pixels.IsEmpty)
@@ -168,39 +245,26 @@ internal sealed partial class CellFrame
             LayerDepth = Math.Max(LayerDepth, _layerCount + 1);
             SeamlessLevels |= isSeamless ? (2UL << _layerCount) - 1 : 0;
         }
-        var hasSlowChanges = (content.Effects & PictureEffects.HasSlowChanges) != 0;
-        var openLayer = -1;
+        (open.Pixels, open.Visible, open.Area, open.Start, open.IsAdded, open.IsSeamless, open.IsOneShape) = (pixels, visible, area, start, isAdded, isSeamless, isOneShape);
+        open.HasSlowChanges = (content.Effects & PictureEffects.HasSlowChanges) != 0;
         if (!pixels.IsEmpty)
         {
-            var isLeftOut = !isAdded || !pixels.IntersectsWith(_view);
-            if (hasSteps)
+            (open.HasSteps, open.HasContent) = (hasSteps, !hasSteps);
+            open.IsLeftOut = !isAdded || !pixels.IntersectsWith(_view);
+            if (!hasSteps)
             {
-                if (!TryAddSteps(content, layer, isLeftOut, transform, pixels, visible, out var hasBlur))
-                {
-                    RemoveStart(start);
-                    return;
-                }
-                hasSlowChanges |= hasBlur;
-            }
-            else
-            {
-                var innerClip = isOneShape ? AddClip(pixels, pixels, ref Unsafe.NullRef<GpuShape>(), clip)
+                open.InnerClip = isOneShape ? AddClip(pixels, pixels, ref Unsafe.NullRef<GpuShape>(), clip)
                     : AddClip(new CellClip { Rect = pixels, Pixels = pixels, Solid = pixels });
-                if ((content.Effects & PictureEffects.IsOpen) != 0)
-                {
-                    openLayer = LayersOpenToBackdrops.Count;
-                    AddContentOfOpenLayer(content, isSeamless, isLeftOut, transform, innerClip, pixels);
-                }
-                else
-                {
-                    AddContent(content, isSeamless, isLeftOut, transform, innerClip, pixels);
-                }
             }
         }
-        if (!isAdded)
-        {
-            return;
-        }
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void EndLayer(in PictureContent content, in CellLayer layer, in OpenLayer open, int clip)
+    {
+        var (mode, start, isSeamless, hasSteps) = (layer.BlendMode, open.Start, open.IsSeamless, layer.HasSteps);
+        var reachesOut = mode.ReachesOut();
         if (Items.Count == start + 1 && !reachesOut && !IsFull)
         {
             // It is empty. If its start took the last place, this is not known, and the frame must stay full.
@@ -210,8 +274,8 @@ internal sealed partial class CellFrame
 
         // A mode in it can remove a part of an opaque shape. It must also not see what is below the layer.
         var isOpaque = mode == BlendMode.SourceOver && layer.Opacity >= 1 && layer.Filter == default && (hasSteps || (content.Effects & PictureEffects.Blends) == 0);
-        var hasPattern = hasSlowChanges && HasPattern(mode);
-        DrawnLayerCount += isOneShape ? 0 : 1;
+        var hasPattern = open.HasSlowChanges && HasPattern(mode);
+        DrawnLayerCount += open.IsOneShape ? 0 : 1;
         AddWholePixels(new()
         {
             Kind = CellItemKind.LayerEnd,
@@ -219,13 +283,13 @@ internal sealed partial class CellFrame
             BlendMode = mode,
             IsOpaque = isOpaque,
             HasPattern = hasPattern,
-            HasBackdrop = layer.HasBackdrop || openLayer >= 0,
+            HasBackdrop = layer.HasBackdrop || open.IndexOfOpen >= 0,
             // Its shapes have the exact coverage. In the samples of a layer around it, they would get another one. The picture after some steps has no edges.
             ChangesNothing = isOpaque && !isSeamless && !hasPattern && (!_isSeamless || hasSteps),
-        }, reachesOut ? Clips[clip].Rect : pixels, area, layer.Filter, isOneShape ? Everything : clip);
-        if (openLayer >= 0)
+        }, reachesOut ? Clips[clip].Rect : open.Pixels, open.Area, layer.Filter, open.IsOneShape ? Everything : clip);
+        if (open.IndexOfOpen >= 0)
         {
-            LayersOpenToBackdrops.UnsafeGetRefAt(openLayer).End = Items.Count - 1;
+            LayersOpenToBackdrops.UnsafeGetRefAt(open.IndexOfOpen).End = Items.Count - 1;
         }
     }
 

@@ -21,28 +21,26 @@ internal sealed partial class FrameBuilder
     /// <summary>Gets or sets whether the GPU can blend with two colors of a shader.</summary>
     public bool HasSecondColor { get; set; } = true;
 
+    // Mixes a layer with a mode that needs no page: an empty one, or a single shape.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void AddBlendedLayer(in PictureContent content, in PictureLayer layer, float opacity, in Matrix3x2F64 transform, int clip)
+    private bool TryBlendDirectly(in PictureContent content, in LayerUse use, in Matrix3x2F64 transform, int clip)
     {
-        var (mode, area) = (layer.Style.BlendMode, _clips[clip].Pixels);
-        var pixels = GetPixelsOfLayer(layer.GetContentInPixels(transform), content.Effects, clip);
-        if (pixels.IsEmpty)
+        var (mode, area) = (use.Mode, _clips[clip].Pixels);
+        if (use.Pixels.IsEmpty)
         {
             if (mode.ReachesOut())
             {
                 AddTransparent(mode, area, clip);
             }
+            return true;
         }
-        else if (content.Commands is [var command] && CanBlendDirectly(content, command, mode, transform, area))
+        if (content.Commands is [var command] && CanBlendDirectly(content, command, mode, transform, area))
         {
-            command = command.MultiplyOpacity(opacity);
-            AddBlendedShape(content with { Commands = new(in command) }, mode, Rect32.Intersect(pixels.Inflate(1), area), transform, clip);
+            command = command.MultiplyOpacity(use.Opacity);
+            AddBlendedShape(content with { Commands = new(in command) }, mode, Rect32.Intersect(use.Pixels.Inflate(1), area), transform, clip);
+            return true;
         }
-        else
-        {
-            var use = new LayerUse { Opacity = opacity, IsSeamless = layer.Style.IsSeamless, Mode = mode, Group = Layers.AddGroup(), Pixels = pixels, Area = mode.ReachesOut() ? area : pixels };
-            AddLayerWithPage(content, use, transform, clip);
-        }
+        return false;
     }
 
     // Whether the shape can be mixed without a page: less coverage or opacity must be the same as less of the change that the mode makes. This is
