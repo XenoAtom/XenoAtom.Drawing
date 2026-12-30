@@ -372,7 +372,17 @@ internal sealed partial class CellFrame
         _batch.Run(_limits.Edges);
         _itemLimits |= _batch.HasTooManyLines || _clipBatch.HasTooManyLines || Glyphs.HasTooManyLines ? RenderLimitKinds.Paths : RenderLimitKinds.None;
         _reducedBy |= _batch.HasTooManyDashes ? RenderLimitKinds.Paths : RenderLimitKinds.None;
-        return TryAddRows(isLimited);
+        if (!TryAddRows(isLimited))
+        {
+            return false;
+        }
+        if (_pendingBlurs.Count > 0)
+        {
+            _shared.DrawPendingBlurs(this, in content, out var omitted, out var reduced);
+            _itemLimits |= omitted;
+            _reducedBy |= reduced;
+        }
+        return true;
     }
 
     private void AddAll(in PictureContent content, Rect32 view, bool isLeftOut)

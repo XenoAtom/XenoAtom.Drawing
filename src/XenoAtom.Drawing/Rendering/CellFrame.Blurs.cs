@@ -18,7 +18,13 @@ internal sealed partial class CellFrame
     // How many pixels something takes that has no room.
     private const int PixelsWithoutRoom = 1 << 12;
 
+    // Small independent blurred layers that can be rendered and blurred in parallel across worker threads.
+    private const int MaxDeferredBlurPixels = 256 * 256;
+    private const int MaxDeferredCommands = 16;
+
     private UnsafeList<FilterStep> _steps = new();
+    private UnsafeList<PendingBlur> _pendingBlurs = new();
+    private UnsafeList<FilterStep> _pendingSteps = new();
     private FilterPlan? _plan;
 
     // What the pictures of its steps have drawn, until the passes read them.
@@ -39,6 +45,12 @@ internal sealed partial class CellFrame
 
     /// <summary>The finished pictures of blurs and of graphs.</summary>
     public UnsafeList<CellBlur> Blurs = new();
+
+    /// <summary>Independent small blurred layers deferred for parallel execution.</summary>
+    internal ReadOnlySpan<PendingBlur> PendingBlurs => _pendingBlurs.AsSpan();
+
+    /// <summary>The filter steps referenced by <see cref="PendingBlurs"/>.</summary>
+    internal ReadOnlySpan<FilterStep> PendingSteps => _pendingSteps.AsSpan();
 
     /// <summary>Gets whether there was no place for the picture of a blur. In a smaller part of the frame, there can be one.</summary>
     public bool LacksMemory { get; private set; }
@@ -130,16 +142,46 @@ internal sealed partial class CellFrame
         var isVisible = !isLeftOut && !visible.IsEmpty && HasPlace() && TryFindSteps(content, layer, matrix, visible.Offset(back), Rect32.Intersect(area, _view).Offset(back), out first, out _);
         var hasRoom = true;
         var picture = default(CellBlur);
+        var isDeferred = false;
         if (isVisible && !isWaiting)
         {
-            hasRoom = TryDrawSteps(content, layer, options, first, firstPicture, default, out picture);
-            LacksMemory |= !hasRoom;
+            if (CanDeferBlur(content, layer, first))
+            {
+                var target = _shared.Surfaces.TryRent(_steps[0].Pixels);
+                hasRoom = target is not null;
+                LacksMemory |= !hasRoom;
+                if (target is not null)
+                {
+                    isDeferred = true;
+                    picture = new(_steps[0], target);
+                    var firstStepIndex = _pendingSteps.Count;
+                    foreach (ref readonly var step in _steps.AsSpan())
+                    {
+                        _pendingSteps.Add(step);
+                    }
+                    _pendingBlurs.Add(new()
+                    {
+                        Owner = content.Owner,
+                        LayerIndex = layer.Index,
+                        Options = options,
+                        FirstStep = firstStepIndex,
+                        StepCount = _steps.Count,
+                        BlurIndex = Blurs.Count,
+                    });
+                    CommandsLeft -= content.Commands.Length;
+                }
+            }
+            else
+            {
+                hasRoom = TryDrawSteps(content, layer, options, first, firstPicture, default, out picture);
+                LacksMemory |= !hasRoom;
+            }
         }
         else if (readsContent)
         {
             DrawContent(content, options, null, default); // Its commands and its clips still count
         }
-        if (readsContent)
+        if (readsContent && !isDeferred)
         {
             (CommandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame.CommandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
         }
@@ -399,6 +441,35 @@ internal sealed partial class CellFrame
         }
     }
 
+    private bool CanDeferBlur(in PictureContent content, in CellLayer layer, in FilterStep first)
+    {
+        // Only defer when a frame already has another blurred layer, so single-blur frames stay on the normal LightSurfaces path.
+        if (_shared.MaxHelpers <= 0 || Blurs.Count == 0 || layer.Index < 0 || layer.Steps.HasGraph || layer.IsSeamless || layer.BlendMode.ReachesOut() || _steps.Count < 2)
+        {
+            return false;
+        }
+        var pixels = (long)first.Pixels.Width * first.Pixels.Height;
+        if (pixels > MaxDeferredBlurPixels || pixels > _shared.Surfaces.MaxPixelsOfOne)
+        {
+            return false;
+        }
+        if (content.Effects != PictureEffects.None || content.Commands.Length is 0 or > MaxDeferredCommands || CommandsLeft <= content.Commands.Length + 16)
+        {
+            return false;
+        }
+        foreach (ref readonly var command in content.Commands)
+        {
+            if (command.Clip != 0 || command.HasSource || command.Kind is not (PictureCommandKind.Rect or PictureCommandKind.UniformRoundedRect
+                or PictureCommandKind.RoundedRect or PictureCommandKind.Ellipse or PictureCommandKind.Line or PictureCommandKind.Path or PictureCommandKind.PathCopy))
+            {
+                return false;
+            }
+        }
+        var lastCount = LightSurfaces.GetCount(_steps[0].Pixels);
+        var firstCount = LightSurfaces.GetCount(first.Pixels);
+        return _shared.Surfaces.UsedPixels + lastCount + firstCount <= _shared.Surfaces.MaxUsedPixels;
+    }
+
     private void ClearBlurs()
     {
         foreach (ref readonly var blur in Blurs.AsSpan())
@@ -409,9 +480,22 @@ internal sealed partial class CellFrame
             }
         }
         Blurs.Clear();
+        _pendingBlurs.Clear();
+        _pendingSteps.Clear();
         _allPixelsOfPictures.Clear();
         _picturesOfPlan.Clear(); // Only an exception left something in it
         ClearBackdrops();
         LacksMemory = false;
     }
+}
+
+/// <summary>An independent small blurred layer queued for parallel rendering and blurring.</summary>
+internal struct PendingBlur
+{
+    public Picture? Owner;
+    public int LayerIndex;
+    public CellFrameOptions Options;
+    public int FirstStep;
+    public int StepCount;
+    public int BlurIndex;
 }

@@ -20,6 +20,7 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     private const int MaxLargeDivisions = 1024;
 
     private readonly BlurRows _blurRows = new(costPerHelper);
+    private readonly BlurBatchWork _blurBatch = new(limits, costPerHelper);
     private LiveImages? _images;
     private FrameCancellation? _scope;
 
@@ -44,7 +45,7 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
 
     public void SetCancellation(FrameCancellation? cancellation)
     {
-        Rows.Cancellation = _blurRows.Cancellation = Reducer.Cancellation = GainMaps.Cancellation = Images.Cancellation = Spaces.Cancellation = Limiter.Cancellation = cancellation;
+        Rows.Cancellation = _blurRows.Cancellation = _blurBatch.Cancellation = Reducer.Cancellation = GainMaps.Cancellation = Images.Cancellation = Spaces.Cancellation = Limiter.Cancellation = cancellation;
     }
 
     public void EndFrame()
@@ -64,7 +65,7 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     public int MaxHelpers
     {
         get => Rows.MaxHelpers;
-        set => Rows.MaxHelpers = _blurRows.MaxHelpers = Reducer.MaxHelpers = GainMaps.MaxHelpers = value;
+        set => Rows.MaxHelpers = _blurRows.MaxHelpers = _blurBatch.MaxHelpers = Reducer.MaxHelpers = GainMaps.MaxHelpers = value;
     }
 
     /// <summary>Gets what draws the cells.</summary>
@@ -219,6 +220,10 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
             }
         }
     }
+
+    /// <summary>Draws all pending independent small blurred layers in parallel.</summary>
+    public void DrawPendingBlurs(CellFrame frame, in PictureContent rootContent, out RenderLimitKinds omittedBy, out RenderLimitKinds reducedBy)
+        => _blurBatch.Draw(frame, in rootContent, out omittedBy, out reducedBy);
 
     /// <summary>Draws the steps of a blur.</summary>
     /// <param name="steps">The steps, from the last one to the content.</param>

@@ -589,6 +589,36 @@ public sealed class BlurDrawingTests
     }
 
     [TestMethod]
+    public void ManySmallBlurredLayers_MatchSingleThread_AndAllocateNothingInSteadyState()
+    {
+        for (var i = 0; i < 24; i++)
+        {
+            var x = 16 + (i % 6) * 40;
+            var y = 16 + (i / 6) * 40;
+            using (_recorder.Layer(new LayerOptions { Blur = 6 }))
+            {
+                _recorder.FillRoundedRect(new(new(x, y, x + 20, y + 20), 4), i % 2 == 0 ? Colors.Red : Colors.Blue);
+            }
+        }
+        var single = new BitmapRenderer { MaxThreads = 1 };
+        var multi = new BitmapRenderer { MaxThreads = 4 };
+        var size = new Size32(280, 200);
+        var singlePixels = new byte[size.Width * size.Height * 4];
+        var multiPixels = new byte[size.Width * size.Height * 4];
+        var options = new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb, Background = Colors.White };
+
+        Assert.AreEqual(default, single.Render(new BitmapSpan(size, Rgba, BitmapAlpha.PremultipliedEncoded, singlePixels, size.Width * 4), _recorder, options));
+        Assert.AreEqual(default, DrawMulti());
+        CollectionAssert.AreEqual(singlePixels, multiPixels);
+
+        // Steady-state render allocates nothing on the calling thread.
+        var bytes = AllocatedBytes.Count(() => DrawMulti(), () => DrawMulti());
+        Assert.AreEqual(0L, bytes);
+
+        RenderResult DrawMulti() => multi.Render(new BitmapSpan(size, Rgba, BitmapAlpha.PremultipliedEncoded, multiPixels, size.Width * 4), _recorder, options);
+    }
+
+    [TestMethod]
     public void OneRowShortOfTheBudget_AllocatesOnlyOnePixelArrayPerFrame()
     {
         const int pixels = 2 * 4096;
