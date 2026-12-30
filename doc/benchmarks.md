@@ -89,5 +89,6 @@ The **Nothing** scene gives the cost of an empty frame. Compare **XenoAtom** wit
 | `sampler` | Hardware filtering against four separate reads on the same GPU |
 | `blend` | How much background survives under an almost opaque source |
 | `scenes --redraw` | The cost of drawing only a caret or a row |
+| `statistics` | What it costs to [count what a frame does](../site/docs/statistics.md), and to measure the time of the GPU |
 
 For `sampler` and `blend`, choose the device with `XENOATOM_DRAWING_GPU`. These studies run their own shaders. They help separate a difference in the hardware from one in the renderer.
