@@ -51,6 +51,55 @@ public sealed class GlyphFitTests
     }
 
     [TestMethod]
+    public void LettersOfPieces_HaveTheHeightsOfOneContour()
+    {
+        // An I of a stem that ends inside two bars, in each order and direction, also with a slant. And a 1 whose stem has one bar.
+        PointF64[] stem = [new(0.25, -0.65), new(0.35, -0.65), new(0.35, -0.05), new(0.25, -0.05)];
+        PointF64[] bottom = [new(0.05, -0.09), new(0.55, -0.09), new(0.55, 0), new(0.05, 0)];
+        PointF64[] top = [new(0.05, -CapHeight), new(0.55, -CapHeight), new(0.55, -0.62), new(0.05, -0.62)];
+        PointF64[] one = [new(0.3, -CapHeight), new(0.35, -CapHeight), new(0.35, -0.05), new(0.25, -0.05), new(0.25, -0.6), new(0.1, -0.5)];
+        PointF64[][][] letters = [[stem, bottom, top], [top, bottom, stem], [bottom, stem, top], [top, stem, bottom], [stem, top, bottom], [bottom, top, stem], [one, bottom], [bottom, one]];
+        for (var size = 8.0; size <= 14; size += 0.25)
+        {
+            var fit = new GlyphFit(XHeight, CapHeight, size);
+            var expected = Fit(fit, new PathBuilder().AddRect(new(0.1, -CapHeight, 0.3, 0)));
+            foreach (var letter in letters)
+            {
+                foreach (var slant in new[] { 0, 0.27 })
+                {
+                    foreach (var isReversed in new[] { false, true })
+                    {
+                        var outline = new PathBuilder();
+                        foreach (var piece in letter)
+                        {
+                            AddContour(outline, (isReversed ? piece.Reverse() : piece).Select(point => new PointF64(point.X - point.Y * slant, point.Y)));
+                        }
+                        var bounds = Fit(fit, outline);
+                        Assert.AreEqual(expected.Top, bounds.Top, 1e-9, $"Size {size}, slant {slant}");
+                        Assert.AreEqual(expected.Bottom, bounds.Bottom, 1e-9, $"Size {size}, slant {slant}");
+                    }
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Top_IsFound_WhereverTheContourStarts()
+    {
+        // A narrow stem, whose level top has some points.
+        PointF64[] points =
+        [
+            new(0.1, -CapHeight), new(0.12, -CapHeight), new(0.14, -CapHeight), new(0.14, -0.3), new(0.14, 0), new(0.12, 0), new(0.1, 0), new(0.1, -0.3),
+        ];
+        var fit = new GlyphFit(XHeight, CapHeight, 12);
+        for (var i = 0; i < points.Length; i++)
+        {
+            Assert.AreEqual(-9 / 12.0, Fit(fit, AddContour(new(), [.. points[i..], .. points[..i]])).Top, 1e-9, $"Start {i}");
+            Assert.AreEqual(-9 / 12.0, Fit(fit, AddContour(new(), points[i..].Concat(points[..i]).Reverse())).Top, 1e-9, $"Start {i}, reversed");
+        }
+    }
+
+    [TestMethod]
     public void OtherGlyphs_StayAsTheyAre()
     {
         var fit = new GlyphFit(XHeight, CapHeight, 12);
@@ -63,6 +112,13 @@ public sealed class GlyphFitTests
             new PathBuilder().AddRect(new(0.05, -0.8, 0.95, 0.08)), // As a character of Chinese
             new PathBuilder().AddRect(new(0.05, -0.62, 0.95, 0)), // As a letter with a height of its own
             new PathBuilder().AddRect(new(0.05, -0.66, 0.95, -0.6)).AddRect(new(0.4, -0.6, 0.5, 0)), // The same with a bar
+            new PathBuilder().AddRect(new(0.05, -CapHeight, 0.95, -0.62)).AddRect(new(0.4, -0.5, 0.5, -0.05)).AddRect(new(0.05, -0.09, 0.95, 0)), // A stem that does not reach its upper bar
+            new PathBuilder().AddRect(new(0.05, -CapHeight, 0.3, -0.46)).AddRect(new(0.4, -0.5, 0.5, -0.05)).AddRect(new(0.05, -0.09, 0.95, 0)), // A bar beside a stem
+            new PathBuilder().AddRect(new(0.05, -XHeight, 0.95, -0.46)).AddRect(new(0.4, -0.5, 0.5, 0.08)), // A stroke that starts in a bar and goes below the baseline
+            new PathBuilder().AddEllipse(new(0.05, -CapHeight, 0.95, -0.35)).AddRect(new(0.08, -0.4, 0.12, 0)), // A stroke in a corner beside a circle
+            new PathBuilder().AddRect(new(0.05, -0.69, 0.55, -0.55)).AddRect(new(0.25, -0.6, 0.35, -0.05)).AddRect(new(0.05, -0.09, 0.55, 0)), // An I lower than H, whose upper bar starts near the x
+            new PathBuilder().AddRect(new(0.25, -0.5, 0.35, 0)).AddRect(new(0.34, -XHeight, 0.6, -0.46)), // A bar that only touches a corner of a stem
+            AddContour(new PathBuilder().AddRect(new(0.3, -0.09, 0.3, 0)), [new(0.3, -0.05), new(0.2, -XHeight), new(0.4, -XHeight)]), // A bar without a width
         ];
         var result = new PathBuilder().AddRect(new(0, 0, 1, 1));
         for (var i = 0; i < outlines.Length; i++)
@@ -189,6 +245,17 @@ public sealed class GlyphFitTests
             fit.TryFit(outline, result);
         }
         Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    private static PathBuilder AddContour(PathBuilder outline, IEnumerable<PointF64> points)
+    {
+        var isFirst = true;
+        foreach (var point in points)
+        {
+            _ = isFirst ? outline.MoveTo(point) : outline.LineTo(point);
+            isFirst = false;
+        }
+        return outline.Close();
     }
 
     private static RectF64 Fit(in GlyphFit fit, PathBuilder outline)

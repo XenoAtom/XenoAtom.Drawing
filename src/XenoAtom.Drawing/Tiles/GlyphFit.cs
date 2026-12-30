@@ -20,6 +20,11 @@ namespace XenoAtom.Drawing;
 /// the baseline or below up to the x or above, and has exactly one of these heights at one of its ends. A height only counts if the glyph has a
 /// top or a level line there.
 /// </para>
+/// <para>
+/// Variable fonts build letters of pieces that overlap, such as an I of a stem and two bars, where no piece reaches from one end to the other. So
+/// a contour that ends inside a bar reaches as far as this bar, if a letter then goes from the baseline to one of the two heights. Contours that
+/// are only near each other, as in Chinese characters, do not count.
+/// </para>
 /// </remarks>
 internal readonly struct GlyphFit
 {
@@ -137,66 +142,163 @@ internal readonly struct GlyphFit
     /// <summary>Finds which heights a glyph has.</summary>
     private struct HeightFinder(double x, double cap) : ILineSink
     {
+        // Letters have few pieces. In a glyph with more of them, none are joined, or their order would matter.
+        private const int MaxPieces = 8;
+
+        // How much of its rectangle a bar fills at least. An ellipse fills 0.785 of it, and a long level bar nearly all, also with round corners or a
+        // slant. A stem with a slant fills less, so it is no bar.
+        private const double BarFill = 0.85;
+
         private PointF64 _start;
-        private PointF64 _second;
         private PointF64 _last;
+        private double _left;
+        private double _right;
         private double _bottom;
         private double _top;
-        private bool _hasSecond;
+        private double _bottomLeft;
+        private double _bottomRight;
+        private double _topLeft;
+        private double _topRight;
+        private double _area;
+        private bool _hasDirection;
+        private bool _fallsFirst;
         private bool _isRising;
+        private bool _hasLetterContour;
+        private Pieces _pieces;
+        private int _pieceCount;
 
-        public bool IsLetter;
         public bool HasX;
         public bool HasCap;
+
+        /// <summary>Gets whether a contour, with the bars at its ends, reaches from the baseline up to the x. This is known after the last contour.</summary>
+        public readonly bool IsLetter
+        {
+            get
+            {
+                if (_hasLetterContour || _pieceCount > MaxPieces)
+                {
+                    return _hasLetterContour;
+                }
+                ReadOnlySpan<Piece> pieces = _pieces[.._pieceCount];
+                foreach (ref readonly var piece in pieces)
+                {
+                    var (bottom, top) = (piece.Bottom, piece.Top);
+                    foreach (ref readonly var bar in pieces)
+                    {
+                        if (bar.IsBar && bar.Contains(piece.BottomX, piece.Bottom))
+                        {
+                            bottom = Math.Min(bottom, bar.Bottom);
+                        }
+                        if (bar.IsBar && bar.Contains(piece.TopX, piece.Top))
+                        {
+                            top = Math.Max(top, bar.Top);
+                        }
+                    }
+
+                    // Strokes of Chinese characters end in bars too, but few of them have these heights at both ends.
+                    if (bottom <= Tolerance && bottom >= -Overshoot - Tolerance && (IsAt(top, x) || IsAt(top, cap)))
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
 
         public void BeginContour(PointF64 start)
         {
             _start = _last = start;
+            _left = _right = _bottomLeft = _bottomRight = _topLeft = _topRight = start.X;
+            _area = 0;
             _bottom = _top = -start.Y;
-            (_hasSecond, _isRising) = (false, false);
+            (_hasDirection, _fallsFirst, _isRising) = (false, false, false);
         }
 
         public void AddLines(scoped ReadOnlySpan<PointF64> points)
         {
             foreach (var point in points)
             {
-                if (!_hasSecond && point != _start)
-                {
-                    (_hasSecond, _second) = (true, point);
-                }
                 Add(point);
             }
         }
 
         public void EndContour(bool isClosed)
         {
-            if (!_hasSecond)
+            Add(_start);
+            if (!_hasDirection)
             {
                 return;
             }
 
-            // The start can be a top too.
-            Add(_start);
-            Add(_second);
-            var reaches = _bottom <= Tolerance && _top >= x - Tolerance;
-            IsLetter |= reaches && (_bottom >= -Overshoot - Tolerance || IsAt(_top, x) || IsAt(_top, cap));
+            // The start can be a top too, also when the first lines are level.
+            if (_isRising && _fallsFirst)
+            {
+                AddTop(-_start.Y);
+            }
+            _hasLetterContour |= IsLetterFrom(_bottom, _top);
+            if (_hasLetterContour)
+            {
+                return;
+            }
+            if (_pieceCount < MaxPieces)
+            {
+                var area = Math.Abs(_area);
+                var isBar = area > 0 && area >= BarFill * (_right - _left) * (_top - _bottom);
+                _pieces[_pieceCount] = new(_left, _bottom, _right, _top, (_bottomLeft + _bottomRight) / 2, (_topLeft + _topRight) / 2, isBar);
+            }
+            _pieceCount++;
         }
+
+        private readonly bool IsLetterFrom(double bottom, double top)
+            => bottom <= Tolerance && top >= x - Tolerance && (bottom >= -Overshoot - Tolerance || IsAt(top, x) || IsAt(top, cap));
 
         private void Add(PointF64 point)
         {
             double height = -point.Y, change = height + _last.Y, width = Math.Abs(point.X - _last.X);
             if ((change < 0 && _isRising) || (width > 0.05 && Math.Abs(change) < width * 0.1))
             {
-                HasX |= IsAt(-_last.Y, x);
-                HasCap |= IsAt(-_last.Y, cap);
+                AddTop(-_last.Y);
+            }
+            if (!_hasDirection && change != 0)
+            {
+                (_hasDirection, _fallsFirst) = (true, change < 0);
             }
             _isRising = change > 0 || (change == 0 && _isRising);
-            _bottom = Math.Min(_bottom, height);
-            _top = Math.Max(_top, height);
+            _left = Math.Min(_left, point.X);
+            _right = Math.Max(_right, point.X);
+            if (height <= _bottom)
+            {
+                (_bottomLeft, _bottomRight) = height < _bottom ? (point.X, point.X) : (Math.Min(_bottomLeft, point.X), Math.Max(_bottomRight, point.X));
+                _bottom = height;
+            }
+            if (height >= _top)
+            {
+                (_topLeft, _topRight) = height > _top ? (point.X, point.X) : (Math.Min(_topLeft, point.X), Math.Max(_topRight, point.X));
+                _top = height;
+            }
+            _area += (point.X - _last.X) * (height - _last.Y) / 2;
             _last = point;
         }
 
+        private void AddTop(double height)
+        {
+            HasX |= IsAt(height, x);
+            HasCap |= IsAt(height, cap);
+        }
+
         private static bool IsAt(double height, double expected) => expected > 0 && height >= expected - Tolerance && height <= expected + Overshoot + Tolerance;
+
+        /// <summary>The rectangle of a contour, with the middle of its lower and its upper end. Its heights go up.</summary>
+        private readonly record struct Piece(double Left, double Bottom, double Right, double Top, double BottomX, double TopX, bool IsBar)
+        {
+            public bool Contains(double x, double height) => x >= Left && x <= Right && height >= Bottom && height <= Top;
+        }
+
+        [InlineArray(MaxPieces)]
+        private struct Pieces
+        {
+            private Piece _first;
+        }
     }
 
     /// <summary>Moves the heights of lines.</summary>
