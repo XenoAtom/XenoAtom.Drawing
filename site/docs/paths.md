@@ -46,7 +46,7 @@ GeometryPath star = GeometryPath.Parse("M50 5 79 95 2 39H98L21 95Z");
 string text = star.ToSvgString(); // M50 5L79 95L2 39L98 39L21 95Z
 ```
 
-`Parse` reads SVG 2 path data (the `d` attribute) and throws `FormatException` on invalid input. `TryParse` keeps the valid part before the error, as a browser does:
+For a whole file, see [SVG files](svg.md). `Parse` reads SVG 2 path data (the `d` attribute) and throws `FormatException` on invalid input. `TryParse` keeps the valid part before the error, as a browser does:
 
 ```csharp
 // Returns false, but corner has two lines

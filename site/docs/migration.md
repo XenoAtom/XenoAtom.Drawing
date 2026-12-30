@@ -60,7 +60,7 @@ Here `matrix` moves the path alone. This assumes one unit in the recorder is one
 
 **What is left out.** There is no `kModulate`. `Multiply` gives the same result for two opaque inputs. For custom shaders and meshes, draw into your own texture and show it with [TextureImage](vulkan.md). Use `Clip` and `ClipOut` for intersections and differences on screen. They give you no new path.
 
-You can read and write SVG path data. The library has no SVG document reader, PDF writer or Skottie player. Your program controls the timing of animated images.
+`SvgPicture` reads [SVG files](svg.md) in place of `SKSvg`, and `GeometryPath` reads and writes SVG path data. The library has no PDF writer or Skottie player. Your program controls the timing of animated images.
 
 ## From System Drawing
 

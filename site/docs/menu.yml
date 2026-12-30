@@ -19,6 +19,7 @@ doc:
   - {separator: true, title: "Images"}
   - {path: images.md, title: "Drawing images"}
   - {path: image-files.md, title: "Image files"}
+  - {path: svg.md, title: "SVG files"}
   - {path: live-images.md, title: "Images that change"}
   - {path: surfaces.md, title: "Surfaces"}
 

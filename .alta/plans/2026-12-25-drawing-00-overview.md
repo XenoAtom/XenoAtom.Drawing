@@ -101,6 +101,7 @@ Decided with the owner of the project on 2026-12-25, unless it says otherwise.
 | `XenoAtom.Drawing.Vulkan` | The main renderer | Drawing, XenoAtom.Graphics |
 | `XenoAtom.Drawing.Text` | Fonts, fallback, shaping, paragraphs | Primitives, XenoAtom.Interop.harfbuzz |
 | `XenoAtom.Drawing.Text.Words` | Word boundaries for Thai, Lao, Khmer and Burmese | Text |
+| `XenoAtom.Drawing.Svg` | SVG files as pictures | Drawing, Text |
 
 The two foundations and the CPU renderer share the namespace `XenoAtom.Drawing`, as `System.Drawing.Primitives` shares `System.Drawing`. The others have the namespace of their package.
 

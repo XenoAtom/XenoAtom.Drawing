@@ -12,6 +12,7 @@ XenoAtom.Drawing is a 2D vector drawing library for .NET. It draws shapes, text 
 - **[Gradients and patterns](https://xenoatom.github.io/drawing/docs/paints/)** without bands
 - **[Text](https://xenoatom.github.io/drawing/docs/text/)** in any script, with styles, color emoji, variable fonts, carets and selections
 - **[Images](https://xenoatom.github.io/drawing/docs/images/)**: PNG, JPEG, WebP, GIF, BMP and icons, animations, video frames and textures of a 3D scene
+- **[SVG files](https://xenoatom.github.io/drawing/docs/svg/)** with gradients, masks, filters, markers and text, sharp at any size
 - **[Layers](https://xenoatom.github.io/drawing/docs/layers/) and [effects](https://xenoatom.github.io/drawing/docs/effects/)**: blend modes, masks, shadows, blur and frosted glass
 - **Exact colors**: they mix as light does, or as in a browser if you choose so
 - **Made for interfaces**: what stays the same stays on the GPU, and a frame can [allocate nothing](https://xenoatom.github.io/drawing/docs/performance/) once the caches are warm
@@ -41,6 +42,7 @@ The window needs Vulkan 1.3. On macOS, [install a driver first](https://xenoatom
 | `XenoAtom.Drawing.Vulkan` | Draws on the GPU, into a window or a texture |
 | `XenoAtom.Drawing.Text` | Finds fonts, and lays out text with HarfBuzz |
 | `XenoAtom.Drawing.Text.Words` | Finds the words of Thai, Lao, Khmer and Burmese |
+| `XenoAtom.Drawing.Svg` | Reads SVG files into pictures |
 | `XenoAtom.Drawing.Primitives` | Points, colors and paths. It comes with the others |
 
 They need .NET 11.

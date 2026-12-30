@@ -15,6 +15,7 @@ You need .NET 11.
 | `XenoAtom.Drawing.Vulkan` | Draws on the GPU, into a window or a texture |
 | `XenoAtom.Drawing.Text` | Finds fonts, and lays out text in any script |
 | `XenoAtom.Drawing.Text.Words` | Finds the words of Thai, Lao, Khmer and Burmese |
+| `XenoAtom.Drawing.Svg` | Reads [SVG files](svg.md) |
 | `XenoAtom.Drawing.Primitives` | Points, rectangles, colors, paths and strokes. It comes with the others |
 
 Each package brings the ones it needs. All of them work with NativeAOT and trimming.

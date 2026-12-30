@@ -48,7 +48,8 @@ if !skip_api
             { name: "XenoAtom.Drawing", summary: "Pictures, paints, images, filters and the renderer without a GPU.", path: "../src/XenoAtom.Drawing/XenoAtom.Drawing.csproj" },
             { name: "XenoAtom.Drawing.Vulkan", summary: "The renderer on the GPU, for a window or a texture.", path: "../src/XenoAtom.Drawing.Vulkan/XenoAtom.Drawing.Vulkan.csproj" },
             { name: "XenoAtom.Drawing.Text", summary: "Fonts, shaping and the layout of paragraphs.", path: "../src/XenoAtom.Drawing.Text/XenoAtom.Drawing.Text.csproj" },
-            { name: "XenoAtom.Drawing.Text.Words", summary: "The words of Thai, Lao, Khmer and Burmese.", path: "../src/XenoAtom.Drawing.Text.Words/XenoAtom.Drawing.Text.Words.csproj" }
+            { name: "XenoAtom.Drawing.Text.Words", summary: "The words of Thai, Lao, Khmer and Burmese.", path: "../src/XenoAtom.Drawing.Text.Words/XenoAtom.Drawing.Text.Words.csproj" },
+            { name: "XenoAtom.Drawing.Svg", summary: "SVG files as pictures.", path: "../src/XenoAtom.Drawing.Svg/XenoAtom.Drawing.Svg.csproj" }
         ]
     end
 end

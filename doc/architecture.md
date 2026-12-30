@@ -13,6 +13,7 @@ Each package has a project of the same name under [src](../src). The table gives
 | [XenoAtom.Drawing.Vulkan](../src/XenoAtom.Drawing.Vulkan) | Drawing | GPU resources, commands and shaders, through XenoAtom.Graphics |
 | [XenoAtom.Drawing.Text](../src/XenoAtom.Drawing.Text) | Primitives | Fonts, Unicode, shaping with HarfBuzz and line layout |
 | [XenoAtom.Drawing.Text.Words](../src/XenoAtom.Drawing.Text.Words) | Text | Dictionary word breaks for Thai, Lao, Khmer and Burmese |
+| [XenoAtom.Drawing.Svg](../src/XenoAtom.Drawing.Svg) | Drawing, Text | SVG files, with their own XML and CSS readers |
 
 Primitives and Drawing share the `XenoAtom.Drawing` namespace. A program can lay out text without either renderer. It can also draw glyphs without loading the text package.
 

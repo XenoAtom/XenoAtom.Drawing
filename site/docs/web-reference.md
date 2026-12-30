@@ -108,6 +108,8 @@ recorder.StrokeLine(new(0, 2), new(length, 2), dashes, Colors.Teal);
 
 ## SVG
 
+For a whole file, use [XenoAtom.Drawing.Svg](svg.md). These are the calls for an engine of your own.
+
 | SVG | Drawing |
 | :--- | :--- |
 | `path`, `d` | `GeometryPath.TryParse` reads the valid part |

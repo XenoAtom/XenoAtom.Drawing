@@ -4,7 +4,7 @@ layout: gallery
 ---
 # Gallery
 
-Each picture is one page of a [sample program](https://github.com/XenoAtom/XenoAtom.Drawing/tree/main/samples/Gallery). Only the fonts and one tiny animation come from files. The photos are drawn too.
+Each picture is one page of a [sample program](https://github.com/XenoAtom/XenoAtom.Drawing/tree/main/samples/Gallery). Only the fonts, one tiny animation and the SVG drawings come from files. The photos are drawn too.
 
 Click on a picture to enlarge it. To run the pages in a window, clone the repository and start `dotnet run --project samples/Gallery -c Release -- window`.
 
@@ -41,6 +41,7 @@ Click on a picture to enlarge it. To run the pages in a window, clone the reposi
 
 ## Images
 
+- [![A lighthouse at night, a chart, a medal, a clock, a vase with flowers, a logo in four sizes, and a bell in four colors](img/web/page-svg.webp)](img/gallery/svg.png) **SVG files.** Drawings of other programs, sharp at any size. [Code](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/samples/Gallery/Pages/SvgPage.cs) · [Guide](docs/svg.md)
 - [![A house in the six frames of an animation, photos that are transparent, turned and enlarged, a small cat with three filters, bubbles in four sizes, and a fractal](img/web/page-images.webp)](img/gallery/images.png) **Images.** Whole or in parts, from a file or from your own pixels. [Code](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/samples/Gallery/Pages/ImagesPage.cs) · [Guide](docs/images.md)
 - [![Three photos at different stages of loading, a van on a mountain road at sunset, and the same little house in three shapes](img/web/page-live-images.webp)](img/gallery/live-images.png) **Images that change.** Photos that load, a video and an animated GIF, in a picture that is recorded once. [Code](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/samples/Gallery/Pages/LiveImagesPage.cs) · [Guide](docs/live-images.md)
 - [![A picture of a bird with four ways to go on around it, a present, a candy cane, the word YUM filled with fruits, and waves](img/web/page-patterns.webp)](img/gallery/patterns.png) **Patterns.** Paint a shape, a line or a text with an image. [Code](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/samples/Gallery/Pages/PatternsPage.cs) · [Guide](docs/images.md#patterns)

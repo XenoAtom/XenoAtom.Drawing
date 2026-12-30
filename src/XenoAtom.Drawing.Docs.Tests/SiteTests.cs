@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using XenoAtom.Drawing.Svg;
 using XenoAtom.Drawing.Text;
 using XenoAtom.Drawing.Text.Words;
 using XenoAtom.Drawing.Vulkan;
@@ -13,7 +14,7 @@ public partial class SiteTests
 
     /// <summary>Gets the types of all packages, which are the ones of the API reference.</summary>
     internal static IEnumerable<Type> PublicTypes { get; } =
-        [.. new[] { typeof(Color), typeof(Picture), typeof(VulkanRenderer), typeof(TextLayout), typeof(DictionaryWordSegmenter) }.SelectMany(static type => type.Assembly.GetExportedTypes())];
+        [.. new[] { typeof(Color), typeof(Picture), typeof(VulkanRenderer), typeof(TextLayout), typeof(DictionaryWordSegmenter), typeof(SvgPicture) }.SelectMany(static type => type.Assembly.GetExportedTypes())];
 
     /// <summary>The title is the name of the page in the browser and in the search. Without it, lunet copies the file as it is.</summary>
     [TestMethod]
