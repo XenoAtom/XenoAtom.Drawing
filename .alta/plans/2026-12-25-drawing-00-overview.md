@@ -74,6 +74,7 @@ Each step is one plan. Tick it here when its own plan is `done`.
 - [x] 17. [Surfaces and output](2026-12-26-drawing-17-surfaces.md): the canvas of HTML, wide gamut and HDR.
 - [x] 18. [Planes in space](2026-12-26-drawing-18-planes.md): perspective.
 - [x] 19. [Whole pages](2026-12-26-drawing-19-pages-of-the-web.md): scenes, limits, reading, processes, guide.
+- [ ] 20. [What a frame did](2026-12-30-drawing-20-statistics.md): counts, caches and the time of the GPU, for XenoAtom.UI.
 
 ## Decisions they share
 

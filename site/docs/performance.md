@@ -18,6 +18,7 @@ Here `scroll` is in the units of the picture. Use the same screen scale in [`Ren
 
 ## Where to start
 
+- [Ask what a frame did](statistics.md): how many pixels, layers and new glyphs it drew, and how long the GPU took.
 - [Skip a frame](redraw.md) when nothing changed. If a caret blinks, draw only the area around it.
 - Set `Background` when you fill a window with one color. You can skip clearing it yourself.
 - Keep the same renderer, images, paths and text layouts. A new object with the same content can cost as much as the first one.

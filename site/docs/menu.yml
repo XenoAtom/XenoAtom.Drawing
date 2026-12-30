@@ -28,6 +28,7 @@ doc:
   - {path: cpu.md, title: "Without a GPU"}
   - {path: redraw.md, title: "Drawing only what changed"}
   - {path: performance.md, title: "Speed and memory"}
+  - {path: statistics.md, title: "What a frame did"}
 
   - {separator: true, title: "Building on it"}
   - {path: web-engine.md, title: "Drawing a web page"}

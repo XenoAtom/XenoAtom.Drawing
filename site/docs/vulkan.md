@@ -78,6 +78,8 @@ foreach (var timing in timings[..count])
 
 Here `window` is the `SurfaceSwapchain` from `CreateSwapchain`. Not every system knows these times: `window.TimingStage` is then `None`. Use your own clock there.
 
+[What a frame did](statistics.md#the-time-of-the-gpu) says how long the GPU took to draw it.
+
 ## Vulkan on macOS
 
 Install the [Vulkan SDK](https://vulkan.lunarg.com/). Its KosmicKrisp driver translates Vulkan to Metal. Run the setup script in the shell that starts your program. Use the version you installed.

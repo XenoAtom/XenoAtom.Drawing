@@ -106,6 +106,14 @@ Each worker has a `CellPainter`. It walks a row from front to back, building a l
 
 If a frame needs too much space, `CellRenderer` can divide the view and draw it in parts. Only the final store converts each pixel to the target format.
 
+## What a frame did
+
+`RenderStatistics` has the same numbers for both renderers. `CollectsStatistics` creates an object that counts: `CellCounters` or `FrameCounters`. Without it, a frame only asks whether this object is null.
+
+**The lists of a finished frame are counted, not the calls that fill them.** So the loops over commands have no counters. What the lists cannot tell comes from numbers that the caches and the frames add up as they go: entries made, found again and removed, and layers and clips that were needed. The counter remembers these numbers from the start of a frame and takes the difference at its end.
+
+`GpuTimer` writes a timestamp before and after the commands of a frame, and reads them in a later one. A query keeps the time of an earlier frame until the GPU writes it again, and commands may never be submitted. So a time only counts if it is another one than before, and its two queries are used again when the recording is released.
+
 ## Cache lifetime
 
 A renderer owns its caches. `FrameClock` ages entries while frames are drawn. `ListUse` lets large lists shrink after sustained lighter use. Small redraws preserve the needs of the last complete frame. An immutable bitmap owns its CPU image levels, so they can outlive a renderer.
