@@ -39,8 +39,7 @@ internal sealed partial class FrameBuilder
     private void AddFilteredLayer(in PictureContent content, in PictureLayer layer, float opacity, in Matrix3x2F64 transform, int clip)
     {
         var (mode, area) = (layer.Style.BlendMode, _clips[clip].Pixels);
-        var bounds = RectF64.Intersect(content.GetBoundsInPixels(layer, transform), _clips[clip].Rect);
-        var pixels = bounds.IsEmpty ? default : bounds.RoundOut();
+        var pixels = GetPixelsOfLayer(content.GetBoundsInPixels(layer, transform), layer.Style.Effects, clip);
         var visible = GetVisible(pixels);
         var isEmpty = true;
         if (!visible.IsEmpty && opacity >= Paint.MinAlpha)

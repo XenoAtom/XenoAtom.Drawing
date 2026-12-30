@@ -145,7 +145,7 @@ internal sealed partial class CellFrame
             return;
         }
         var hasSteps = layer.HasSteps;
-        if (HasBackdrop(content) && !hasSteps && !pixels.IsEmpty)
+        if (HasBackdrop(content) && !pixels.IsEmpty)
         {
             // A layer ends where its content ends, but a backdrop repeats the last pixels, except the transparent ones that are added here.
             pixels = Rect32.Intersect(pixels.Inflate(1), visible);

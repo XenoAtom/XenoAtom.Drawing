@@ -420,6 +420,36 @@ public sealed class LayerSpaceRenderingTests
         }
     }
 
+    [TestMethod]
+    [DynamicData(nameof(Spaces))]
+    public void ABackdropInTheLayer_SeesThatNothingIsAroundIt(PainterKind kind, BlendSpace frame, BlendSpace space)
+    {
+        // The backdrop has the bounds of the layer. Beside them, it reads transparent pixels, except where a clip around the layer cuts it.
+        using var painter = new TestPainter(kind, Width, Height);
+        var half = ColorMatrix.CreateOpacity(0.5);
+        foreach (var hasClip in (bool[])[false, true])
+        {
+            foreach (var isSeamless in (bool[])[false, true])
+            {
+                var expected = painter.Draw(recorder => Record(recorder, new() { Opacity = 0.5, IsSeamless = isSeamless }, hasClip), new() { BlendSpace = space });
+                Assert.IsLessThan(0.45f, expected[32 * Width + 16].W);
+                foreach (var options in (LayerOptions[])[new() { Opacity = 0.5 }, new() { ColorMatrix = half }, new() { Filter = new ColorMatrixFilter(half) }])
+                {
+                    var actual = painter.Draw(recorder => Record(recorder, options with { BlendSpace = space, IsSeamless = isSeamless }, hasClip), new() { BlendSpace = frame });
+                    AssertSame(expected, actual, 0.004, 0, $"{hasClip}, {isSeamless}, {options.Opacity}, {options.Filter}");
+                }
+            }
+        }
+
+        static void Record(PictureRecorder recorder, LayerOptions options, bool hasClip)
+        {
+            using var clip = recorder.Clip(hasClip ? new RectF64(0, 0, 40, 90) : s_view);
+            using var layer = recorder.Layer(options);
+            recorder.FillRect(new(16, 16, 48, 48), Colors.Red);
+            recorder.DrawBackdrop(new RectF64(16, 16, 48, 48), new Backdrop { Blur = 6 });
+        }
+    }
+
     public static IEnumerable<object[]> SpacesOfTargetsWithBytes
         => from target in (bool[])[false, true] from frame in s_spaces from layer in s_spaces select new object[] { target, frame, layer };
 
