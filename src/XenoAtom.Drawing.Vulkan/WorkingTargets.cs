@@ -25,6 +25,15 @@ internal sealed class WorkingTargets(GraphicsDevice device) : IDisposable
 
     private FrameClock _clock;
 
+    /// <summary>Gets the number of targets.</summary>
+    public int Count => _targets.Count;
+
+    /// <summary>Gets the bytes of all targets.</summary>
+    public long Bytes => WorkingTarget.GetBytes(_targets);
+
+    /// <summary>Gets how many targets were thrown out since this was created.</summary>
+    public long RemovedCount { get; private set; }
+
     /// <summary>Says that a frame begins, whether it needs a target or not.</summary>
     /// <param name="extent">How much of its target it draws.</param>
     public void BeginFrame(FrameExtent extent = FrameExtent.Complete)
@@ -71,7 +80,13 @@ internal sealed class WorkingTargets(GraphicsDevice device) : IDisposable
     }
 
     /// <summary>Frees conversion targets that do not fit and returns the bytes left.</summary>
-    public long TrimTo(long bytes) => WorkingTarget.TrimTo(_targets, bytes);
+    public long TrimTo(long bytes)
+    {
+        var count = _targets.Count;
+        var left = WorkingTarget.TrimTo(_targets, bytes);
+        RemovedCount += count - _targets.Count;
+        return left;
+    }
 
     /// <inheritdoc />
     public void Dispose() => Clear();
@@ -79,6 +94,7 @@ internal sealed class WorkingTargets(GraphicsDevice device) : IDisposable
     /// <summary>Disposes all targets. The next frame can create others.</summary>
     public void Clear()
     {
+        RemovedCount += _targets.Count;
         foreach (var target in _targets)
         {
             target.Dispose();
@@ -90,6 +106,7 @@ internal sealed class WorkingTargets(GraphicsDevice device) : IDisposable
     {
         _targets[index].Dispose();
         _targets.RemoveAt(index);
+        RemovedCount++;
     }
 }
 
@@ -152,6 +169,48 @@ internal sealed class WorkingTarget : IDisposable
     /// <summary>Keeps the most recently returned targets first, counting a shared depth texture only once.</summary>
     public static long TrimTo(List<WorkingTarget> targets, long bytes)
     {
+        BeginCosts(targets);
+        for (var i = targets.Count - 1; i >= 0; i--)
+        {
+            var target = targets[i];
+            var cost = target.GetCost();
+            if (cost > bytes)
+            {
+                target.Dispose();
+                targets.RemoveAt(i);
+                continue;
+            }
+            target.CountDepth();
+            bytes -= cost;
+        }
+        return bytes;
+    }
+
+    /// <summary>Gets the bytes of the targets of one or two lists, counting a shared depth texture only once.</summary>
+    public static long GetBytes(List<WorkingTarget> first, List<WorkingTarget>? second = null)
+    {
+        BeginCosts(first);
+        if (second is null)
+        {
+            return Count(first);
+        }
+        BeginCosts(second);
+        return Count(first) + Count(second);
+
+        static long Count(List<WorkingTarget> targets)
+        {
+            var bytes = 0L;
+            foreach (var target in targets)
+            {
+                bytes += target.GetCost();
+                target.CountDepth();
+            }
+            return bytes;
+        }
+    }
+
+    private static void BeginCosts(List<WorkingTarget> targets)
+    {
         foreach (var target in targets)
         {
             if (target._depth is { } depth)
@@ -159,29 +218,21 @@ internal sealed class WorkingTarget : IDisposable
                 depth.Counted = false;
             }
         }
-        for (var i = targets.Count - 1; i >= 0; i--)
+    }
+
+    // The bytes of the colors, and of the depth if no other target has counted it.
+    private long GetCost()
+    {
+        var size = (long)Texture.Width * Texture.Height;
+        return size * FormatSizeHelpers.GetSizeInBytes(Texture.Format) + (_depth is { Counted: false } ? size * FormatSizeHelpers.GetSizeInBytes(DepthFormat) : 0);
+    }
+
+    private void CountDepth()
+    {
+        if (_depth is { } depth)
         {
-            var target = targets[i];
-            var texture = target.Texture;
-            var size = (long)texture.Width * texture.Height;
-            var cost = size * FormatSizeHelpers.GetSizeInBytes(texture.Format);
-            if (target._depth is { Counted: false })
-            {
-                cost += size * FormatSizeHelpers.GetSizeInBytes(DepthFormat);
-            }
-            if (cost > bytes)
-            {
-                target.Dispose();
-                targets.RemoveAt(i);
-                continue;
-            }
-            if (target._depth is { } depth)
-            {
-                depth.Counted = true;
-            }
-            bytes -= cost;
+            depth.Counted = true;
         }
-        return bytes;
     }
 
     private void ReleaseDepth()

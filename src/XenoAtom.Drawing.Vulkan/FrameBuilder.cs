@@ -92,6 +92,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     {
         KeepLastFrame();
         _frame++;
+        DrawnLayerCount = 0;
         Solids.Clear();
         Instances.Clear();
         _nextPixels = default;

@@ -32,6 +32,29 @@ internal sealed class PlaneTargets(GraphicsDevice device) : IDisposable
 
     internal int Count => _free.Count + _taken.Count;
 
+    /// <summary>Gets how many textures were thrown out since this was created.</summary>
+    public long RemovedCount { get; private set; }
+
+    /// <summary>Gets the bytes of all textures with their levels.</summary>
+    public long Bytes
+    {
+        get
+        {
+            var bytes = 0L;
+            foreach (var page in _free)
+            {
+                bytes += GetBytes(page);
+            }
+            foreach (var page in _taken)
+            {
+                bytes += GetBytes(page);
+            }
+            return bytes;
+        }
+    }
+
+    private static long GetBytes(PlaneTexturePage page) => ImageLevels.GetBytes(page.ImageTexture.Size, page.ImageTexture.Levels, isFloat: true);
+
     public void BeginFrame(FrameExtent extent = FrameExtent.Complete)
     {
         _clock.Begin(extent);
@@ -51,12 +74,12 @@ internal sealed class PlaneTargets(GraphicsDevice device) : IDisposable
         ReleaseTaken();
         for (var i = _free.Count - 1; i >= 0; i--)
         {
-            var texture = _free[i].ImageTexture;
-            var cost = ImageLevels.GetBytes(texture.Size, texture.Levels, isFloat: true);
+            var cost = GetBytes(_free[i]);
             if (cost > bytes)
             {
                 _free[i].Dispose();
                 _free.RemoveAt(i);
+                RemovedCount++;
             }
             else
             {
@@ -82,6 +105,7 @@ internal sealed class PlaneTargets(GraphicsDevice device) : IDisposable
 
     public void Clear()
     {
+        RemovedCount += Count;
         foreach (var page in _free)
         {
             page.Dispose();
@@ -149,6 +173,7 @@ internal sealed class PlaneTargets(GraphicsDevice device) : IDisposable
             {
                 page.Dispose();
                 _free.RemoveAt(i);
+                RemovedCount++;
             }
         }
     }

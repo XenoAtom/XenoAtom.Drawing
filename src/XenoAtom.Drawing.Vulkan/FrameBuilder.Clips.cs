@@ -31,6 +31,9 @@ internal sealed partial class FrameBuilder
     private int _looksLeft;
     private bool _hasClipShapes; // Whether a clip has a formula that is not a rectangle
 
+    /// <summary>Gets how many clips of pictures hide something, without the ones around layers.</summary>
+    public int UsedClipCount { get; private set; }
+
     /// <summary>Gets whether a clip of the frame has tiles. All others are formulas.</summary>
     public bool HasTileClips => _tileClips.Count > 0;
 
@@ -40,6 +43,7 @@ internal sealed partial class FrameBuilder
         _clipIndices.Clear();
         _tileClips.Clear();
         (_clipsLeft, _looksLeft, _hasClipShapes) = (_maxClips, MaxLooks, false);
+        UsedClipCount = 0;
         AddClip(new ClipState { Rect = view, Pixels = view, Solid = view, Shape = GpuShape.None });
     }
 
@@ -57,7 +61,10 @@ internal sealed partial class FrameBuilder
                 return false;
             }
             _clipsLeft -= count;
-            _clipIndices.Add(AddClip(content, clip, matrix, GetClip(clip.Parent, firstClip, outerClip)));
+            var parent = GetClip(clip.Parent, firstClip, outerClip);
+            var index = AddClip(content, clip, matrix, parent);
+            _clipIndices.Add(index);
+            UsedClipCount += index != parent && !_clips[index].Pixels.IsEmpty ? 1 : 0;
         }
         return true;
     }

@@ -307,6 +307,15 @@ internal sealed partial class TileCache(TileBatch batch)
     /// <summary>Gets the number of paths and strokes that have tiles.</summary>
     public int Count => _entries.Count;
 
+    /// <summary>Gets how many paths and strokes got new tiles since the cache was created.</summary>
+    public long MadeCount { get; private set; }
+
+    /// <summary>Gets how often tiles were found again since then.</summary>
+    public long FoundCount { get; private set; }
+
+    /// <summary>Gets how many tiles, clips and images of glyphs were thrown out since then.</summary>
+    public long RemovedCount { get; private set; }
+
     /// <summary>Gets the bytes reserved for tiles, instances and clip grids on the CPU.</summary>
     internal long TileBytes => (long)_entries.Capacity * Unsafe.SizeOf<CachedTiles>() + (long)_instances.Capacity * Unsafe.SizeOf<GpuInstance>() + _cells.Capacity;
 
@@ -449,6 +458,7 @@ internal sealed partial class TileCache(TileBatch batch)
     /// <summary>Forgets everything.</summary>
     public void Clear()
     {
+        RemovedCount += _entries.Count;
         _batch.Clear();
         _newEdges.Clear();
         _paths.Clear();
@@ -522,6 +532,7 @@ internal sealed partial class TileCache(TileBatch batch)
             edgeCount += entry.EdgeCount;
             entries[count++] = entry;
         }
+        RemovedCount += _entries.Count - count;
         _entries.UnsafeSetCount(count);
         _firstWaiting = count;
         _instances.UnsafeSetCount(instanceCount);
@@ -683,6 +694,7 @@ internal sealed partial class TileCache(TileBatch batch)
                         tiles.IsReused = true;
                         tiles.LastUse = _clock.Use(tiles.LastUse);
                     }
+                    FoundCount++;
                     isNew = false;
                     return index;
                 }
@@ -696,6 +708,7 @@ internal sealed partial class TileCache(TileBatch batch)
 
     private int AddEntry(Rect32 region, bool isTemporary)
     {
+        MadeCount++;
         var last = _entries.Count;
         _entries.UnsafeSetCount(last + 1);
         ref var entry = ref _entries.UnsafeGetRefAt(last); // Written in its place, because a copy of so many small parts waits for all of them

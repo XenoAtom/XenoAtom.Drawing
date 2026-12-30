@@ -33,6 +33,12 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     /// <summary>Gets the number of textures.</summary>
     public int Count => _free.Count + _taken.Count;
 
+    /// <summary>Gets the bytes of all textures.</summary>
+    public long Bytes => WorkingTarget.GetBytes(_free, _taken);
+
+    /// <summary>Gets how many textures were thrown out since this was created.</summary>
+    public long RemovedCount { get; private set; }
+
     private Texture? _pageCopy;
     private Texture? _frameCopy;
 
@@ -118,7 +124,13 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     }
 
     /// <summary>Frees spare layer targets that do not fit and returns the bytes left.</summary>
-    public long TrimTo(long bytes) => WorkingTarget.TrimTo(_free, bytes);
+    public long TrimTo(long bytes)
+    {
+        var count = _free.Count;
+        var left = WorkingTarget.TrimTo(_free, bytes);
+        RemovedCount += count - _free.Count;
+        return left;
+    }
 
     /// <inheritdoc />
     public void Dispose() => Clear();
@@ -127,6 +139,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     public void Clear()
     {
         _pageCopy = _frameCopy = null;
+        RemovedCount += Count;
         foreach (var target in (ReadOnlySpan<WorkingTarget>)[.. _free, .. _taken])
         {
             target.Dispose();
@@ -249,6 +262,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
             {
                 old.Dispose();
                 _free.RemoveAt(i);
+                RemovedCount++;
             }
         }
     }

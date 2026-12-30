@@ -88,6 +88,12 @@ internal sealed partial class TileCache
     /// <summary>Gets whether the frame has a glyph that needs a coverage for each color, but has no image, because the atlas is full.</summary>
     public bool LacksSubpixels { get; private set; }
 
+    /// <summary>Gets for how many small glyphs it knows what they are.</summary>
+    public int ImageCount => _images.Count;
+
+    /// <summary>Gets how many images of glyphs were made since the cache was created.</summary>
+    public long MadeImageCount { get; private set; }
+
     /// <summary>Gets a number that changes when a kept run can have an image that lost its place.</summary>
     public int Generation { get; private set; }
 
@@ -270,6 +276,7 @@ internal sealed partial class TileCache
             IsAtlasFull = true;
             return;
         }
+        MadeImageCount++;
         image.Place = (uint)x | ((uint)(height - bottom) << 16);
         for (var i = 0; i < partCount; i++)
         {
@@ -355,6 +362,7 @@ internal sealed partial class TileCache
 
     private void ClearImages()
     {
+        RemovedCount += _images.Count;
         _strikes.Clear();
         _imageIndices.Clear();
         _images.Clear();

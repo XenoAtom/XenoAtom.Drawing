@@ -47,6 +47,9 @@ internal sealed partial class FrameBuilder
         static ReadOnlySpan<GpuInstance> Get(DrawRange range, ReadOnlySpan<GpuInstance> all) => all[ImageBatches.Find(range.First, all)..ImageBatches.Find(range.End, all)];
     }
 
+    /// <summary>Gets how many finished layers and backdrops the frame shows.</summary>
+    public int DrawnLayerCount { get; private set; }
+
     /// <summary>Removes the layers whose page has no texture. What is below and above them stays.</summary>
     public void RemoveLayersWithoutTarget()
     {
@@ -250,6 +253,7 @@ internal sealed partial class FrameBuilder
     {
         var pixels = use.Pixels;
         var firstDraw = Draws.Count;
+        DrawnLayerCount++;
         var draw = AddDraw(paint, visible.TopLeft, clip);
         AddSolid(new(0, 0, visible.Width, visible.Height), visible.TopLeft, draw, isOpaque: false, clip);
         if (use.Mode == BlendMode.SourceOver)

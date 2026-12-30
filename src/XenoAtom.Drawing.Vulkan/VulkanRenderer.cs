@@ -407,6 +407,7 @@ public sealed partial class VulkanRenderer : IDisposable
 
     private void TrimShapes()
     {
+        _removedShapes += _cache.RemovedCount + _cache.Count + _cache.ImageCount + _cache.Paintings.RemovedCount + _cache.Paintings.Count;
         _cache = new(new TileBatch());
         _cache.ResetAtlas(_atlas is null ? 0 : _minAtlasCapacity);
         _frame = CreateFrame();
@@ -547,8 +548,11 @@ public sealed partial class VulkanRenderer : IDisposable
 
         var view = new Rect32(0, 0, (int)framebuffer.Width, (int)framebuffer.Height);
         var area = options.ContinuesTarget && blends ? content.GetWrites(options.Transform, view) : options.Area.Intersect(view);
+        BeginCounting(area, view.Size);
         if (area.IsEmpty)
         {
+            _counters?.Complete(DrawCalls, _cache);
+            EndCounting();
             return options.ContinuesTarget ? default(RenderResult).Add(content.Effects) : default;
         }
         var isComplete = IsEverything(area, view);
@@ -585,6 +589,10 @@ public sealed partial class VulkanRenderer : IDisposable
         _images.BeginFrame();
         PictureDraws = 0;
         PlaneDraws = 0;
+        if (MeasuresGpuTime)
+        {
+            _gpuTimer!.Begin(commands, FrameNumber);
+        }
         if (content.HasLiveImages)
         {
             DrawPictures(commands, framebuffer, content, view, areaToDraw, options, plan.EffectiveHeadroom);
@@ -601,6 +609,11 @@ public sealed partial class VulkanRenderer : IDisposable
         // The working target always has a depth, because it makes a frame faster.
         var workingTarget = plan.WorkingFormat is { } format ? _targets.Get(framebuffer.Width, framebuffer.Height, format) : null;
         var result = DrawFrame(commands, new(framebuffer, workingTarget, view, plan, extent, framebuffer, planeTargetId, maxLayerPixels), content, options, area, areaToDraw);
+        if (MeasuresGpuTime)
+        {
+            _gpuTimer!.End(commands);
+        }
+        _counters?.Complete(DrawCalls, _cache);
         if (_budgets.Images.HasValue)
         {
             _images.TrimToBudget();
@@ -614,6 +627,7 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             KeepLayers(layers);
         }
+        EndCounting();
         _hasFailed = false;
         return result;
     }
@@ -773,6 +787,7 @@ public sealed partial class VulkanRenderer : IDisposable
                 commands.SetFullViewports(); // The one of the caller has the direction of the device
             }
         }
+        _counters?.Add(_frame);
         return _frame.GetResult().Add(content.Effects);
 
         void Build(in PictureContent content, in Matrix3x2F64 matrix, bool hasDepth)
@@ -1007,6 +1022,7 @@ public sealed partial class VulkanRenderer : IDisposable
                 _imageArray.Set(commands, 1, _frame.Images, _frame.Images.Batches[pass.FirstBatch + i]);
                 commands.PushConstant(ShaderStages.Vertex, new GpuConstants(2f / target.Width, 2f / target.Height, 0, 0));
                 commands.Draw(4, (uint)(end - first), 0, (uint)first);
+                DrawCalls++;
             }
         }
 
@@ -1215,6 +1231,7 @@ public sealed partial class VulkanRenderer : IDisposable
                         }
                         commands.Draw(4, (uint)(end - first), 0, (uint)first);
                     }
+                    DrawCalls += pixels.Count;
                 }
 
                 GpuConstants GetConstants(int first, int end) => new(2f / target.Width, 2f / target.Height, depthScale, first + end - 1);
@@ -1280,6 +1297,7 @@ public sealed partial class VulkanRenderer : IDisposable
             SetScissor(commands, area[i]);
             commands.Draw(4, 1, 0, 0);
         }
+        DrawCalls += area.Count;
     }
 
     private OutputPass GetOutputPass() => _outputPass ??= new(_device, _convertShaders[0], _convertLayout);

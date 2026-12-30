@@ -91,11 +91,12 @@ public sealed class TrimTests
 
         uint[] Draw(VulkanRenderer renderer) => target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, RedrawRenderingTests.GetOptions(seed)));
 
-        // All settings and counters, also those that come later.
+        // All settings and counters, also those that come later. Only the number of the frame goes on.
         static string GetNumbers(VulkanRenderer renderer) => string.Join(", ",
             from item in new object[] { renderer, renderer.Layers }
             from property in item.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
             where property.PropertyType == typeof(int) || property.PropertyType == typeof(long) || property.PropertyType == typeof(bool)
+            where property.Name != nameof(VulkanRenderer.FrameNumber)
             select $"{property.Name} {property.GetValue(item)}");
     }
 

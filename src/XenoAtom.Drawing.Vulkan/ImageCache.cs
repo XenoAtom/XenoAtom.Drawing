@@ -359,6 +359,9 @@ internal sealed partial class ImageCache : IPictureImagePixels
     /// <summary>Gets the number of images.</summary>
     public int Count => _images.Count - _freeIndices.Count;
 
+    /// <summary>Gets how many images were thrown out since the cache was created.</summary>
+    public long RemovedCount { get; private set; }
+
     /// <summary>Gets how many bytes the textures have.</summary>
     public long Bytes
     {
@@ -986,6 +989,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
     /// </summary>
     public void Clear()
     {
+        RemovedCount += Count;
         _oldPages.AddRange(_pages);
         _pages.Clear();
         _indices.Clear();
@@ -1148,6 +1152,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
         {
             return;
         }
+        RemovedCount++;
         if (image.Page is not null)
         {
             image.Page.LiveArea -= image.Area;

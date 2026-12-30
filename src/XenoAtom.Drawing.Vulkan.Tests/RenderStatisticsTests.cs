@@ -1,0 +1,370 @@
+using System.Numerics;
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Graphics;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>How many draw calls the GPU gets can depend on the device, but not what is in the picture.</summary>
+[TestClass]
+public sealed class RenderStatisticsTests
+{
+    private static readonly RenderOptions s_options = new() { Background = Colors.White };
+
+    [TestMethod]
+    public void BothRenderers_CountTheSameThings()
+    {
+        using var target = CreateTarget();
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { CollectsStatistics = true };
+        Assert.IsNull(renderer.LastStatistics);
+        Assert.AreEqual(0, renderer.FrameNumber);
+        var picture = CountedPicture.Create(new CountedPicture.Letters());
+        var onlyProcessor = new BitmapRenderer { CollectsStatistics = true };
+        onlyProcessor.Render(new WritableBitmap(CountedPicture.Size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), picture, s_options);
+        var expected = onlyProcessor.LastStatistics!.Value;
+
+        Draw(renderer, target, picture, s_options);
+        var first = renderer.LastStatistics!.Value;
+        Assert.AreEqual(1, renderer.FrameNumber);
+        Assert.IsGreaterThan(0, first.DrawCalls);
+        Assert.AreEqual(renderer.DrawCalls, first.DrawCalls);
+        Assert.AreEqual(expected with { DrawCalls = first.DrawCalls, ImageCache = first.ImageCache, ShapeCache = first.ShapeCache, LayerCache = first.LayerCache }, first);
+        Assert.AreEqual(renderer.CachedShapeBytes, first.ShapeCache.Bytes);
+        Assert.AreEqual(3, first.ShapeCache.Entries); // The path, the clip and the letter
+        Assert.IsGreaterThan(0, first.LayerCache.Entries);
+        Assert.IsGreaterThan(CountedPicture.Size.Width * CountedPicture.Size.Height, first.LayerCache.Bytes);
+
+        Draw(renderer, target, picture, s_options);
+        var second = renderer.LastStatistics!.Value;
+        Assert.AreEqual((0, 3, 0, 2), (second.NewGlyphs, second.ReusedGlyphs, second.NewShapes, second.ReusedShapes));
+        Assert.AreEqual(first.DrawCalls, second.DrawCalls);
+        Assert.AreEqual(2, second.FrameNumber);
+    }
+
+    [TestMethod]
+    public void AnArea_SaysWhichPixelsWereDrawn()
+    {
+        using var target = CreateTarget();
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { CollectsStatistics = true };
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(2, 2, 12, 12), Colors.Red);
+        var picture = recorder.Finish();
+        Draw(renderer, target, picture, s_options);
+        Assert.AreEqual(CountedPicture.Size.Width * CountedPicture.Size.Height, renderer.LastStatistics!.Value.DrawnPixels);
+        Assert.AreEqual(1, renderer.LastStatistics!.Value.DrawCalls);
+        Draw(renderer, target, picture, s_options with { Area = new Rect32(0, 0, 10, 20) });
+        Assert.AreEqual(200, renderer.LastStatistics!.Value.DrawnPixels);
+        Assert.AreEqual(CountedPicture.Size, renderer.LastStatistics!.Value.TargetSize);
+        Draw(renderer, target, picture, s_options with { Area = PixelArea.Empty });
+        var none = renderer.LastStatistics!.Value;
+        Assert.AreEqual((3L, 0L, 0), (none.FrameNumber, none.DrawnPixels, none.DrawCalls));
+    }
+
+    [TestMethod]
+    public void TheCaches_SayWhatTheyHaveAndLose()
+    {
+        using var target = CreateTarget();
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { CollectsStatistics = true };
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(new WritableBitmap(new(16, 16), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), new RectF64(0, 0, 16, 16));
+        recorder.Draw(CountedPicture.Create(new CountedPicture.Letters()));
+        var picture = recorder.Finish();
+        Draw(renderer, target, picture, s_options);
+        var first = renderer.LastStatistics!.Value;
+        Assert.AreEqual(1, first.ImageCache.Entries);
+        Assert.AreEqual(renderer.ImageCache.Bytes, first.ImageCache.Bytes);
+        Assert.AreEqual((0, 0, 0), (first.ImageCache.Evicted, first.ShapeCache.Evicted, first.LayerCache.Evicted));
+        renderer.Trim();
+        Draw(renderer, target, picture, s_options);
+        var second = renderer.LastStatistics!.Value;
+        Assert.AreEqual((first.ImageCache.Entries, first.ShapeCache.Entries, first.LayerCache.Entries), (second.ImageCache.Evicted, second.ShapeCache.Evicted, second.LayerCache.Evicted));
+        Assert.AreEqual(first.LayerCache.Bytes, second.LayerCache.Bytes);
+        Draw(renderer, target, picture, s_options);
+        var third = renderer.LastStatistics!.Value;
+        Assert.AreEqual((0, 0, 0), (third.ImageCache.Evicted, third.ShapeCache.Evicted, third.LayerCache.Evicted));
+    }
+
+    [TestMethod]
+    public void BudgetsOfZero_ThrowOutWhatTheFrameMade()
+    {
+        using var target = CreateTarget();
+        using var renderer = new VulkanRenderer(GpuTarget.Device, new CacheBudgets { Images = 0, Shapes = 0, Layers = 0 }) { CollectsStatistics = true };
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(new WritableBitmap(new(16, 16), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), new RectF64(0, 0, 16, 16));
+        recorder.Draw(CountedPicture.Create(new CountedPicture.Letters()));
+        var picture = recorder.Finish();
+        for (var i = 0; i < 3; i++)
+        {
+            Draw(renderer, target, picture, s_options);
+            var statistics = renderer.LastStatistics!.Value;
+            Assert.AreEqual(new CacheStatistics { Evicted = 1 }, statistics.ImageCache);
+            Assert.AreEqual((0, 3), (statistics.ShapeCache.Entries, statistics.ShapeCache.Evicted));
+            Assert.AreEqual((0, 0L), (statistics.LayerCache.Entries, statistics.LayerCache.Bytes));
+            Assert.IsGreaterThan(0, statistics.LayerCache.Evicted);
+            Assert.AreEqual((1, 2), (statistics.NewGlyphs, statistics.NewShapes));
+        }
+    }
+
+    [TestMethod]
+    public void APictureImage_CountsInTheFrameThatDrawsIt()
+    {
+        using var target = CreateTarget();
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { CollectsStatistics = true };
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(new PictureImage(CountedPicture.Create(new CountedPicture.Letters()), new RectF64(0, 0, 160, 112), CountedPicture.Size), new RectF64(0, 0, 160, 112));
+        var picture = recorder.Finish();
+        Draw(renderer, target, picture, s_options);
+        var first = renderer.LastStatistics!.Value;
+        Assert.AreEqual((3, 3, 1, 2), (first.Layers, first.Clips, first.NewGlyphs, first.NewShapes));
+        Draw(renderer, target, picture, s_options);
+        var second = renderer.LastStatistics!.Value;
+        Assert.AreEqual((1, 0, 0, 0, 0, 0), (second.DrawCalls, second.Layers, second.Clips, second.NewGlyphs, second.ReusedGlyphs, second.NewShapes));
+    }
+
+    [TestMethod]
+    public void AFrameThatThrows_HasNoNumbers()
+    {
+        using var target = CreateTarget();
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { CollectsStatistics = true };
+        Draw(renderer, target, CountedPicture.Create(new CountedPicture.Letters()), s_options);
+        target.Commands.Begin();
+        Assert.ThrowsExactly<InvalidOperationException>(() => renderer.Render(target.Commands, target.Framebuffer, CountedPicture.Create(new BrokenLetters()), s_options));
+        Assert.IsNull(renderer.LastStatistics);
+        Assert.AreEqual(2, renderer.FrameNumber);
+        target.Commands.Reset();
+        Draw(renderer, target, CountedPicture.Create(new CountedPicture.Letters()), s_options);
+        Assert.AreEqual(3, renderer.LastStatistics!.Value.FrameNumber);
+    }
+
+    [TestMethod]
+    public void TheGpuTime_BelongsToItsFrame()
+    {
+        using var target = CreateTarget();
+        using var renderer = CreateTimedRenderer();
+        var picture = CountedPicture.Create(new CountedPicture.Letters());
+        var times = new GpuFrameTime[4];
+        Assert.AreEqual(0, renderer.ReadGpuTimes(times));
+        for (var i = 1; i <= 40; i++)
+        {
+            Draw(renderer, target, picture, s_options);
+            Assert.AreEqual(1, renderer.ReadGpuTimes(times), $"Frame {i}");
+            Assert.AreEqual(i, times[0].FrameNumber);
+            Assert.AreEqual(renderer.FrameNumber, times[0].FrameNumber);
+            Assert.IsTrue(times[0].Time >= TimeSpan.Zero && times[0].Time < TimeSpan.FromSeconds(10), $"{times[0]}");
+            Assert.AreEqual(0, renderer.ReadGpuTimes(times), "Each time is given once");
+        }
+    }
+
+    [TestMethod]
+    public void AFrameThatIsNeverSubmitted_HasNoGpuTime()
+    {
+        using var target = CreateTarget();
+        using var other = GpuTarget.Device.CreateCommandBuffer();
+        using var renderer = CreateTimedRenderer();
+        var picture = CountedPicture.Create(new CountedPicture.Letters());
+        var times = new GpuFrameTime[8];
+        for (var i = 0; i < 2 * GpuTimer.MaxFrames; i++)
+        {
+            // The queries of the frame without a submission still have the time of an earlier one
+            target.Record(other, commands => renderer.Render(commands, target.Framebuffer, picture, s_options));
+            Assert.AreEqual(0, renderer.ReadGpuTimes(times));
+            other.Reset();
+            Draw(renderer, target, picture, s_options);
+            Assert.AreEqual(1, renderer.ReadGpuTimes(times));
+            Assert.AreEqual(renderer.FrameNumber, times[0].FrameNumber);
+        }
+        GpuDevice.CheckMessages();
+    }
+
+    [TestMethod]
+    public void FramesThatKeepTheirCommands_LeaveTheNextOnesWithoutATime()
+    {
+        using var target = CreateTarget();
+        using var renderer = CreateTimedRenderer();
+        var picture = CountedPicture.Create(new CountedPicture.Letters());
+        var times = new GpuFrameTime[2 * GpuTimer.MaxFrames];
+        var kept = new List<CommandBuffer>();
+        try
+        {
+            for (var i = 0; i < GpuTimer.MaxFrames + 2; i++)
+            {
+                var commands = GpuTarget.Device.CreateCommandBuffer();
+                kept.Add(commands);
+                target.Record(commands, recording => renderer.Render(recording, target.Framebuffer, picture, s_options));
+                target.Submit<Vector4>(commands);
+            }
+            Assert.AreEqual(GpuTimer.MaxFrames, renderer.ReadGpuTimes(times));
+            for (var i = 0; i < GpuTimer.MaxFrames; i++)
+            {
+                Assert.AreEqual(i + 1, times[i].FrameNumber);
+            }
+
+            // Another submission of the same commands is no other frame
+            target.Submit<Vector4>(kept[0]);
+            Assert.AreEqual(0, renderer.ReadGpuTimes(times));
+            kept[0].Reset();
+            Draw(renderer, target, picture, s_options);
+            Assert.AreEqual(1, renderer.ReadGpuTimes(times));
+            Assert.AreEqual(GpuTimer.MaxFrames + 3, times[0].FrameNumber);
+        }
+        finally
+        {
+            kept.ForEach(static commands => commands.Dispose());
+        }
+    }
+
+    [TestMethod]
+    public void TimesThatNobodyReads_LeaveInTheirOrder()
+    {
+        using var target = CreateTarget();
+        using var renderer = CreateTimedRenderer();
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 9, 9), Colors.Red);
+        var picture = recorder.Finish();
+        const int count = GpuTimer.MaxTimes + 6;
+        for (var i = 0; i < count; i++)
+        {
+            Draw(renderer, target, picture, s_options);
+        }
+        var times = new GpuFrameTime[10];
+        var next = count - GpuTimer.MaxTimes + 1;
+        while (renderer.ReadGpuTimes(times) is > 0 and var read)
+        {
+            for (var i = 0; i < read; i++)
+            {
+                Assert.AreEqual(next++, times[i].FrameNumber);
+            }
+        }
+        Assert.AreEqual(count + 1, next);
+        Assert.AreEqual(0, renderer.ReadGpuTimes([]));
+    }
+
+    [TestMethod]
+    public void MoreWork_TakesMoreGpuTime()
+    {
+        using var target = new GpuTarget(1024, 1024, hasDepth: true);
+        using var renderer = CreateTimedRenderer();
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 4, 4), Colors.Red);
+        var small = recorder.Finish();
+        for (var i = 0; i < 200; i++)
+        {
+            recorder.FillEllipse(new(i, i, 1000, 1000), Colors.Red.WithAlpha(0.1f));
+        }
+        var large = recorder.Finish();
+        Assert.IsGreaterThan(Measure(small), Measure(large));
+
+        TimeSpan Measure(Picture picture)
+        {
+            var times = new GpuFrameTime[1];
+            var all = new List<TimeSpan>();
+            for (var i = 0; i < 9; i++)
+            {
+                Draw(renderer, target, picture, s_options);
+                Assert.AreEqual(1, renderer.ReadGpuTimes(times));
+                all.Add(times[0].Time);
+            }
+            return all.Order().ElementAt(4);
+        }
+    }
+
+    [TestMethod]
+    public void MeasuringTheGpu_ChangesNoPixel()
+    {
+        using var target = CreateTarget();
+        using var plain = new VulkanRenderer(GpuTarget.Device);
+        using var timed = CreateTimedRenderer();
+        var picture = CountedPicture.Create(new CountedPicture.Letters());
+        var small = new PictureRecorder();
+        small.FillRect(new(3, 3, 60, 50), Colors.Blue.WithAlpha(0.5f));
+        var over = small.Finish();
+        CollectionAssert.AreEqual(Draw(plain), Draw(timed));
+
+        // The caller has cleared the target before, and the second picture is drawn over the first
+        Vector4[] Draw(VulkanRenderer renderer) => target.Draw(commands =>
+        {
+            renderer.Render(commands, target.Framebuffer, over, default);
+            renderer.Render(commands, target.Framebuffer, picture, default);
+            renderer.Render(commands, target.Framebuffer, over, default);
+        }, new(0.2f, 0.4f, 0.6f, 1));
+    }
+
+    [TestMethod]
+    public void Counting_AllocatesNothing()
+    {
+        using var target = CreateTarget();
+        using var renderer = CreateTimedRenderer();
+        using var plain = new VulkanRenderer(GpuTarget.Device);
+        renderer.CollectsStatistics = true;
+        var picture = CountedPicture.Create(new CountedPicture.Letters());
+        var times = new GpuFrameTime[4];
+        Measure(plain);
+        var (expected, actual) = (Measure(plain), Measure(renderer));
+        Assert.AreEqual(expected, actual);
+
+        long Measure(VulkanRenderer renderer)
+        {
+            for (var i = 0; i < 2 * GpuTimer.MaxFrames; i++)
+            {
+                Draw(renderer);
+            }
+            var allocated = 0L;
+            for (var i = 0; i < GpuTimer.MaxFrames; i++)
+            {
+                allocated += Draw(renderer);
+            }
+            return allocated;
+        }
+
+        long Draw(VulkanRenderer renderer)
+        {
+            target.Commands.Begin();
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            renderer.Render(target.Commands, target.Framebuffer, picture, s_options);
+            renderer.ReadGpuTimes(times);
+            _ = renderer.LastStatistics;
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            target.Commands.End();
+            GpuTarget.Device.Submit(target.Commands).Wait();
+            return allocated;
+        }
+    }
+
+    [TestMethod]
+    public void AfterDispose_NothingIsMeasured()
+    {
+        var renderer = CreateTimedRenderer();
+        renderer.Dispose();
+        Assert.ThrowsExactly<ObjectDisposedException>(() => renderer.CanMeasureGpuTime);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => renderer.MeasuresGpuTime = true);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => renderer.ReadGpuTimes(new GpuFrameTime[1]));
+        Assert.IsNull(renderer.LastStatistics);
+    }
+
+    private static VulkanRenderer CreateTimedRenderer()
+    {
+        var renderer = new VulkanRenderer(GpuTarget.Device);
+        if (!renderer.CanMeasureGpuTime)
+        {
+            Assert.ThrowsExactly<NotSupportedException>(() => renderer.MeasuresGpuTime = true);
+            Assert.IsFalse(renderer.MeasuresGpuTime);
+            renderer.Dispose();
+            Assert.Inconclusive("The driver has no timestamps.");
+        }
+        renderer.MeasuresGpuTime = true;
+        return renderer;
+    }
+
+    private static GpuTarget CreateTarget() => new(CountedPicture.Size.Width, CountedPicture.Size.Height, hasDepth: true);
+
+    private static void Draw(VulkanRenderer renderer, GpuTarget target, Picture picture, RenderOptions options)
+        => target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, options));
+
+    private sealed class BrokenLetters : GlyphSource
+    {
+        public override GlyphKind GetKind(uint glyph) => GlyphKind.Outline;
+
+        public override RectF64 GetBounds(uint glyph) => new(0, -0.8, 0.7, 0);
+
+        public override bool TryGetOutline(uint glyph, PathBuilder builder) => throw new InvalidOperationException("No outline.");
+    }
+}
