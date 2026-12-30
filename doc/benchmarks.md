@@ -4,7 +4,7 @@ Run the same scenes before and after a change to find out which frames get faste
 
 ## Measure a computer
 
-Install the SDK from [global.json](../src/global.json), Git and a Vulkan 1.3 driver for each GPU. On macOS, [set up the Vulkan SDK](../site/docs/vulkan.md#vulkan-on-macos). Plug in a laptop. Stop other builds, close busy programs and leave the display still during the run.
+Install the .NET SDK from [global.json](../src/global.json), Git and a Vulkan 1.3 driver for each GPU. On macOS, use the bundled MoltenVK or [set up the Vulkan SDK](../site/docs/vulkan.md#vulkan-on-macos) for KosmicKrisp. Use the same driver for both runs. Plug in a laptop. Stop other builds, close busy programs and leave the display still during the run.
 
 From the root, try a short run first.
 

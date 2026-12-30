@@ -32,7 +32,7 @@ dotnet run --project samples/Gallery -c Release -- window
 dotnet run --project samples/Gallery -c Release -- png --output pages --cpu
 ```
 
-The window needs Vulkan 1.3. On macOS, [install a driver first](https://xenoatom.github.io/drawing/docs/vulkan/#vulkan-on-macos).
+The window needs Vulkan 1.3. On macOS, the package includes [MoltenVK](https://xenoatom.github.io/drawing/docs/vulkan/#vulkan-on-macos), so you need no Vulkan SDK.
 
 ## 📦 Packages
 

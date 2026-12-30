@@ -82,14 +82,26 @@ Here `window` is the `SurfaceSwapchain` from `CreateSwapchain`. Not every system
 
 ## Vulkan on macOS
 
-Install the [Vulkan SDK](https://vulkan.lunarg.com/). Its KosmicKrisp driver translates Vulkan to Metal. Run the setup script in the shell that starts your program. Use the version you installed.
+The package includes MoltenVK for Apple silicon and Intel Macs. It runs Vulkan on Metal without any installation. If you ship MoltenVK, include its Apache-2.0 license with your application licenses. You can find it in `licenses/LICENSE` in the `XenoAtom.Interop.moltenvk` package.
+
+With MoltenVK, redraw the whole window each frame. `ImageAge` is always zero, so [redraw history](redraw.md#a-window-with-a-swapchain) does this for you. You cannot wait for the display (`CanWaitForPresent` is false). A request for premultiplied window alpha falls back to inherited alpha.
+
+For validation layers or the KosmicKrisp driver, install the [Vulkan SDK](https://vulkan.lunarg.com/). Run its setup script in the shell that starts your program, using the version you installed.
 
 ```sh
 source ~/VulkanSDK/1.4.370.0/setup-env.sh
 dotnet run
 ```
 
-If you launch from an editor, give it the same environment. `VULKAN_SDK` points to the SDK and `VK_DRIVER_FILES` selects the driver.
+If you launch from an editor, give it the same environment. See the [driver search order in XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics/blob/main/doc/readme.md#getting-started).
+
+If you supply your own loader and driver, leave MoltenVK out of the build and publish outputs by setting this in the application project.
+
+```xml
+<PropertyGroup>
+  <XenoAtomGraphicsMoltenVK>false</XenoAtomGraphicsMoltenVK>
+</PropertyGroup>
+```
 
 ## Draw into a texture
 

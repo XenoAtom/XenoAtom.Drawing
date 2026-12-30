@@ -88,12 +88,6 @@ public static class GpuDevice
                 return;
             }
 
-            // MoltenVK says it for each pipeline with strips. It matters only for strips with indices, and the renderer has none.
-            if (message.Contains("Metal does not support disabling primitive restart", StringComparison.Ordinal))
-            {
-                return;
-            }
-
             // The layer is missing, or too old to check the synchronization.
             if (!IsRequired && message.Contains("The layer VK_LAYER_KHRONOS_validation is ", StringComparison.Ordinal))
             {
