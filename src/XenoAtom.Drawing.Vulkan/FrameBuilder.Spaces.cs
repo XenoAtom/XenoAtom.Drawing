@@ -42,7 +42,7 @@ internal sealed partial class FrameBuilder
         var passMatrix = GetMatrixInTarget(transform);
         var lookupMatrix = _planeToTarget.IsIdentity ? passMatrix : GetExactMatrixInTarget(transform) * _planeToTarget;
 
-        if (!PreparedPlanes.Spaces.TryFind(PlaneTargetId, content.Layers, command.Shape, lookupMatrix, out var prepared))
+        if (!PreparedPlanes.Spaces.TryFind(PreparedPlaneKey.GetTargetId(PlaneTargetId, Mixing), content.Layers, command.Shape, lookupMatrix, out var prepared))
         {
             // Only a space that reaches into what is visible at the root of a frame is a fault, matching AddPlane.
             if (PreparedPlanes.OmittedBy == RenderLimitKinds.None && _planeToTarget.IsIdentity)

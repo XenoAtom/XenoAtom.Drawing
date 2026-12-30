@@ -44,11 +44,21 @@ internal readonly struct PictureLayer(RectF64 bounds, int firstCommand, int comm
 /// <param name="Filter">What changes the finished layer before all that.</param>
 internal readonly record struct PictureLayerStyle(bool IsSeamless, BlendMode BlendMode, PictureEffects Effects, PictureLayerFilter Filter)
 {
+    // The space and 1, or 0 for none. So it needs no room of its own beside the other small values.
+    private readonly byte _blendSpace;
+
     // What an open layer does with the pixels below it because of its backdrops.
     private const PictureEffects EffectsOfBackdrops = PictureEffects.Blends | PictureEffects.HasBackdrop | PictureEffects.HasLimitedBackdrop;
 
     /// <summary>Gets whether a backdrop in it also sees what is below the layer.</summary>
     public bool IsOpen => (Effects & PictureEffects.IsOpen) != 0;
+
+    /// <summary>What its content and its filter mix, or null for what is mixed around it. It is a space that exists.</summary>
+    public BlendSpace? BlendSpace
+    {
+        get => _blendSpace == 0 ? null : (BlendSpace)(_blendSpace - 1);
+        init => _blendSpace = value is { } space ? (byte)(space.Normalize() + 1) : (byte)0;
+    }
 
     /// <summary>
     /// Whether it is no group, but the scope of <see cref="PictureRecorder.SharpEdges()"/>. Then it has nothing else, and what is in it does the same with the
@@ -58,6 +68,13 @@ internal readonly record struct PictureLayerStyle(bool IsSeamless, BlendMode Ble
 
     /// <summary>Gets whether its shapes give the same picture without the layer, if this one is opaque.</summary>
     public bool ChangesNothing => this with { Effects = Effects & ~(PictureEffects.AlsoInLayers | (IsOpen ? PictureEffects.IsOpen | EffectsOfBackdrops : PictureEffects.None)) } == default;
+
+    /// <summary>Gets the same where some space is mixed around the layer. One with this space needs none of its own.</summary>
+    public bool ChangesNothingIn(BlendSpace around) => _blendSpace == 0 ? ChangesNothing : HasSpaceOf(around) && (this with { BlendSpace = null }).ChangesNothing;
+
+    /// <summary>Gets whether its content is mixed as what is around it.</summary>
+    /// <param name="around">What is mixed there.</param>
+    public bool HasSpaceOf(BlendSpace around) => _blendSpace == 0 || BlendSpace == around;
 
     /// <summary>Gets what is in a picture because of the layer.</summary>
     public PictureEffects OuterEffects

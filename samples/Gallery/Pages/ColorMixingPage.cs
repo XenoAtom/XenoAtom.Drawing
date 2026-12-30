@@ -9,10 +9,6 @@ internal sealed class ColorMixingPage : Page
     private static readonly ColorSpace[] s_interpolations = [ColorSpace.Oklab, ColorSpace.EncodedSrgb, ColorSpace.Linear];
     private static readonly (Color From, Color To)[] s_pairs = [(Color.Parse("#0028ff"), Color.Parse("#ffe600")), (Color.Parse("#ff2a1f"), Color.Parse("#00a86b")), (Color.Parse("#e000c8"), Colors.White)];
 
-    // Two targets with the same picture. The page shows them as images, because the option is one of the whole target
-    private readonly Bitmap _linear = CreateLights(BlendSpace.Linear);
-    private readonly Bitmap _encoded = CreateLights(BlendSpace.EncodedSrgb);
-
     private readonly Picture _picture;
 
     public ColorMixingPage()
@@ -50,8 +46,9 @@ internal sealed class ColorMixingPage : Page
         DrawWheel(recorder, new PointF64(122, 350), hue => Color.FromHsl(hue, 0.95, 0.55));
         DrawWheel(recorder, new PointF64(292, 350), hue => Color.FromOklch(0.75, 0.125, hue));
 
-        recorder.DrawImage(_linear, RectF64.FromSize(422, 274, 158, 160));
-        recorder.DrawImage(_encoded, RectF64.FromSize(596, 274, 158, 160));
+        // The same lights in two layers, each with its own way to mix them
+        DrawLights(recorder, new PointF64(422, 274), BlendSpace.Linear);
+        DrawLights(recorder, new PointF64(596, 274), BlendSpace.EncodedSrgb);
         _picture = recorder.Finish();
     }
 
@@ -80,9 +77,9 @@ internal sealed class ColorMixingPage : Page
     }
 
     /// <summary>Draws soft lights that lie on each other, and thin lines.</summary>
-    private static Bitmap CreateLights(BlendSpace blendSpace)
+    private static void DrawLights(PictureRecorder recorder, PointF64 place, BlendSpace blendSpace)
     {
-        var recorder = new PictureRecorder();
+        using (recorder.Layer(new LayerOptions { BlendSpace = blendSpace }, Matrix3x2F64.CreateTranslation(place.X, place.Y)))
         using (recorder.Clip(new RoundedRectF64(new RectF64(0, 0, 158, 160), 12)))
         {
             recorder.FillRect(new RectF64(0, 0, 158, 160), Color.Parse("#0b5a66"));
@@ -99,6 +96,5 @@ internal sealed class ColorMixingPage : Page
                 recorder.StrokeLine(new(6 + i * 6, 154), new(-8 + i * 7, 128), new Stroke(1), Color.Parse("#fff3dc"));
             }
         }
-        return recorder.ToBitmap(new(316, 320), new RenderOptions { BlendSpace = blendSpace, Transform = Matrix3x2F64.CreateScale(2) });
     }
 }

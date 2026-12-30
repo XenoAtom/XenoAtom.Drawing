@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests.Rendering;
@@ -14,6 +15,14 @@ public sealed class LayerKernelsTests
     private readonly float[] _coverage = new float[TileSize * TileSize];
 
     public static IEnumerable<BlendMode> Modes => Enum.GetValues<BlendMode>().Where(static mode => mode is not (BlendMode.SourceOver or BlendMode.Destination));
+
+    [TestMethod]
+    public void AFilter_HasNoRoomForItsConversion()
+    {
+        // A frame can have thousands of them, and nearly none converts something.
+        Assert.AreEqual(112, Unsafe.SizeOf<CellFilter>());
+        Assert.AreEqual(GpuFilterColors.Conversion, new CellFilter { Conversion = GpuFilterColors.Conversion }.Conversion);
+    }
 
     [TestMethod]
     [DynamicData(nameof(Modes))]

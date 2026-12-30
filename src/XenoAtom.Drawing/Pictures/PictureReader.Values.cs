@@ -223,6 +223,7 @@ public ref partial struct PictureReader
             {
                 Opacity = folded ? 1 : Command.Opacity,
                 BlendMode = style.BlendMode,
+                BlendSpace = style.BlendSpace,
                 IsOpenToBackdrops = style.IsOpen,
                 IsCutOnce = (style.Effects & PictureEffects.IsCutOnce) != 0,
                 IsSeamless = style.IsSeamless,

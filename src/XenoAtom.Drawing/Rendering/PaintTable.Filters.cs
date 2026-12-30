@@ -39,8 +39,9 @@ internal sealed partial class PaintTable
     /// <param name="matrix">What changes the colors, or null.</param>
     /// <param name="isLuminanceMask">Whether the alpha is multiplied by the brightness after that.</param>
     /// <param name="color">What the target gets where the layer is opaque, or null for the colors of the layer.</param>
+    /// <param name="conversion">The steps from the numbers of the layer to the ones of the target.</param>
     /// <returns>Its index.</returns>
-    public int AddLastStep(GpuFilter filter, ColorMatrix? matrix, bool isLuminanceMask, Vector4? color)
+    public int AddLastStep(GpuFilter filter, ColorMatrix? matrix, bool isLuminanceMask, Vector4? color, GpuFilterColors conversion)
     {
         filter.FirstStop = (uint)Stops.Count;
         if (matrix is { } rows)
@@ -52,7 +53,7 @@ internal sealed partial class PaintTable
             AddRow(rows.Alpha);
             AddRow(rows.Constants);
         }
-        filter.Count |= (uint)(isLuminanceMask ? GpuFilterColors.LuminanceMask : GpuFilterColors.None);
+        filter.Count |= (uint)(isLuminanceMask ? GpuFilterColors.LuminanceMask : GpuFilterColors.None) | (uint)conversion;
         if (color is { } value)
         {
             filter.Count |= (uint)GpuFilterColors.OneColor;

@@ -190,7 +190,7 @@ internal static class CommandWork
         return work with { Things = work.Things + GetLayerAlone(content, layer.Style) };
     }
 
-    /// <summary>Gets what a layer costs whatever its size, if it is not <see cref="PictureContent.IsOnlyMoved"/>.</summary>
+    /// <summary>Gets what a layer costs whatever its size, if it is not <see cref="PictureContent.IsOnlyMoved(in PictureCommand)"/>.</summary>
     /// <param name="content">What has the layer.</param>
     /// <param name="style">How it is drawn.</param>
     public static double GetLayerAlone(in PictureContent content, in PictureLayerStyle style) => WorkPrices.Group + WorkPrices.GetFilterSteps(content, style.Filter);

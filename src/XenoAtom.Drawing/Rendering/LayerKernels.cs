@@ -18,11 +18,20 @@ internal readonly record struct CellFilter(ColorMatrix? Matrix, Vector4? Color)
     /// <summary>Whether the alpha is multiplied by the brightness, after the matrix and before the one color.</summary>
     public bool IsLuminanceMask { get; init; }
 
+    private readonly byte _conversion; // Beside the other small value, so that it needs no room
+
     /// <summary>For a <see cref="Backdrop"/> with a blur, the index in <see cref="CellFrame.Blurs"/> and 1. It is read before the colors change.</summary>
     public int Blur { get; init; }
 
+    /// <summary>The steps from the numbers of the layer to the ones around it, after the brightness: a part of <see cref="GpuFilterColors.Conversion"/>.</summary>
+    public GpuFilterColors Conversion
+    {
+        get => (GpuFilterColors)_conversion;
+        init => _conversion = (byte)value;
+    }
+
     /// <summary>Gets whether it changes colors.</summary>
-    public bool HasColors => Matrix is not null || IsLuminanceMask || Color is not null;
+    public bool HasColors => Matrix is not null || IsLuminanceMask || Color is not null || Conversion != GpuFilterColors.None;
 }
 
 /// <summary>Mixes finished layers with what is below them, four pixels at once.</summary>
@@ -39,7 +48,7 @@ internal static class LayerKernels
     private const float MinAlpha = 1.17549435e-38f;
 
     // The largest number of a layer, and of a factor of a matrix, as with the GPU.
-    private const float MaxLight = 65504;
+    internal const float MaxLight = 65504;
     private const float MaxFactor = 1e20f;
 
     // Nothing is divided by less.
@@ -321,7 +330,7 @@ internal static class LayerKernels
         Vector128<float> zero = Vector128<float>.Zero, one = Vector128<float>.One;
         if (filter.Matrix is { } matrix)
         {
-            colors = ApplyMatrix(matrix, colors, isClipped);
+            colors = ApplyMatrix(matrix, colors, isClipped && (filter.Conversion & GpuFilterColors.Cut) == 0); // The layer can have other colors
         }
         if (filter.IsLuminanceMask)
         {
@@ -329,7 +338,11 @@ internal static class LayerKernels
             var brightness = colors.Red * 0.2126f + colors.Green * 0.7152f + colors.Blue * 0.0722f;
             colors *= Clamp(brightness / VectorHelper.Max(colors.Alpha, Vector128.Create(MinAlpha)), zero, one);
         }
-        return filter.Color is { } color ? new PixelColors(color) * colors.Alpha : colors;
+        if (filter.Color is { } color)
+        {
+            return new PixelColors(color) * colors.Alpha;
+        }
+        return filter.Conversion == GpuFilterColors.None ? colors : FilterKernels.Convert(colors, filter.Conversion);
     }
 
     /// <summary>Changes four colors with a matrix.</summary>

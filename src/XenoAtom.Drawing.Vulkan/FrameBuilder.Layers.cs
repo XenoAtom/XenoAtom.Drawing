@@ -98,14 +98,14 @@ internal sealed partial class FrameBuilder
 
     private void DrawLayer(in PictureContent content, in PictureCommand command, in PictureLayer layer, in Matrix3x2F64 transform, int clip)
     {
-        if (content.IsOnlyMoved(command))
+        if (content.IsOnlyMoved(command, BlendSpace))
         {
             var isSharp = _isSharp;
             _isSharp |= layer.Style.HasSharpEdges;
-            Add(content.GetContent(layer), transform, clip);
+            Add(content.GetContentWithoutLayer(layer), transform, clip);
             _isSharp = isSharp;
         }
-        else if (layer.Style.Filter != default)
+        else if (layer.Style.Filter != default || !layer.Style.HasSpaceOf(BlendSpace))
         {
             AddFilteredLayer(content, layer, command.Opacity, transform, clip);
         }

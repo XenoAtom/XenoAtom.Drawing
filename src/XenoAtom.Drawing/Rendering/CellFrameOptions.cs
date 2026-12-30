@@ -43,8 +43,18 @@ internal struct CellFrameOptions
     /// <summary>What the cells mix.</summary>
     public BlendSpace BlendSpace;
 
-    /// <summary>Whether the target only has numbers from 0 to 1.</summary>
+    /// <summary>If the frame is the content of a layer, what is mixed below the layer: the numbers of <see cref="CellFrame.PictureBelow"/>.</summary>
+    public BlendSpace BlendSpaceBelow;
+
+    /// <summary>Whether there are only numbers from 0 to 1, because the target has no others.</summary>
     public bool IsClipped;
+
+    /// <summary>Gets or sets both of what decides the numbers of a color.</summary>
+    public ColorMixing Mixing
+    {
+        readonly get => new(BlendSpace, IsClipped);
+        set => (BlendSpace, IsClipped) = (value.BlendSpace, value.IsClipped);
+    }
 
     /// <summary>How many bits the target has for a number, if gradients need a pattern against bands: 8, 10 or 0.</summary>
     public int DitheredBits;

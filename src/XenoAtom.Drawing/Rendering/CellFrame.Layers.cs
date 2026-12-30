@@ -29,11 +29,14 @@ internal struct CellLayer
     /// <summary>How far outside of them its pixels can be.</summary>
     public ClipReach ClipReach;
 
+    /// <summary>What its content and its steps mix, or null for the same as around it. A layer that has it has a picture of its own.</summary>
+    public BlendSpace? BlendSpace;
+
     /// <summary>Whether it shows what is below it, with a <see cref="LayerOptions.BackdropFilter"/>.</summary>
     public bool HasBackdrop;
 
-    /// <summary>Gets whether it has a blur or a graph, for which its content needs a picture.</summary>
-    public readonly bool HasSteps => Steps.Deviation > 0 || Steps.HasGraph;
+    /// <summary>Gets whether its content needs a picture: for a blur, a graph, or because it is mixed in another way.</summary>
+    public readonly bool HasSteps => Steps.Deviation > 0 || Steps.HasGraph || BlendSpace is not null;
 }
 
 // The layers. The items of one are between two others: its start, and its end, which is the finished layer. So the painter can give each cell of it
@@ -80,7 +83,7 @@ internal sealed partial class CellFrame
     private void AddLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ref readonly var layer = ref content.GetLayer(command);
-        if (!content.IsOnlyMoved(command))
+        if (!content.IsOnlyMoved(command, _options.BlendSpace))
         {
             AddLayerWithPixels(content, command, layer, transform, clip);
         }
@@ -88,7 +91,7 @@ internal sealed partial class CellFrame
         {
             var isSharp = _isSharp;
             _isSharp |= layer.Style.HasSharpEdges;
-            Add(content.GetContent(layer), transform, clip);
+            Add(content.GetContentWithoutLayer(layer), transform, clip);
             _isSharp = isSharp;
         }
     }
@@ -103,19 +106,25 @@ internal sealed partial class CellFrame
     private void AddLayerWithPixels(in PictureContent content, in PictureCommand command, in PictureLayer layer, in Matrix3x2F64 transform, int clip)
     {
         var (style, filter) = (layer.Style, layer.Style.Filter);
+        var blendSpace = style.HasSpaceOf(_options.BlendSpace) ? null : style.BlendSpace;
         var hasBackdrop = content.TryGetBackdropOfLayer(layer, out _);
         _below = hasBackdrop ? GetBelow(transform) : null;
         var options = new CellLayer
         {
             Index = command.Shape,
-            Opacity = command.Opacity, BlendMode = style.BlendMode, Filter = CreateFilter(content, filter), IsSeamless = style.IsSeamless,
-            Steps = filter, InnerBounds = layer.Bounds, ClipReach = layer.ClipReach, HasBackdrop = hasBackdrop,
+            Opacity = command.Opacity, BlendMode = style.BlendMode, Filter = CreateFilter(content, filter, blendSpace), IsSeamless = style.IsSeamless,
+            Steps = filter, InnerBounds = layer.Bounds, ClipReach = layer.ClipReach, HasBackdrop = hasBackdrop, BlendSpace = blendSpace,
         };
-        AddLayer(content.GetContent(layer), content.GetBoundsInPixels(layer, transform), options, transform, clip);
+        AddLayer(options.HasSteps ? content.GetClosedContent(layer) : content.GetContent(layer), content.GetBoundsInPixels(layer, transform), options, transform, clip);
     }
 
-    private CellFilter CreateFilter(in PictureContent content, in PictureLayerFilter filter)
-        => new(filter.Matrix > 0 ? content.GetColorMatrix(filter) : null, filter.Color is { } color ? GetValues(color) : null) { IsLuminanceMask = filter.IsLuminanceMask };
+    // The space is the one of the pixels that it changes, if this is not the one of the frame.
+    private CellFilter CreateFilter(in PictureContent content, in PictureLayerFilter filter, BlendSpace? blendSpace = null)
+        => new(filter.Matrix > 0 ? content.GetColorMatrix(filter) : null, filter.Color is { } color ? GetValues(color) : null)
+        {
+            IsLuminanceMask = filter.IsLuminanceMask,
+            Conversion = blendSpace is { } space ? _options.Mixing.GetConversionFrom(space) : GpuFilterColors.None,
+        };
 
     // Adds what is in a layer, and how the finished layer is drawn. The bounds are the ones of the finished layer, in pixels.
     private void AddLayer(in PictureContent content, RectF64 bounds, in CellLayer layer, in Matrix3x2F64 transform, int clip)
@@ -136,7 +145,7 @@ internal sealed partial class CellFrame
             return;
         }
         var hasSteps = layer.HasSteps;
-        if (HasBackdrop(content) && !hasSteps && !pixels.IsEmpty)
+        if (HasBackdrop(content) && !pixels.IsEmpty)
         {
             // A layer ends where its content ends, but a backdrop repeats the last pixels, except the transparent ones that are added here.
             pixels = Rect32.Intersect(pixels.Inflate(1), visible);

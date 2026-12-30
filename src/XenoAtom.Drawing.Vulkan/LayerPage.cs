@@ -25,6 +25,9 @@ internal sealed class LayerPage : TexturePage
     /// <summary>Gets the number of its results, or 0 for a page of other layers.</summary>
     public int Number { get; private set; }
 
+    /// <summary>Gets how the colors in it are mixed. All of its layers have the same.</summary>
+    public ColorMixing Mixing { get; private set; }
+
     /// <summary>The page before this one for layers that are as deep, or for results with the same number, or null.</summary>
     public LayerPage? Previous;
 
@@ -52,11 +55,12 @@ internal sealed class LayerPage : TexturePage
     /// <summary>Starts with an empty page.</summary>
     /// <param name="previous">The page before it, or null.</param>
     /// <param name="number">The number of its results, or 0 for other layers.</param>
-    public void Clear(LayerPage? previous, int number)
+    /// <param name="mixing">How the colors in it are mixed.</param>
+    public void Clear(LayerPage? previous, int number, ColorMixing mixing)
     {
         _shelves.Clear();
         Size = default;
-        (Previous, Number) = (previous, number);
+        (Previous, Number, Mixing) = (previous, number, mixing);
         HasFilter = false;
         (FirstPass, LastPass) = (-1, -1);
     }

@@ -93,11 +93,15 @@ internal sealed class PipelineFinder(FrameSlots slots)
                     Add(content.GetPicture(command), mixing);
                     break;
                 case PictureCommandKind.Layer:
-                    Add(picture, mixing, command.Shape);
-                    if (!content.IsOnlyMoved(command))
+                    if (!content.IsOnlyMoved(command, mixing.BlendSpace))
                     {
-                        AddLayer(content, content.GetLayer(command).Style, mixing);
+                        AddLayer(content, content.GetLayer(command), mixing);
                     }
+                    else if (content.TryGetBackdropOfLayer(content.GetLayer(command), out _))
+                    {
+                        Modes.Add((BlendMode.Source, mixing.BlendSpace.IsDisplayP3())); // It is drawn as a backdrop without a layer
+                    }
+                    Add(picture, mixing.GetInLayer(content.GetLayer(command).Style), command.Shape);
                     break;
                 case PictureCommandKind.Plane:
                     AddPlane(picture, content, content.GetPlane(command), mixing);
@@ -122,18 +126,23 @@ internal sealed class PipelineFinder(FrameSlots slots)
         }
     }
 
-    private void AddLayer(in PictureContent content, in PictureLayerStyle style, ColorMixing mixing)
+    private void AddLayer(in PictureContent content, in PictureLayer layer, ColorMixing mixing)
     {
-        Pages.Add(mixing);
+        var (style, inner) = (layer.Style, mixing.GetInLayer(layer.Style));
+        Pages.Add(inner);
         if (style.IsSeamless)
         {
-            SeamlessLayers.Add(mixing);
+            SeamlessLayers.Add(inner);
         }
         if (style.BlendMode != BlendMode.SourceOver)
         {
             Modes.Add((style.BlendMode, mixing.BlendSpace.IsDisplayP3()));
         }
-        AddFilter(content, style.Filter, mixing);
+        AddFilter(content, style.Filter, inner);
+        if (inner != mixing && content.TryGetBackdropOfLayer(layer, out var backdrop))
+        {
+            AddFilter(content, content.GetBackdrop(backdrop.Shape), mixing); // It mixes as what it reads
+        }
     }
 
     // It is drawn like a picture image, and then shown with a pipeline of its own. The matrix around it cannot give it a perspective, so a flat one has no page.
@@ -258,8 +267,3 @@ internal sealed class PipelineFinder(FrameSlots slots)
         }
     }
 }
-
-/// <summary>What the shaders of shapes must know about the target of a frame, and about the pages of its layers.</summary>
-/// <param name="BlendSpace">What they mix.</param>
-/// <param name="IsClipped">Whether the target of the frame only has numbers from 0 to 1.</param>
-internal readonly record struct ColorMixing(BlendSpace BlendSpace, bool IsClipped);

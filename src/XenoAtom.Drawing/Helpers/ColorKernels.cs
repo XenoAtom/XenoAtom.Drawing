@@ -42,6 +42,21 @@ internal static class ColorKernels
     /// <summary>Turns linear light with the primaries of sRGB into the one of Display P3. The alpha stays.</summary>
     public static void ToDisplayP3(Span<Vector128<float>> colors) => Multiply(colors, s_toDisplayP3);
 
+    /// <summary>The same as <see cref="FromDisplayP3(Span{Vector128{float}})"/> for four colors.</summary>
+    public static PixelColors FromDisplayP3(in PixelColors colors) => Multiply(colors, s_fromDisplayP3);
+
+    /// <summary>The same as <see cref="ToDisplayP3(Span{Vector128{float}})"/> for four colors.</summary>
+    public static PixelColors ToDisplayP3(in PixelColors colors) => Multiply(colors, s_toDisplayP3);
+
+    private static PixelColors Multiply(in PixelColors colors, Vector128<float>[] columns)
+    {
+        var (first, second, third) = (columns[0], columns[1], columns[2]);
+        return new(
+            colors.Red * first[0] + colors.Green * second[0] + colors.Blue * third[0],
+            colors.Red * first[1] + colors.Green * second[1] + colors.Blue * third[1],
+            colors.Red * first[2] + colors.Green * second[2] + colors.Blue * third[2], colors.Alpha);
+    }
+
     /// <summary>Turns linear light with the primaries of Rec. 2020 into the one of sRGB. The alpha stays.</summary>
     public static void FromRec2020(Span<Vector128<float>> colors) => Multiply(colors, s_fromRec2020);
 

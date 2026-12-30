@@ -63,11 +63,14 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         + (long)Unsafe.SizeOf<GpuPaint>() * Paints.Paints.Length + (long)Unsafe.SizeOf<GpuGradientStop>() * Paints.Stops.Count + (long)Unsafe.SizeOf<GpuCellEntry>() * Lists.Entries.Count
         + _graphListSize;
 
-    /// <summary>Gets what the target mixes.</summary>
+    /// <summary>Gets what is mixed: in the target, or in a layer while its content is added.</summary>
     public BlendSpace BlendSpace { get; private set; }
 
     /// <summary>Gets whether colors are clipped to sRGB before blending.</summary>
     public bool IsClipped => _isClipped;
+
+    /// <summary>Gets both of what decides the numbers of a color.</summary>
+    public ColorMixing Mixing => new(BlendSpace, _isClipped);
 
     /// <summary>The paints of the draws that are not one color.</summary>
     public readonly PaintTable Paints = new(maxBufferSize, new());
@@ -111,12 +114,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _laterInstances = 0;
         (_commandsLeft, _pictureCount, _cache.Picture) = (_maxDraws, 0, 0);
         (_omittedBy, _reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
-        (_hasDepth, BlendSpace, _isClipped, _isSeamless, _isSharp, _isBlended, _headroom)
-            = (hasDepth, blendSpace, isClipped, false, hasSharpEdges, false, headroom);
-        _colorWay = blendSpace == BlendSpace.EncodedDisplayP3 ? ColorWay.DisplayP3
-            : blendSpace == BlendSpace.EncodedSrgb || isClipped ? ColorWay.Converted : ColorWay.Linear;
-        (_textWeight, _textLook) = (blendSpace.IsEncoded() ? 0 : (uint)Math.Round(text.Weight * byte.MaxValue), text.Look);
-        (_lastColor, _lastValues, _way, _wayOfPaints, _view) = (default, default, default, default, view.Size);
+        (_hasDepth, _isSeamless, _isSharp, _isBlended, _headroom) = (hasDepth, false, hasSharpEdges, false, headroom);
+        (_textWeightInLight, _textLook) = ((uint)Math.Round(text.Weight * byte.MaxValue), text.Look);
+        SetMixing(new(blendSpace, isClipped));
+        (_way, _wayOfPaints, _view) = (default, default, view.Size);
         Paints.Begin(blendSpace, isClipped, bits);
         Images.Begin();
         HasVideos = false;
@@ -368,6 +369,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                 AddShadow(content, command, transform, clip);
                 break;
             case PictureCommandKind.Backdrop:
+            case PictureCommandKind.BackdropOfLayer when content.HasNoLayer:
                 AddBackdrop(content, command, transform, clip);
                 break;
             case PictureCommandKind.BackdropOfLayer:
@@ -774,6 +776,25 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             }
         }
         return new(index, _wayOfPaints.Width, _wayOfPaints.Height, -command.Opacity);
+    }
+
+    private void SetMixing(ColorMixing mixing)
+    {
+        (BlendSpace, _isClipped, Layers.Mixing) = (mixing.BlendSpace, mixing.IsClipped, mixing);
+        _colorWay = mixing.BlendSpace == BlendSpace.EncodedDisplayP3 ? ColorWay.DisplayP3
+            : mixing.BlendSpace == BlendSpace.EncodedSrgb || mixing.IsClipped ? ColorWay.Converted : ColorWay.Linear;
+        _textWeight = mixing.BlendSpace.IsEncoded() ? 0 : _textWeightInLight;
+        (_lastColor, _lastValues) = (default, default);
+    }
+
+    // For all that is added next: the content of a layer with a space of its own, or what is around it.
+    private void ChangeMixing(ColorMixing mixing)
+    {
+        if (mixing != Mixing)
+        {
+            SetMixing(mixing);
+            Paints.SetMixing(mixing);
+        }
     }
 
     // What the target gets, multiplied by the alpha.

@@ -103,7 +103,7 @@ internal static class VisibleImageFinder
                     var reach = content.GetReach(layer, transform);
                     var innerTarget = target.Inflate(new InsetsF64(reach.Width, reach.Height));
                     isComplete = TryFind(content.GetContent(layer), transform, GetVisibleInLayer(content, layer, layer.Style.Effects, transform, inner), innerTarget, visitor, findsAll,
-                        content.IsOnlyMoved(command) ? depth : depth + 1, ref search);
+                        content.CanBeOnlyMoved(command) ? depth : depth + 1, ref search);
                 }
                 else if (command.Kind == PictureCommandKind.Plane)
                 {

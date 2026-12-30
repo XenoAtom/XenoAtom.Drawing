@@ -27,7 +27,7 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     /// </summary>
     /// <remarks>
     /// <para>
-    /// It mixes the numbers that the frame mixes: linear light, unless the renderer is told to mix the numbers of sRGB. What was in the target
+    /// It mixes the numbers that are mixed around the layer: linear light, unless the renderer or a <see cref="BlendSpace"/> around it says something else. What was in the target
     /// before the picture is below it only with <see cref="RenderOptions.ContinuesTarget"/> and no layer around it.
     /// </para>
     /// <para>
@@ -37,6 +37,31 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     /// </para>
     /// </remarks>
     public BlendMode BlendMode { get; init; }
+
+    /// <summary>
+    /// Gets how transparent colors are mixed in the layer, or <c>null</c> for the way of what is around it, which is the default. A value that does not exist
+    /// counts as <see cref="Drawing.BlendSpace.Linear"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// With <see cref="Drawing.BlendSpace.EncodedSrgb"/>, the content looks as in a browser or in most drawing programs, also if the frame mixes linear light. It
+    /// counts for all that is drawn in the layer, for its <see cref="Filter"/> and for the short forms of one. A <see cref="PictureImage"/> without a space of its
+    /// own keeps the one of the frame.
+    /// </para>
+    /// <para>
+    /// The finished layer is mixed with what is below it as everything around it, also with a <see cref="BlendMode"/>. So only its transparent parts look
+    /// different from a frame that mixes this way: soft edges and shadows over what is below the layer. A <see cref="BackdropFilter"/> also mixes as what it reads.
+    /// </para>
+    /// <para>
+    /// This costs the pixels of a layer, and its text has no colors for LCDs. If what is around the layer is mixed in the same way, the option changes nothing.
+    /// Otherwise, a backdrop in the layer only sees what is in it, whatever <see cref="IsOpenToBackdrops"/> says. A single shape or image is the same without the
+    /// layer, so it gets none, except for a gradient that repeats: where it does so within a pixel, its colors are mixed.
+    /// </para>
+    /// <para>
+    /// The <c>maxWork</c> of <see cref="PictureRecorder.Draw(Picture, long)"/> always counts such a layer, so that a picture is cut at the same place in each frame.
+    /// </para>
+    /// </remarks>
+    public BlendSpace? BlendSpace { get; init; }
 
     /// <summary>Gets whether shapes that share an edge leave no seam between them, as the areas of a map or the parts of a chart.</summary>
     /// <remarks>
@@ -73,7 +98,8 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     /// <para>
     /// In CSS, <c>isolation: isolate</c> or round corners with <c>overflow: hidden</c> need a layer, but a <c>backdrop-filter</c> in it still sees the page. An
     /// opacity, a filter or a blend mode ends what it sees. So this has no effect in a layer with an <see cref="Opacity"/> below 1, another
-    /// <see cref="BlendMode"/> than <see cref="BlendMode.SourceOver"/>, a filter of any kind, or a <see cref="BackdropFilter"/> of its own.
+    /// <see cref="BlendMode"/> than <see cref="BlendMode.SourceOver"/>, another <see cref="BlendSpace"/> than around it, a filter of any kind, or a <see cref="BackdropFilter"/> of
+    /// its own.
     /// </para>
     /// <para>
     /// It counts for a <see cref="BackdropFilter"/> and for <c>DrawBackdrop</c>. If several layers around a backdrop are open, it sees what is below all of them.
@@ -106,7 +132,7 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     /// </summary>
     /// <remarks>
     /// With <see cref="BlendMode.DestinationIn"/>, the layer is then a mask that shows what is below its bright parts, as <c>mask-type: luminance</c> of
-    /// CSS and as a mask of SVG. White shows it, black hides it, and what is empty hides it too. The brightness is a sum of the numbers that the frame
+    /// CSS and as a mask of SVG. White shows it, black hides it, and what is empty hides it too. The brightness is a sum of the numbers that the layer
     /// mixes, with 0.2126 for red, 0.7152 for green and 0.0722 for blue.
     /// </remarks>
     public bool IsLuminanceMask { get; init; }
@@ -158,7 +184,7 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
 
     /// <inheritdoc />
     public bool Equals(LayerOptions other)
-        => Opacity.Equals(other.Opacity) && BlendMode == other.BlendMode && IsSeamless == other.IsSeamless && IsCutOnce == other.IsCutOnce
+        => Opacity.Equals(other.Opacity) && BlendMode == other.BlendMode && BlendSpace == other.BlendSpace && IsSeamless == other.IsSeamless && IsCutOnce == other.IsCutOnce
            && IsOpenToBackdrops == other.IsOpenToBackdrops && Blur.Equals(other.Blur) && Nullable.Equals(ColorMatrix, other.ColorMatrix)
            && IsLuminanceMask == other.IsLuminanceMask && Nullable.Equals(TintColor, other.TintColor)
            && ReferenceEquals(Filter, other.Filter) && ReferenceEquals(BackdropFilter, other.BackdropFilter) && Nullable.Equals(BackdropArea, other.BackdropArea);
@@ -168,7 +194,7 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
 
     /// <inheritdoc />
     public override int GetHashCode()
-        => HashCode.Combine(HashCode.Combine(Opacity, (int)BlendMode, IsSeamless, IsCutOnce, IsOpenToBackdrops), Blur, ColorMatrix, IsLuminanceMask, TintColor, Filter, HashCode.Combine(BackdropFilter, BackdropArea));
+        => HashCode.Combine(HashCode.Combine(Opacity, (int)BlendMode, BlendSpace, IsSeamless, IsCutOnce, IsOpenToBackdrops), Blur, ColorMatrix, IsLuminanceMask, TintColor, Filter, HashCode.Combine(BackdropFilter, BackdropArea));
 
     /// <summary>Compares two options.</summary>
     /// <param name="left">The first options.</param>

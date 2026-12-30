@@ -261,6 +261,9 @@ internal sealed partial class FrameBuilder
         /// <summary>What its uses have in common.</summary>
         public int Group;
 
+        /// <summary>How it is mixed with what is around it. Only a layer with steps needs it: these can mix in another way.</summary>
+        public ColorMixing Mixing;
+
         /// <summary>The pixels of the layer.</summary>
         public Rect32 Pixels;
 

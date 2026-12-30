@@ -39,14 +39,14 @@ internal sealed partial class FrameBuilder
     private void AddFilteredLayer(in PictureContent content, in PictureLayer layer, float opacity, in Matrix3x2F64 transform, int clip)
     {
         var (mode, area) = (layer.Style.BlendMode, _clips[clip].Pixels);
-        var bounds = RectF64.Intersect(content.GetBoundsInPixels(layer, transform), _clips[clip].Rect);
-        var pixels = bounds.IsEmpty ? default : bounds.RoundOut();
+        var pixels = GetPixelsOfLayer(content.GetBoundsInPixels(layer, transform), layer.Style.Effects, clip);
         var visible = GetVisible(pixels);
         var isEmpty = true;
         if (!visible.IsEmpty && opacity >= Paint.MinAlpha)
         {
             var limits = GetLimits(_view);
-            var use = new LayerUse { Opacity = opacity, Mode = mode, Group = Layers.AddGroup(), Pixels = pixels, Area = mode.ReachesOut() ? area : pixels };
+            var use = new LayerUse { Opacity = opacity, Mode = mode, Group = Layers.AddGroup(), Mixing = Mixing, Pixels = pixels, Area = mode.ReachesOut() ? area : pixels };
+            ChangeMixing(use.Mixing.GetInLayer(layer.Style));
             if (layer.Style.Filter.HasGraph)
             {
                 AddGraph(content, layer, use, visible, limits, GetMatrixInTarget(transform), clip, out isEmpty);
@@ -55,6 +55,7 @@ internal sealed partial class FrameBuilder
             {
                 AddBlur(content, layer, use, visible, limits, GetMatrixInTarget(transform), clip, out isEmpty);
             }
+            ChangeMixing(use.Mixing);
         }
         if (isEmpty && mode.ReachesOut())
         {
@@ -135,7 +136,7 @@ internal sealed partial class FrameBuilder
         {
             _planeToTarget = GetPlaneToTarget(step.HalvingsX, step.HalvingsY, turn);
         }
-        AddContent(content.GetContent(layer), layer.Style.IsSeamless ? layer.GetContentInPixels(matrix) : null, isSeamless: false, isWhole: true, matrix, place.Way, view, place.Clip);
+        AddContent(content.GetClosedContent(layer), layer.Style.IsSeamless ? layer.GetContentInPixels(matrix) : null, isSeamless: false, isWhole: true, matrix, place.Way, view, place.Clip);
         _planeToTarget = planeToTarget;
     }
 
@@ -249,9 +250,11 @@ internal sealed partial class FrameBuilder
         Layers.AddUse(new() { Mode = BlendMode.SourceOver, Way = way, FirstDraw = draw, EndDraw = Draws.Count, Pixels = pixels, Group = group, Second = second });
     }
 
-    // Shows the finished layer.
+    // Shows the finished layer. Its colors are changed to the ones of what is around it, so it never has to read that.
     private void AddLastStep(in PictureContent content, in PictureLayerFilter filter, in LayerUse use, in FilterStep before, in FilterPlace placeBefore, bool hasSlowChanges, int clip)
     {
+        var mixing = Mixing;
+        ChangeMixing(use.Mixing);
         var target = GetPaintTarget(use.Mode);
         if (!hasSlowChanges)
         {
@@ -260,13 +263,14 @@ internal sealed partial class FrameBuilder
         var result = CreateFilter(before, placeBefore.Way, before.HalvingsX, before.HalvingsY, _way - _wayOfPaints);
         result.Step = new(before.HalvingsX > 0 ? 1 : 0, before.HalvingsY > 0 ? 1 : 0);
         result.Flags = GpuPaint.CreateFlags(GpuPaintKind.FilteredLayer, GradientSpread.Pad, target);
-        var index = Paints.AddLastStep(result, filter.Matrix > 0 ? content.GetColorMatrix(filter) : null, filter.IsLuminanceMask, filter.Color is { } color ? GetValues(color) : null);
+        var index = Paints.AddLastStep(result, filter.Matrix > 0 ? content.GetColorMatrix(filter) : null, filter.IsLuminanceMask, filter.Color is { } color ? GetValues(color) : null, use.Mixing.GetConversionFrom(mixing.BlendSpace));
         if (Paints.IsFull)
         {
             _commandsLeft = 0; // This was the last one that has a place
         }
         AddPage(Draws.Count, placeBefore.Page, index);
         AddFinishedLayer(use, GetVisible(use.Pixels), new(index, _wayOfPaints.Width, _wayOfPaints.Height, -use.Opacity), isEffect: true, clip);
+        ChangeMixing(mixing);
     }
 
     // Says which page a draw reads.

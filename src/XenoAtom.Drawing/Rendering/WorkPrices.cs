@@ -172,7 +172,7 @@ internal static class WorkPrices
     /// <param name="content">What has the layer.</param>
     /// <param name="style">How the layer is drawn.</param>
     public static double GetLayerPixel(in PictureContent content, in PictureLayerStyle style)
-        => GetModePixel(style.BlendMode) + (style.Filter == default ? 0 : GetFilterPixel(content, style.Filter));
+        => GetModePixel(style.BlendMode) + (style.Filter == default ? 0 : GetFilterPixel(content, style.Filter)) + (style.BlendSpace is null ? 0 : ColorPixel);
 
     /// <summary>Gets the price of a pixel of a filter, without the pictures that it draws.</summary>
     /// <param name="content">What has the filter.</param>

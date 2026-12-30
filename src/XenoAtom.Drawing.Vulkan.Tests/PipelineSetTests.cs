@@ -522,6 +522,17 @@ public class PipelineSetTests
         {
             Check($"Image with a tint, {filter}", recorder => recorder.DrawImage(s_image, new(3, 3, 15, 15), new ImageOptions { TintColor = Colors.Teal, Filter = filter }));
         }
+        foreach (var spaceOfLayer in Enum.GetValues<BlendSpace>())
+        {
+            Check($"{spaceOfLayer} in a layer", CreateLayer(new() { BlendSpace = spaceOfLayer, IsSeamless = true }, BlendMode.Multiply));
+            Check($"{spaceOfLayer} with a mode", CreateLayer(new() { BlendSpace = spaceOfLayer, BlendMode = BlendMode.Overlay }));
+            Check($"{spaceOfLayer} with a backdrop", CreateLayer(new() { BlendSpace = spaceOfLayer, BackdropFilter = new BlurFilter(2), BackdropArea = new(new(2, 2, 14, 14), 2) }));
+            Check($"{spaceOfLayer} with a plane", recorder =>
+            {
+                using var layer = recorder.Layer(new LayerOptions { BlendSpace = spaceOfLayer });
+                DrawPlane(recorder, static recorder => recorder.FillRect(new(4, 4, 16, 16), Colors.Teal), isFlat: false, null);
+            });
+        }
         Check("Backdrop", static recorder => recorder.DrawBackdrop(new(new(4, 4, 12, 12), 2), new Backdrop { Blur = 2 }));
         Check("Backdrop without a blur", static recorder => recorder.DrawBackdrop(new(new(4, 4, 12, 12), 2), new Backdrop { ColorMatrix = ColorMatrix.CreateInversion(1) }));
         foreach (var scale in (double?[])[null, 1])

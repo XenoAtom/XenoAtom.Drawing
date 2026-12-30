@@ -22,6 +22,9 @@ internal readonly struct PreparedPlaneKey(int targetId, PictureLayers? ownerLaye
 {
     private const double MoveQuantization = 1 << 20;
 
+    /// <summary>Gets the number of a target for planes that are mixed in some way, because a layer in it can have another one.</summary>
+    public static int GetTargetId(int targetId, ColorMixing mixing) => targetId << 3 | (int)mixing.BlendSpace << 1 | (mixing.IsClipped ? 1 : 0);
+
     public readonly int TargetId = targetId;
     public readonly PictureLayers? OwnerLayers = ownerLayers;
     public readonly int Index = index;
@@ -317,7 +320,7 @@ internal sealed partial class FrameBuilder
         var passMatrix = GetMatrixInTarget(transform);
         var lookupMatrix = _planeToTarget.IsIdentity ? passMatrix : GetExactMatrixInTarget(transform) * _planeToTarget;
 
-        if (!PreparedPlanes.Planes.TryFind(PlaneTargetId, content.Layers, command.Shape, lookupMatrix, out var prepared))
+        if (!PreparedPlanes.Planes.TryFind(PreparedPlaneKey.GetTargetId(PlaneTargetId, Mixing), content.Layers, command.Shape, lookupMatrix, out var prepared))
         {
             // Only a plane that reaches into what is visible is a fault, if no limit left it out. A page with turned or larger pixels than the target also has some
             // beside that, and planes in them have no page. So only the pictures of the tests can show a fault there.

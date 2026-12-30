@@ -27,6 +27,7 @@ Without the layer, the circle would shine through the square. With it, both fade
 | :--- | :--- |
 | `Opacity` | Makes the picture more transparent |
 | `BlendMode` | [Mixes it](#blend-modes) with what is below |
+| `BlendSpace` | Mixes the colors in it [as a browser does](#the-colors-of-a-browser), or as light |
 | `Blur`, `ColorMatrix`, `TintColor`, `Filter` | [Change its pixels](effects.md) |
 | `BackdropFilter` | Puts [frosted glass](effects.md#glass-that-fades) below its content |
 | `IsCutOnce` | Lets a clip [cut the group as one](#round-corners-around-a-group) |
@@ -83,7 +84,23 @@ The modes are the ones of CSS and SVG. In this picture, the source is the circle
 
 - **Put a clip around a mode that clears.** Without one, `Clear` removes everything.
 - **A mode sees what was drawn before in the same layer.** `Draw(picture)` is no layer, so the modes in a picture see that too. `recorder.Layer(1)` around a group keeps its modes to itself.
-- **For the colors of a browser**, use `BlendSpace.EncodedSrgb` in the [options of the frame](rendering.md).
+
+## The colors of a browser
+
+A frame mixes transparent colors as light, unless its [options](rendering.md#blending) say something else. A browser mixes the numbers of sRGB. With `BlendSpace`, one layer can do that in a frame that mixes light:
+
+```csharp
+using (recorder.Layer(new LayerOptions { BlendSpace = BlendSpace.EncodedSrgb }))
+{
+    recorder.FillRect(new RectF64(0, 0, 100, 100), Colors.Black);
+    recorder.FillRect(new RectF64(20, 20, 80, 80), Colors.White.WithAlpha(0.5f)); // #808080, and not #bcbcbc
+}
+```
+
+- **It counts for everything in the layer,** also for its blur, its filter and the layers in it. A layer in it can choose another one.
+- **The finished layer is mixed as what is around it.** If the layer has a background of its own, all of it looks as in a browser. Where it is transparent, soft edges and shadows do not.
+- **It is free** if the layer already mixes as what is around it.
+- **Without a GPU, it costs more** than a plain layer. Put one around the part that needs it, not one around each small shape.
 
 ## Masks
 
