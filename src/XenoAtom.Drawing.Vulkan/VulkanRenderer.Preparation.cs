@@ -91,6 +91,7 @@ public sealed partial class VulkanRenderer
         foreach (var mixing in finder.Pages)
         {
             Add(GetPipelines(LayerTargets.Output, hasSubpixels: false, mixing.BlendSpace, mixing.IsClipped).Shapes, allShapes);
+            Add(GetPipelines(LayerTargets.OutputWithoutDepth, hasSubpixels: false, mixing.BlendSpace, mixing.IsClipped).Shapes, allShapes);
         }
         foreach (var mixing in finder.SeamlessLayers)
         {
@@ -100,6 +101,7 @@ public sealed partial class VulkanRenderer
         foreach (var (mode, isDisplayP3) in finder.Modes)
         {
             AddMode(mode, LayerTargets.Output, keepsAlpha: false, isDisplayP3);
+            AddMode(mode, LayerTargets.OutputWithoutDepth, keepsAlpha: false, isDisplayP3);
             if (hasModes && isDisplayP3 == targetIsDisplayP3)
             {
                 AddMode(mode, output, keepsAlpha, isDisplayP3);
@@ -108,6 +110,7 @@ public sealed partial class VulkanRenderer
         if (finder.HasPlanes)
         {
             Add(GetBlendPipelines(BlendWay.Plane, BlendMode.SourceOver, LayerTargets.Output, keepsAlpha: false, isDisplayP3: false), 0);
+            Add(GetBlendPipelines(BlendWay.Plane, BlendMode.SourceOver, LayerTargets.OutputWithoutDepth, keepsAlpha: false, isDisplayP3: false), 0);
             if (!targetIsDisplayP3)
             {
                 Add(GetBlendPipelines(BlendWay.Plane, BlendMode.SourceOver, output, keepsAlpha: false, isDisplayP3: false), 0);
@@ -116,6 +119,7 @@ public sealed partial class VulkanRenderer
         if (finder.HasDisplayP3Planes)
         {
             Add(GetBlendPipelines(BlendWay.Plane, BlendMode.SourceOver, LayerTargets.Output, keepsAlpha: false, isDisplayP3: true), 0);
+            Add(GetBlendPipelines(BlendWay.Plane, BlendMode.SourceOver, LayerTargets.OutputWithoutDepth, keepsAlpha: false, isDisplayP3: true), 0);
             if (targetIsDisplayP3)
             {
                 Add(GetBlendPipelines(BlendWay.Plane, BlendMode.SourceOver, output, keepsAlpha: false, isDisplayP3: true), 0);

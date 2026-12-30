@@ -207,7 +207,7 @@ internal sealed partial class FrameBuilder
                 return false;
             }
             var (place, picture) = (_passes[firstPass + i].Place, ((PictureFilter)graph.Nodes[pass.Node].Step).Picture);
-            AddContent(picture.Content, seamlessBounds: null, isSeamless: false, isWhole: true, plan.Matrix * Matrix3x2F64.CreateTranslation(place.Way.Width, place.Way.Height), place.Way, plan.ContentView, place.Clip);
+            AddContent(picture.Content, seamlessBounds: null, isSeamless: false, isWhole: true, hasDepth: place.Page.HasDepth, plan.Matrix * Matrix3x2F64.CreateTranslation(place.Way.Width, place.Way.Height), place.Way, plan.ContentView, place.Clip);
             if (!Layers.HasDraws(Draws.Count))
             {
                 plan.LeaveOutPicture(i);
@@ -272,7 +272,8 @@ internal sealed partial class FrameBuilder
         var count = 0;
         AddSource(pass.First, sources);
         AddSource(pass.Second, sources);
-        if (!Layers.TryBeginResult(GetSize(pass.Step), Draws.Count, isSeamless: false, sources[..count], out place.Page, out var topLeft, pass.Reads))
+        var hasDepth = pass.Step.Kind is FilterStepKind.Content or FilterStepKind.Picture;
+        if (!Layers.TryBeginResult(GetSize(pass.Step), Draws.Count, isSeamless: false, sources[..count], out place.Page, out var topLeft, pass.Reads, hasDepth))
         {
             return false;
         }

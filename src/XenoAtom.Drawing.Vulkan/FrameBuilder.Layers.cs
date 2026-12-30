@@ -163,7 +163,8 @@ internal sealed partial class FrameBuilder
             AddLimit(RenderLimitKinds.Shapes);
             return;
         }
-        if (!Layers.TryBeginLayer(new(drawn.Width, drawn.Height), firstDraw, use.IsSeamless, out var page, out var place))
+        var hasDepth = !use.IsSeamless && NeedsDepth(content);
+        if (!Layers.TryBeginLayer(new(drawn.Width, drawn.Height), firstDraw, use.IsSeamless, out var page, out var place, hasDepth))
         {
             return;
         }
@@ -176,7 +177,7 @@ internal sealed partial class FrameBuilder
         {
             _openLayers.Add(new() { Level = Layers.Level, Way = _way + way, Pixels = drawn, Clip = clip, WayBelow = _way, DrawnBelow = _cut });
         }
-        AddContent(content, null, use.IsSeamless, isWhole, transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), _way + way, _view, clipOfLayer);
+        AddContent(content, null, use.IsSeamless, isWhole, hasDepth, transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), _way + way, _view, clipOfLayer);
         _openLayers.UnsafeSetCount(openCount);
 
         var hasContent = Layers.HasDraws(Draws.Count);
@@ -221,9 +222,26 @@ internal sealed partial class FrameBuilder
     // The clip around what is in a layer, in its page, and the pixels of it that the page has.
     private int AddClipOfLayer(Rect32 pixels, Rect32 drawn) => AddClip(new ClipState { Rect = pixels, Pixels = pixels, Solid = pixels, Shape = GpuShape.None }, drawn);
 
+    // A layer with at most a few direct shapes costs less to overdraw than to clear and write a depth target.
+    private static bool NeedsDepth(in PictureContent content)
+    {
+        if (content.Commands.Length > 3)
+        {
+            return true;
+        }
+        foreach (ref readonly var command in content.Commands)
+        {
+            if (command.Kind == PictureCommandKind.Picture)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // Draws what is in a layer. In it, nothing opaque is below a text, and only the last target gets a pattern. In a seamless layer, nothing is hidden by its depth.
     // With some bounds, the content is a seamless layer in this one. Whole means all pixels that the page has, and not only the ones of the area.
-    private void AddContent(in PictureContent content, RectF64? seamlessBounds, bool isSeamless, bool isWhole, in Matrix3x2F64 transform, Size32 way, FilterView view, int clip)
+    private void AddContent(in PictureContent content, RectF64? seamlessBounds, bool isSeamless, bool isWhole, bool hasDepth, in Matrix3x2F64 transform, Size32 way, FilterView view, int clip)
     {
         var outer = (_hasDepth, _isSeamless, _textLook, Paints.Target, _cut, _way, _wayOfPaints, _view);
         var (firstOfArea, areaCount) = (_firstOfArea, _area.Count);
@@ -232,7 +250,7 @@ internal sealed partial class FrameBuilder
             _firstOfArea = areaCount;
             _area.Add(_clips[clip].Drawn.Offset(new(-way.Width, -way.Height)));
         }
-        (_hasDepth, _isSeamless, _textLook) = (!isSeamless, isSeamless, _textLook with { Order = SubpixelOrder.None });
+        (_hasDepth, _isSeamless, _textLook) = (hasDepth && !isSeamless, isSeamless, _textLook with { Order = SubpixelOrder.None });
         Paints.Target &= ~GpuPaintTarget.Dithered;
         (_cut, _way, _wayOfPaints, _view) = (_clips[clip].Drawn, way, GetWayOfPaints(way, _clips[clip].Rect), view);
         if (seamlessBounds is { } bounds)

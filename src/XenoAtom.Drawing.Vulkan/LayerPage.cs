@@ -31,6 +31,9 @@ internal sealed class LayerPage : TexturePage
     /// <summary>The page before this one for layers that are as deep, or for results with the same number, or null.</summary>
     public LayerPage? Previous;
 
+    /// <summary>Whether the page has a depth target for opaque shapes.</summary>
+    public bool HasDepth { get; private set; }
+
     /// <summary>
     /// Whether a filter reads it between its pixels. Then its texture has a length that <see cref="LayerTargets.GetExactLength"/> gives, so that a layer
     /// has the same colors wherever it is in the page.
@@ -56,11 +59,12 @@ internal sealed class LayerPage : TexturePage
     /// <param name="previous">The page before it, or null.</param>
     /// <param name="number">The number of its results, or 0 for other layers.</param>
     /// <param name="mixing">How the colors in it are mixed.</param>
-    public void Clear(LayerPage? previous, int number, ColorMixing mixing)
+    /// <param name="hasDepth">Whether the page has a depth target for opaque shapes.</param>
+    public void Clear(LayerPage? previous, int number, ColorMixing mixing, bool hasDepth)
     {
         _shelves.Clear();
         Size = default;
-        (Previous, Number, Mixing) = (previous, number, mixing);
+        (Previous, Number, Mixing, HasDepth) = (previous, number, mixing, hasDepth);
         HasFilter = false;
         (FirstPass, LastPass) = (-1, -1);
     }

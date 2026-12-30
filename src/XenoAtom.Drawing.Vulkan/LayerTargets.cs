@@ -14,8 +14,11 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     // Linear light needs more than 8 bits.
     internal const PixelFormat Format = PixelFormat.R16_G16_B16_A16_Float;
 
-    /// <summary>Gets what a pipeline has to know about the page of a layer, or of a step of a filter.</summary>
+    /// <summary>Gets what a pipeline has to know about the page of a layer with a depth target.</summary>
     internal static OutputDescription Output { get; } = WorkingTarget.GetOutput(Format);
+
+    /// <summary>Gets what a pipeline has to know about the page of a filter step, seamless layer, or simple layer without a depth target.</summary>
+    internal static OutputDescription OutputWithoutDepth { get; } = new(null, new OutputAttachmentDescription(Format));
 
     // A zoom can take hundreds of frames to come back. When a window grows every frame,
     // a new page can take the place of older ones much sooner.
@@ -81,7 +84,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
         {
             if (passes[i].Page is { } page && page.FirstPass == i)
             {
-                page.Target = TryTake(page.Size, maxSize, hasDepth: true, isExact: page.HasFilter);
+                page.Target = TryTake(page.Size, maxSize, hasDepth: page.HasDepth, isExact: page.HasFilter);
                 hasAll &= page.Target is not null;
             }
             for (var last = passes[i].LastPages; last is not null; last = last.NextLastPage)

@@ -114,7 +114,7 @@ internal sealed partial class FrameBuilder
         {
             return;
         }
-        var begun = BeginSteps(firstStep, count);
+        var begun = BeginSteps(firstStep, count, NeedsDepth(content.GetClosedContent(layer)));
         var isVisible = false;
         if (begun == count)
         {
@@ -136,7 +136,7 @@ internal sealed partial class FrameBuilder
         {
             _planeToTarget = GetPlaneToTarget(step.HalvingsX, step.HalvingsY, turn);
         }
-        AddContent(content.GetClosedContent(layer), layer.Style.IsSeamless ? layer.GetContentInPixels(matrix) : null, isSeamless: false, isWhole: true, matrix, place.Way, view, place.Clip);
+        AddContent(content.GetClosedContent(layer), layer.Style.IsSeamless ? layer.GetContentInPixels(matrix) : null, isSeamless: false, isWhole: true, hasDepth: place.Page.HasDepth, matrix, place.Way, view, place.Clip);
         _planeToTarget = planeToTarget;
     }
 
@@ -165,10 +165,10 @@ internal sealed partial class FrameBuilder
     }
 
     // Begins the layers of some steps, each one in the one before it. Returns how many have a place.
-    private int BeginSteps(int firstStep, int count)
+    private int BeginSteps(int firstStep, int count, bool contentHasDepth = false)
     {
         var begun = 0;
-        while (begun < count && TryBeginStep(_steps[firstStep + begun], ref _places.UnsafeGetRefAt(firstStep + begun)))
+        while (begun < count && TryBeginStep(_steps[firstStep + begun], ref _places.UnsafeGetRefAt(firstStep + begun), contentHasDepth && _steps[firstStep + begun].Kind == FilterStepKind.Content))
         {
             begun++;
         }
@@ -197,9 +197,9 @@ internal sealed partial class FrameBuilder
         }
     }
 
-    private bool TryBeginStep(in FilterStep step, ref FilterPlace place)
+    private bool TryBeginStep(in FilterStep step, ref FilterPlace place, bool hasDepth = false)
     {
-        if (!Layers.TryBeginLayer(GetSize(step), Draws.Count, isSeamless: false, out place.Page, out var topLeft))
+        if (!Layers.TryBeginLayer(GetSize(step), Draws.Count, isSeamless: false, out place.Page, out var topLeft, hasDepth))
         {
             return false;
         }

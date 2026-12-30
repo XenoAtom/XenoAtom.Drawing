@@ -652,7 +652,48 @@ public sealed class LayerRenderingTests
         {
             recorder.FillRect(new(0, top, Width, top + 60), color);
             recorder.FillRect(new(0, 0, 60, Height), color);
+            recorder.FillRect(new(0, top, 20, top + 20), color);
+            recorder.FillRect(new(0, top, 20, top + 20), color);
         }
+    }
+
+    [TestMethod]
+    public void FilterStepsAndSimpleLayers_AllocateNoDepthTexture()
+    {
+        var depthCount = 0;
+        using var device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions
+        {
+            OnResourceCreated = resource =>
+            {
+                if (resource is Texture { Format: PixelFormat.R32_Float })
+                {
+                    depthCount++;
+                }
+            },
+        });
+        using var target = new GpuTarget(Width, Height, hasDepth: true, device: device);
+        using var renderer = new VulkanRenderer(device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_view, Colors.White);
+        using (recorder.Layer(0.5f))
+        {
+            recorder.FillRect(new(10, 10, 80, 80), Colors.Red);
+            recorder.FillEllipse(new(20, 20, 70, 70), Colors.Blue);
+        }
+        using (recorder.Layer(new LayerOptions { IsSeamless = true }))
+        {
+            for (var i = 0; i < 6; i++)
+            {
+                recorder.FillRect(new(i * 10, 10, i * 10 + 10, 60), Colors.Lime);
+            }
+        }
+        using (recorder.Layer(new LayerOptions { Blur = 8 }))
+        {
+            recorder.FillRect(new(10, 10, 80, 80), Colors.Red);
+            recorder.FillEllipse(new(20, 20, 70, 70), Colors.Blue);
+        }
+        _ = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        Assert.AreEqual(0, depthCount);
     }
 
     [TestMethod]

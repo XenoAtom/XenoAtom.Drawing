@@ -970,7 +970,7 @@ public sealed partial class VulkanRenderer : IDisposable
             }
             else
             {
-                DrawPass(pass, target, 1f / GpuInstance.MaxDraws, hasSubpixels: false, isFirst ? default(RgbaFloat) : null);
+                DrawPass(pass, target, target.OutputDescription.DepthAttachment is not null ? 1f / GpuInstance.MaxDraws : 0f, hasSubpixels: false, isFirst ? default(RgbaFloat) : null);
             }
         }
 
@@ -1398,14 +1398,14 @@ public sealed partial class VulkanRenderer : IDisposable
         return new(null, _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
             BlendStateDescription.SinglePremultipliedAlphaBlend, DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip,
             isDisplayP3 ? new ShaderSetDescription([], _seamlessPlaneShaders, [new(0, true)]) : new ShaderSetDescription([], _seamlessPlaneShaders),
-            [_seamlessLayout, _imageArray.Layout], LayerTargets.Output)
+            [_seamlessLayout, _imageArray.Layout], LayerTargets.OutputWithoutDepth)
         {
             PushConstantRanges = [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())],
         }), HasImages: true);
     }
 
     private PipelineSet<Pipelines> GetSeamlessPipelines(BlendSpace blendSpace, bool isClipped)
-        => _seamlessPipelines[(int)blendSpace * 2 + (isClipped ? 0 : 1)] ??= CreateSeamlessPipelines(LayerTargets.Output, blendSpace, isClipped);
+        => _seamlessPipelines[(int)blendSpace * 2 + (isClipped ? 0 : 1)] ??= CreateSeamlessPipelines(LayerTargets.OutputWithoutDepth, blendSpace, isClipped);
 
     private PipelineSet<Pipelines> CreateSeamlessPipelines(OutputDescription output, BlendSpace blendSpace, bool isClipped)
     {

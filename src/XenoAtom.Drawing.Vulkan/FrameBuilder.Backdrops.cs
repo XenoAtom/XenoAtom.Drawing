@@ -133,7 +133,7 @@ internal sealed partial class FrameBuilder
     private bool TryCopyBelow(in FilterStep step, in LayerBelow below, int stepCount, int group, out PassPlace copy)
     {
         copy = default;
-        if (!TryReserveOpenLayers(GetOpenLayers(below), stepCount) || !Layers.TryBeginResult(GetSize(step), Draws.Count, isSeamless: false, [], out copy.Place.Page, out var topLeft))
+        if (!TryReserveOpenLayers(GetOpenLayers(below), stepCount) || !Layers.TryBeginResult(GetSize(step), Draws.Count, isSeamless: false, [], out copy.Place.Page, out var topLeft, hasDepth: false))
         {
             return false;
         }
@@ -210,7 +210,7 @@ internal sealed partial class FrameBuilder
     private bool TryAddLayerOfOpenLayers(int index, int end, Rect32 drawn, Size32 way)
     {
         var layer = _openLayers.UnsafeGetRefAt(index);
-        if (!HasPlaceForLayer() || !Layers.TryBeginLayer(new(drawn.Width, drawn.Height), Draws.Count, isSeamless: false, out var page, out var topLeft))
+        if (!HasPlaceForLayer() || !Layers.TryBeginLayer(new(drawn.Width, drawn.Height), Draws.Count, isSeamless: false, out var page, out var topLeft, hasDepth: false))
         {
             return false;
         }

@@ -18,9 +18,9 @@ public sealed partial class VulkanRenderer
     {
         return (BlendWay.Filter + index) switch
         {
-            BlendWay.Filter => CreateBlendPipeline(LayerTargets.Output, null, _filterShaders, [_layout, _imageArray.Layout], 0),
-            BlendWay.FilterProgram => CreateBlendPipeline(LayerTargets.Output, null, _filterProgramShaders, [_layout, _imageArray.Layout, _convertLayout], 0),
-            _ => CreateBlendPipeline(LayerTargets.Output, null, _filterNeighborsShaders, [_layout, _imageArray.Layout, _convertLayout], 0),
+            BlendWay.Filter => CreateBlendPipeline(LayerTargets.OutputWithoutDepth, null, _filterShaders, [_layout, _imageArray.Layout], 0),
+            BlendWay.FilterProgram => CreateBlendPipeline(LayerTargets.OutputWithoutDepth, null, _filterProgramShaders, [_layout, _imageArray.Layout, _convertLayout], 0),
+            _ => CreateBlendPipeline(LayerTargets.OutputWithoutDepth, null, _filterNeighborsShaders, [_layout, _imageArray.Layout, _convertLayout], 0),
         };
     }
 }

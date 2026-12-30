@@ -128,7 +128,7 @@ public sealed partial class VulkanRenderer
 
     private void ClearPack()
     {
-        _pack.Clear(null, 0, default);
+        _pack.Clear(null, 0, default, hasDepth: false);
         _packedImages.Clear();
         _packedPictures.Clear();
         _packedPlaces.Clear();
