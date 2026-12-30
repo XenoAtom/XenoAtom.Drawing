@@ -99,7 +99,8 @@ vec4 GetBlurredColor(Filter layer, vec2 pixel)
     }
     if ((layer.Count & FilterFastBlur) != 0)
     {
-        return ReadLayer(layer, place);
+        // With eight or more halvings the place can fall between sampler steps. Round before the bias.
+        return ReadLayer(layer, RoundPlace(place));
     }
     vec2 near, far, high;
     GetSpline(place, layer.Step, near, far, high);

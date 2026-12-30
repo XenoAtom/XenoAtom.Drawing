@@ -166,7 +166,7 @@ internal static class CommandWork
     {
         var filter = content.GetBackdrop(command.Shape);
         pixel += WorkPrices.GetFilterPixel(content, filter);
-        var reach = content.GetReachOfBackdrop(command, Matrix3x2F64.Identity);
+        var reach = content.GetReachOfBackdrop(command, Matrix3x2F64.Identity, blurQuality: null);
         var work = WorkPrices.GetArea(content.GetRect(command.Shape).Inflate(new InsetsF64(reach.Width, reach.Height)), pixel);
         return work with { Things = work.Things + WorkPrices.Group + WorkPrices.GetFilterSteps(content, filter) };
     }

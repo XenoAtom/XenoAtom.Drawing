@@ -165,7 +165,8 @@ internal static class BlurPlan
     /// <param name="area">All pixels that were drawn. Beyond them, the ones at the edge are repeated.</param>
     /// <param name="steps">The steps are added here. The last one is a part of the area.</param>
     /// <param name="isFast">Whether <see cref="BlurQuality.Fast"/> is used.</param>
-    public static void AddStepsOfBackdrop(Rect32 visible, in BlurEllipse ellipse, Rect32 area, ref UnsafeList<FilterStep> steps, bool isFast = false)
+    /// <param name="maxLength">The longest side of a temporary texture.</param>
+    public static void AddStepsOfBackdrop(Rect32 visible, in BlurEllipse ellipse, Rect32 area, ref UnsafeList<FilterStep> steps, bool isFast = false, int maxLength = int.MaxValue)
     {
         var ((halvingsX, halvingsY), count) = (BlurFormula.GetHalvings(ellipse, isFast), steps.Count);
         AddSteps(visible, ellipse, halvingsX, halvingsY, 0, Math.Max(halvingsX, halvingsY), isFast, ref steps);
@@ -181,6 +182,15 @@ internal static class BlurPlan
             // Beyond the area, a smaller copy only has repeated pixels, so it can end after the filter margin.
             var (left, right) = GetPixels(area.Left, area.Right, step.HalvingsX, pad);
             var (top, bottom) = GetPixels(area.Top, area.Bottom, step.HalvingsY, pad);
+            // With a slant, both passes mix pixels in the same direction. Clamp the original, not the result
+            // of the first pass: it can still change outside the area, as far as its taps reach.
+            if (step.Kind == FilterStepKind.BlurRows && ellipse.Correlation != 0)
+            {
+                var reach = step.Reach;
+                var x = Math.Min(reach.Width, Math.Max(0, maxLength - (right - left)) / 2);
+                var y = Math.Min(reach.Height, Math.Max(0, maxLength - (bottom - top)) / 2);
+                (left, top, right, bottom) = (left - x, top - y, right + x, bottom + y);
+            }
             step.Pixels = Rect32.Intersect(step.Pixels, new(left, top, right, bottom));
             step.RepeatsEdge = true;
         }
@@ -215,8 +225,9 @@ internal static class BlurPlan
     private static void AddSteps(Rect32 visible, in BlurEllipse ellipse, int halvingsX, int halvingsY, int first, int last, bool isFast, ref UnsafeList<FilterStep> steps)
     {
         var (rows, columns) = BlurFormula.GetPasses(ellipse, halvingsX, halvingsY, first, isFast);
-        var (left, right) = GetPixelsOfUpsample(visible.Left, visible.Right, halvingsX, isFast);
-        var (top, bottom) = GetPixelsOfUpsample(visible.Top, visible.Bottom, halvingsY, isFast);
+        var (x0, x1) = GetPixelsOfUpsample(visible.Left, visible.Right, halvingsX, isFast);
+        var (y0, y1) = GetPixelsOfUpsample(visible.Top, visible.Bottom, halvingsY, isFast);
+        var (left, top, right, bottom) = ((int)x0, (int)y0, (int)x1, (int)y1);
         AddBlur(ref steps, FilterStepKind.BlurColumns, columns);
         AddBlur(ref steps, FilterStepKind.BlurRows, rows);
         var pad = isFast ? 0 : 1;
@@ -240,12 +251,18 @@ internal static class BlurPlan
 
         void Add(ref UnsafeList<FilterStep> steps, FilterStepKind kind, int copy, BlurPass blur)
             => steps.Add(new() { Kind = kind, HalvingsX = Math.Min(copy, halvingsX), HalvingsY = Math.Min(copy, halvingsY), Pixels = new(left, top, right, bottom), IsFast = isFast, Blur = blur });
+    }
 
-        // Without a halving, the shader reads each pixel as it is.
-        static (int First, int End) GetPixelsOfUpsample(int first, int end, int halvings, bool isFast) => halvings == 0 ? (first, end)
-            : isFast
-                ? ((int)Math.Floor(Math.ScaleB(first + 0.5, -halvings) - 0.5), (int)Math.Floor(Math.ScaleB(end - 0.5, -halvings) - 0.5) + 2)
-                : ((int)Math.Floor(Math.ScaleB(first + 0.5, -halvings) - 0.5) - 1, (int)Math.Floor(Math.ScaleB(end - 0.5, -halvings) - 0.5) + 3);
+    // A linear read takes two neighbors. The spline needs one more on either side.
+    internal static (long First, long End) GetPixelsOfUpsample(int first, int end, int halvings, bool isFast, double shift = 0)
+    {
+        if (halvings == 0)
+        {
+            return ((long)Math.Floor(first - shift), (long)Math.Ceiling(end - shift));
+        }
+        var pad = isFast ? 0 : 1;
+        return ((long)Math.Floor(Math.ScaleB(first + 0.5 - shift, -halvings) - 0.5) - pad,
+            (long)Math.Floor(Math.ScaleB(end - 0.5 - shift, -halvings) - 0.5) + 2 + pad);
     }
 
     // From the content on, which has its own pixels: outside of what a step can give a color, nothing needs to be drawn. The steps are still in the order of the

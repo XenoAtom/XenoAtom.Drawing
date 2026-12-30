@@ -165,7 +165,7 @@ partial class WorkLimiter
     private bool TryPayBelow(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, in Space space, RectF64 seen)
     {
         // In a layer with a filter, it can have larger pixels: see PictureContent.GetReachBelow
-        var reach = content.GetReachOfBackdrop(command, matrix);
+        var reach = content.GetReachOfBackdrop(command, matrix, blurQuality: null);
         var (around, room) = (new SizeF64(-2 * space.Target.Left, -2 * space.Target.Top), RoomOfBackdrop);
         var parts = GetParts(seen.Inflate(new InsetsF64(reach.Width + around.Width + room, reach.Height + around.Height + room)));
         var sum = 0.0;

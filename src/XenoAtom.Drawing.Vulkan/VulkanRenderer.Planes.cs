@@ -137,8 +137,8 @@ public sealed partial class VulkanRenderer
                 ref readonly var layer = ref content.GetLayer(command);
                 if ((layer.Style.Effects & PictureEffects.HasPlanes) != 0)
                 {
-                    var layerVisible = VisibleImageFinder.GetVisibleInLayer(content, layer, layer.Style.Effects, transform, innerVisible);
                     SizeF64 reach = content.GetReach(layer, transform, context.Options.BlurQuality);
+                    var layerVisible = VisibleImageFinder.GetVisibleInLayer(content, layer, layer.Style.Effects, transform, innerVisible, reach);
                     var innerTarget = fullTarget;
                     var innerReach = reachAround;
                     if (reach != default)
@@ -203,7 +203,7 @@ public sealed partial class VulkanRenderer
         var contextOfPictures = context.With(mixing, mixing);
         foreach (var picture in graph.Pictures)
         {
-            var seen = VisibleImageFinder.GetVisibleInFilter(content, command, graph, picture, matrix, visible, fullTarget, out var reach);
+            var seen = VisibleImageFinder.GetVisibleInFilter(content, command, graph, picture, matrix, visible, fullTarget, out var reach, context.Options.BlurQuality);
             var (target, around) = (fullTarget.Inflate(new InsetsF64(reach.Width, reach.Height)), new SizeF64(reachAround.Width + reach.Width, reachAround.Height + reach.Height));
             PreparePlanesInContent(contextOfPictures, picture.Content, transform, seen, target, around, areaToDraw, depth + 1, isSharp: false, needsAllLevels: true, ref visitsLeft, ref pixelsLeft);
         }

@@ -538,8 +538,8 @@ internal sealed class BlurKernels
         var (scale, all) = (Math.ScaleB(1, -halvings), 0);
         for (var i = 0; i < places.Length; i++)
         {
-            // Match GPU ReadLayer: add 0.25/256 bias and round place to 1/256 before taking floor and fraction.
-            var place = Math.Floor(((start + i + 0.5 - shift) * scale + 0.25 / 256) * 256 + 0.5) / 256 - 0.5;
+            // RoundPlace in the shader runs before the bias that protects an already rounded place.
+            var place = Math.Floor((start + 0.5 + i - shift) * scale * 256 + 0.5) / 256 - 0.5;
             var whole = (int)Math.Floor(place);
             all = i == 0 ? whole : all;
             places[i] = new() { First = whole - all, Share = (float)(place - whole) };

@@ -50,9 +50,12 @@ public sealed class BlurRowsTests
                 Check(new() { Kind = kind, Blur = blur });
             }
         }
-        Check(new() { Kind = FilterStepKind.Halve, HalvingsX = 1 });
-        Check(new() { Kind = FilterStepKind.Halve, HalvingsY = 1 });
-        Check(new() { Kind = FilterStepKind.Halve, HalvingsX = 1, HalvingsY = 1 });
+        foreach (var fast in new[] { false, true })
+        {
+            Check(new() { Kind = FilterStepKind.Halve, HalvingsX = 1, IsFast = fast });
+            Check(new() { Kind = FilterStepKind.Halve, HalvingsY = 1, IsFast = fast });
+            Check(new() { Kind = FilterStepKind.Halve, HalvingsX = 1, HalvingsY = 1, IsFast = fast });
+        }
 
         Vector4 Read(float x, float y)
         {
@@ -121,6 +124,28 @@ public sealed class BlurRowsTests
                 var expected = repeatsEdge ? source.GetRow(0)[left < x ? 1 : 0] : default;
                 Assert.IsLessThan(1e-6f, Vector4.Distance(expected, target.GetRow(0)[0]));
             }
+        }
+    }
+
+    [TestMethod]
+    public void FastBlur_DoesNotAddItsPlacesToTheNextPassStatistics()
+    {
+        var kernels = new FilterKernels();
+        var plain = Draw(LayerFilter.Source);
+        Assert.IsGreaterThan(plain, Draw(new BlurFilter(16) { Quality = BlurQuality.Fast }));
+        Assert.AreEqual(plain, Draw(LayerFilter.Source));
+
+        long Draw(LayerFilter input)
+        {
+            var plan = new FilterPlan();
+            var view = new Rect32(0, 0, 64, 32);
+            var graph = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.5)) { Input = input }.Graph;
+            Assert.IsTrue(plan.TryBuild(graph, graph.Numbers, view, default, PictureEffects.None, view, view, Matrix3x2F64.Identity, canTurn: true,
+                new(view.Size, FilterPlan.MinMaxPixels, FilterPlan.MinMaxLength), BlendSpace.Linear, isClipped: true));
+            ref readonly var pass = ref plan.Passes[plan.Result];
+            var source = CreateSurface(plan.Passes[pass.First.Pass].Step.Pixels);
+            kernels.Draw(plan, pass, source, null, CreateSurface(pass.Step.Pixels), 0, 1);
+            return kernels.TakeListSize();
         }
     }
 

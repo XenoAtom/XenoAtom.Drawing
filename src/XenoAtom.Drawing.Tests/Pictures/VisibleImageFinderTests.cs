@@ -143,6 +143,29 @@ public sealed class VisibleImageFinderTests
     }
 
     [TestMethod]
+    public void FilterPictures_UseTheFrameQualityWhenKnown()
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_view, Colors.Red);
+        var picture = recorder.Finish();
+        var blur = new BlurFilter(4) { Input = new PictureFilter(picture) };
+        using (recorder.Layer(new LayerOptions { Filter = blur }))
+        {
+            recorder.FillRect(s_view, Colors.Blue);
+        }
+        var content = recorder.Finish().Content;
+        var command = content.Commands[0];
+        var matrix = Matrix3x2F64.Identity;
+        foreach (var quality in (BlurQuality?[])[BlurQuality.Exact, BlurQuality.Fast, null])
+        {
+            var visible = VisibleImageFinder.GetVisibleInFilter(content, command, blur.Graph, picture, matrix, s_view, s_view, out var reach, quality);
+            var expected = BlurFormula.GetReach(2, isFast: quality != BlurQuality.Exact);
+            Assert.AreEqual(new Size32(expected, expected), reach);
+            Assert.AreEqual(s_view.Inflate(expected), visible);
+        }
+    }
+
+    [TestMethod]
     public void ACommand_ComesWithItsPictureAndItsMatrix()
     {
         var (first, second) = (new ImageSlot(new(40, 20)), new ImageSlot(new(10, 10)));

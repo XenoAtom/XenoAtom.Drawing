@@ -796,7 +796,9 @@ public sealed class PictureFilterTests
 
     /// <summary>The pages and the lists for its picture are the ones of the last frame.</summary>
     [TestMethod]
-    public void SteadyFrames_AllocateNothing()
+    [DataRow(BlurQuality.Exact)]
+    [DataRow(BlurQuality.Fast)]
+    public void SteadyFrames_AllocateNothing(BlurQuality quality)
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
@@ -805,7 +807,7 @@ public sealed class PictureFilterTests
         var recorder = new PictureRecorder();
         recorder.FillEllipse(new(10, 10, 60, 60), Colors.Red);
         recorder.FillRect(new(40, 30, 90, 70), Colors.Blue.WithAlpha(0.5f));
-        var blur = new BlurFilter(3) { Input = new PictureFilter(recorder.Finish()) };
+        var blur = new BlurFilter(3) { Input = new PictureFilter(recorder.Finish()), Quality = quality };
         var options = new LayerOptions { Filter = new BlendFilter(BlendMode.DestinationIn, LayerFilter.Source) { Input = blur }, BackdropFilter = new MergeFilter(LayerFilter.Source, blur), BackdropArea = s_region };
         Assert.AreEqual(0, AllocatedBytes.Count(DrawFrames, DrawFrames));
         GpuDevice.CheckMessages();

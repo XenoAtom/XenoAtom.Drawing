@@ -71,7 +71,7 @@ A layer starts transparent. Its parent draws the result as an image, applying th
 
 A backdrop or blend mode that reads the destination ends a pass. The next step can then read those pixels. A pass never samples the page it is writing. In a seamless layer, `CellLists` tells the shader which shapes can touch each cell. It tracks the light left through each sample so neighboring shapes can share an edge.
 
-`FilterPlan` builds passes for a filter graph. It works back from the requested pixels to find the inputs, including neighbors beyond the visible area. Operations on single pixels can share a program. `BlurPlan` describes the steps of a blur. The CPU kernels and the shaders use these plans.
+`FilterPlan` builds passes for a filter graph. It works back from the requested pixels to find the inputs, including neighbors beyond the visible area. Operations on single pixels can share a program. `BlurPlan` describes the steps of a blur. Both plans use the same sampling bounds: `BlurQuality.Fast` reads two neighbors per axis when enlarging a smaller copy, and `BlurQuality.Exact` reads four. The CPU kernels and the shaders use these plans.
 
 A plane draws a picture onto a page and projects it. [PlaneSpace](../src/XenoAtom.Drawing/Planes/PlaneSpace.cs) clips, splits and sorts crossing planes so both renderers can draw the pieces back to front.
 

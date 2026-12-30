@@ -147,7 +147,7 @@ public sealed class WorkPricesTests
         };
 
         // These only change how the layer is put together, not how much there is to do for a pixel.
-        string[] free = [nameof(LayerOptions.Opacity), nameof(LayerOptions.IsSeamless), nameof(LayerOptions.IsCutOnce), nameof(LayerOptions.IsOpenToBackdrops), nameof(LayerOptions.BackdropArea)];
+        string[] free = [nameof(LayerOptions.Opacity), nameof(LayerOptions.IsSeamless), nameof(LayerOptions.IsCutOnce), nameof(LayerOptions.IsOpenToBackdrops), nameof(LayerOptions.BackdropArea), nameof(LayerOptions.BlurQuality)];
         CheckProperties<LayerOptions>([.. options.Keys, .. free]);
         var plain = GetPriceOfLayer(new() { IsCutOnce = true, Opacity = 0.5 });
         Assert.IsGreaterThan(GetPrice(DrawTwo) + WorkPrices.Group, plain);
@@ -158,9 +158,20 @@ public sealed class WorkPricesTests
     }
 
     [TestMethod]
+    public void InheritedBackdropQuality_CoversBothFootprints()
+    {
+        // With a deviation of two, Fast halves once and reaches farther than Exact.
+        var backdrop = new Backdrop { Blur = 4 };
+        var exact = GetPriceOfBackdrop(backdrop with { BlurQuality = BlurQuality.Exact });
+        var fast = GetPriceOfBackdrop(backdrop with { BlurQuality = BlurQuality.Fast });
+        Assert.IsGreaterThan(exact, fast);
+        Assert.AreEqual(fast, GetPriceOfBackdrop(backdrop));
+    }
+
+    [TestMethod]
     public void EachOptionOfABackdropAndOfAPlane_HasAPriceOrNeedsNone()
     {
-        CheckProperties<Backdrop>([nameof(Backdrop.Blur), nameof(Backdrop.ColorMatrix)]);
+        CheckProperties<Backdrop>([nameof(Backdrop.Blur), nameof(Backdrop.BlurQuality), nameof(Backdrop.ColorMatrix)]);
         var blur = GetPriceOfBackdrop(new() { Blur = 4 });
         var colors = GetPriceOfBackdrop(new() { ColorMatrix = ColorMatrix.CreateSaturation(0.5) });
         Assert.IsGreaterThan(colors, blur);

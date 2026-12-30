@@ -959,6 +959,38 @@ public sealed class RedrawHistoryTests
     }
 
     [TestMethod]
+    public void ChangingOnlyTheBlurOverride_RedrawsTheEffect()
+    {
+        var recorder = new PictureRecorder();
+        var rect = new RectF64(100, 100, 200, 200);
+        foreach (var effect in (Action<BlurQuality>[])[
+            quality => DrawLayer(new() { Blur = 16, BlurQuality = quality }),
+            quality => recorder.DrawBackdrop(rect, new Backdrop { Blur = 16, BlurQuality = quality }),
+            quality => DrawLayer(new() { Filter = new BlurFilter(16) { Quality = quality } }),
+            quality => DrawLayer(new() { BackdropFilter = new BlurFilter(16) { Quality = quality }, BackdropArea = rect }),
+            quality => DrawLayer(new() { Filter = new DropShadowFilter(new(4, 5), 16, Colors.Black) { Quality = quality } }),
+        ])
+        {
+            var before = Record(BlurQuality.Exact);
+            var after = Record(BlurQuality.Fast);
+            Assert.IsFalse(GetArea(before, after, default).IsEmpty);
+
+            Picture Record(BlurQuality quality)
+            {
+                recorder.FillRect(new(0, 0, 150, 150), Colors.Blue);
+                effect(quality);
+                return recorder.Finish();
+            }
+        }
+
+        void DrawLayer(LayerOptions options)
+        {
+            using var layer = recorder.Layer(options);
+            recorder.FillEllipse(rect, Colors.Red);
+        }
+    }
+
+    [TestMethod]
     public void OtherOptions_ChangeEverything()
     {
         var recorder = new PictureRecorder();

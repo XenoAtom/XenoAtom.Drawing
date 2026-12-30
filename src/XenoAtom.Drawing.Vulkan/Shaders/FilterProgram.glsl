@@ -95,7 +95,7 @@ vec4 GetPicture(bool isSecond, Filter layer)
     }
     if ((layer.Reserved0 & FilterFastBlur) != 0)
     {
-        return ReadPicture(isSecond, layer, place);
+        return ReadPicture(isSecond, layer, RoundPlace(place));
     }
     vec2 near, far, high;
     GetSpline(place, isHalved, near, far, high);

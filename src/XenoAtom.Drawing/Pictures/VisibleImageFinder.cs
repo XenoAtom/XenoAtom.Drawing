@@ -102,7 +102,7 @@ internal static class VisibleImageFinder
                     ref readonly var layer = ref content.GetLayer(command);
                     var reach = content.GetReach(layer, transform, blurQuality: null);
                     var innerTarget = target.Inflate(new InsetsF64(reach.Width, reach.Height));
-                    isComplete = TryFind(content.GetContent(layer), transform, GetVisibleInLayer(content, layer, layer.Style.Effects, transform, inner), innerTarget, visitor, findsAll,
+                    isComplete = TryFind(content.GetContent(layer), transform, GetVisibleInLayer(content, layer, layer.Style.Effects, transform, inner, reach), innerTarget, visitor, findsAll,
                         content.CanBeOnlyMoved(command) ? depth : depth + 1, ref search);
                 }
                 else if (command.Kind == PictureCommandKind.Plane)
@@ -255,17 +255,18 @@ internal static class VisibleImageFinder
     /// <param name="visible">The pixels that are needed of all that it draws.</param>
     /// <param name="target">The pixels of the whole target that can read something of it.</param>
     /// <param name="reach">How far the filter reads.</param>
-    public static RectF64 GetVisibleInFilter(in PictureContent content, in PictureCommand command, FilterGraph graph, Picture picture, in Matrix3x2F64 matrix, RectF64 visible, RectF64 target, out Size32 reach)
+    /// <param name="blurQuality">The frame quality, or <see langword="null"/> to cover both qualities before a frame is known.</param>
+    public static RectF64 GetVisibleInFilter(in PictureContent content, in PictureCommand command, FilterGraph graph, Picture picture, in Matrix3x2F64 matrix, RectF64 visible, RectF64 target, out Size32 reach, BlurQuality? blurQuality = null)
     {
         var transform = content.GetTransform(command.Transform) * matrix;
         visible = content.GetVisible(command, matrix, visible);
         if (command.Kind == PictureCommandKind.Layer)
         {
             ref readonly var layer = ref content.GetLayer(command);
-            reach = content.GetReach(layer, transform, blurQuality: null);
-            return GetVisibleInLayer(content, layer, picture.Effects, transform, visible);
+            reach = content.GetReach(layer, transform, blurQuality);
+            return GetVisibleInLayer(content, layer, picture.Effects, transform, visible, reach);
         }
-        reach = content.GetReachOfBackdrop(command, transform, blurQuality: null);
+        reach = content.GetReachOfBackdrop(command, transform, blurQuality);
         visible = RectF64.Intersect(visible, content.GetBoundsInPixels(command, matrix));
         return Inflate(!visible.IsEmpty && FilterPlan.NeedsAll(graph, picture.Effects, isBackdrop: true) ? target : visible, reach);
     }
@@ -279,11 +280,12 @@ internal static class VisibleImageFinder
     /// <param name="effects">What is in its content, or in the picture.</param>
     /// <param name="transform">Moves the layer to pixels.</param>
     /// <param name="visible">The pixels that are needed of all that it draws.</param>
-    public static RectF64 GetVisibleInLayer(in PictureContent content, in PictureLayer layer, PictureEffects effects, in Matrix3x2F64 transform, RectF64 visible)
+    /// <param name="reach">How far the filter reads.</param>
+    public static RectF64 GetVisibleInLayer(in PictureContent content, in PictureLayer layer, PictureEffects effects, in Matrix3x2F64 transform, RectF64 visible, SizeF64 reach)
     {
         var style = layer.Style;
         var needsAll = style.Filter.HasGraph && FilterPlan.NeedsAll(content.GetFilterGraph(style.Filter, out _), effects, isBackdrop: false);
-        return Inflate(needsAll ? visible : RectF64.Intersect(visible, content.GetBoundsInPixels(layer, transform).Inflate(1)), content.GetReach(layer, transform, blurQuality: null));
+        return Inflate(needsAll ? visible : RectF64.Intersect(visible, content.GetBoundsInPixels(layer, transform).Inflate(1)), reach);
     }
 
     private static RectF64 Inflate(RectF64 pixels, SizeF64 reach)

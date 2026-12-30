@@ -63,6 +63,7 @@ internal sealed partial class FilterKernels
         _source.Clear();
         _sourceCount = 0;
         _places.Clear();
+        _linearPlaces.Clear();
         if (pass.Tile != ImageTile.None)
         {
             DrawTiled(plan, pass, program[1..], first, second, target, firstRow, endRow);

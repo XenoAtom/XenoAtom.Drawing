@@ -110,6 +110,25 @@ public sealed class FilterPlanTests
     }
 
     [TestMethod]
+    public void FastBlur_ReadsOnlyWithinItsReach()
+    {
+        var plan = new FilterPlan();
+        var blur = new BlurFilter(new SizeF64(20, 0)) { Quality = BlurQuality.Fast };
+        var moved = new OffsetFilter(new(0.375, -0.25)) { Input = blur };
+        foreach (var filter in (LayerFilter[])[blur, moved])
+        {
+            var reach = FilterPlan.GetReach(filter.Graph, filter.Graph.Numbers, Matrix3x2F64.Identity, s_view, default, PictureEffects.None);
+            for (var x = 200; x < 216; x++)
+            {
+                var visible = new Rect32(x, 100, x + 1, 101);
+                Assert.IsTrue(TryBuild(plan, filter, s_view, visible, Matrix3x2F64.Identity, s_limits));
+                var needed = new Rect32(x - reach.Width, 100 - reach.Height, x + 1 + reach.Width, 101 + reach.Height);
+                Assert.IsTrue(needed.Contains(plan.FirstStep.Pixels), $"{plan.FirstStep.Pixels} exceeds {needed}");
+            }
+        }
+    }
+
+    [TestMethod]
     public void OnlyPixelsThatAreSeen_AreDrawn()
     {
         // The content moves by whole pixels to its shadow. What is visible needs a rectangle around the pixels of both.
@@ -622,7 +641,9 @@ public sealed class FilterPlanTests
 
     /// <summary>A part of a frame has the same colors as the whole one, and needs nothing beyond the reach of the graph.</summary>
     [TestMethod]
-    public void Passes_DoNotDependOnWhatIsVisible()
+    [DataRow(BlurQuality.Exact)]
+    [DataRow(BlurQuality.Fast)]
+    public void Passes_DoNotDependOnWhatIsVisible(BlurQuality quality)
     {
         var random = new RandomNumbers(8);
         var (whole, part, count, turnedCount) = (new FilterPlan(), new FilterPlan(), 0, 0);
@@ -638,8 +659,8 @@ public sealed class FilterPlanTests
             var content = back.TransformBounds(RectF64.FromPoints(new(random.Next(-9000, 0), random.Next(-9000, 0)), new(random.Next(200, 9000), random.Next(200, 9000))));
             var filter = i % 2 == 0 ? RandomFilters.Create(() => random.Next(0, 1), maxSteps: 5, maxBlur: 300, maxOffset: 200)
                 : RandomFilters.CreateGraph(() => random.Next(0, 1), maxSteps: 8, maxBlur: 100, maxOffset: 200, new(-300, -300, 2300, 2300), new(1, 1));
-            var isSeen = TryBuild(whole, filter, content, new(0, 0, target.Width, target.Height), matrix, limits);
-            if (!TryBuild(part, filter, content, visible, matrix, limits))
+            var isSeen = TryBuild(whole, filter, content, new(0, 0, target.Width, target.Height), matrix, limits, quality: quality);
+            if (!TryBuild(part, filter, content, visible, matrix, limits, quality: quality))
             {
                 Assert.IsTrue(isSeen || i % 2 == 1);
                 continue;
@@ -662,7 +683,7 @@ public sealed class FilterPlanTests
             }
             turnedCount += isTurned ? 1 : 0;
             Assert.IsTrue(part.ContentMatrix.TryInvert(out var toLayer));
-            var reach = FilterPlan.GetReach(filter.Graph, filter.Graph.Numbers, matrix, content, default, PictureEffects.None);
+            var reach = FilterPlan.GetReach(filter.Graph, filter.Graph.Numbers, matrix, content, default, PictureEffects.None, quality);
             var pixels = part.FirstStep.Pixels;
             RectF64 read = new(Math.ScaleB(pixels.Left, part.Halvings), Math.ScaleB(pixels.Top, part.Halvings), Math.ScaleB(pixels.Right, part.Halvings), Math.ScaleB(pixels.Bottom, part.Halvings));
             read = isTurned ? (toLayer * matrix).TransformBounds(read) : read;
@@ -985,7 +1006,9 @@ public sealed class FilterPlanTests
 
     /// <summary>A part of a frame has the same passes as the whole one, and reads nothing beyond the reach that a renderer knows before.</summary>
     [TestMethod]
-    public void PassesOfABackdrop_DoNotDependOnWhatIsVisible()
+    [DataRow(BlurQuality.Exact)]
+    [DataRow(BlurQuality.Fast)]
+    public void PassesOfABackdrop_DoNotDependOnWhatIsVisible(BlurQuality quality)
     {
         var random = new RandomNumbers(10);
         var (whole, part, count) = (new FilterPlan(), new FilterPlan(), 0);
@@ -1000,8 +1023,8 @@ public sealed class FilterPlanTests
             var filter = i % 2 == 0 ? RandomFilters.Create(() => random.Next(0, 1), maxSteps: 4, maxBlur: 300, maxOffset: 200)
                 : RandomFilters.CreateGraph(() => random.Next(0, 1), maxSteps: 8, maxBlur: 100, maxOffset: 200, new(-300, -300, 2300, 2300), new(1, 1));
             var area = FilterPlan.GetAreaOfBackdrop(bounds);
-            var isSeen = TryBuildBackdrop(whole, filter, area, all, all, matrix, limits);
-            if (!TryBuildBackdrop(part, filter, area, all, visible, matrix, limits))
+            var isSeen = TryBuildBackdrop(whole, filter, area, all, all, matrix, limits, quality: quality);
+            if (!TryBuildBackdrop(part, filter, area, all, visible, matrix, limits, quality: quality))
             {
                 Assert.IsTrue(isSeen || i % 2 == 1);
                 continue;
@@ -1009,7 +1032,7 @@ public sealed class FilterPlanTests
             Assert.IsTrue(isSeen);
             count++;
             Assert.AreEqual((whole.Halvings, whole.Result, GetKinds(whole)), (part.Halvings, part.Result, GetKinds(part)));
-            var reach = FilterPlan.GetReachOfBackdrop(filter.Graph, filter.Graph.Numbers, matrix, bounds);
+            var reach = FilterPlan.GetReachOfBackdrop(filter.Graph, filter.Graph.Numbers, matrix, bounds, quality);
             var needed = new Rect32(visible.Left - reach.Width, visible.Top - reach.Height, visible.Right + reach.Width, visible.Bottom + reach.Height);
             Assert.IsTrue(!part.ReadsContent || needed.Contains(part.FirstStep.Pixels), $"Graph {i}: {part.FirstStep.Pixels} for {visible}, which reaches {reach}");
         }
@@ -1120,9 +1143,9 @@ public sealed class FilterPlanTests
 
     private static string GetKinds(FilterPlan plan) => string.Join(", ", plan.Passes.ToArray().Select(static pass => pass.Step.Kind));
 
-    private static bool TryBuild(FilterPlan plan, LayerFilter filter, RectF64 bounds, Rect32 visible, in Matrix3x2F64 matrix, in FilterLimits limits, PictureEffects effects = PictureEffects.None, bool isEncoded = false, bool canTurn = true, Rect32? seen = null, ClipReach clipReach = default)
-        => plan.TryBuild(filter.Graph, filter.Graph.Numbers, bounds, clipReach, effects, visible, seen ?? visible, matrix, canTurn, limits, isEncoded ? BlendSpace.EncodedSrgb : BlendSpace.Linear, isClipped: true);
+    private static bool TryBuild(FilterPlan plan, LayerFilter filter, RectF64 bounds, Rect32 visible, in Matrix3x2F64 matrix, in FilterLimits limits, PictureEffects effects = PictureEffects.None, bool isEncoded = false, bool canTurn = true, Rect32? seen = null, ClipReach clipReach = default, BlurQuality quality = BlurQuality.Exact)
+        => plan.TryBuild(filter.Graph, filter.Graph.Numbers, bounds, clipReach, effects, visible, seen ?? visible, matrix, canTurn, limits, isEncoded ? BlendSpace.EncodedSrgb : BlendSpace.Linear, isClipped: true, quality);
 
-    private static bool TryBuildBackdrop(FilterPlan plan, LayerFilter filter, Rect32 area, Rect32 drawn, Rect32 visible, in Matrix3x2F64 matrix, in FilterLimits limits, (int, int) halvings = default, bool isEncoded = false)
-        => plan.TryBuildBackdrop(filter.Graph, filter.Graph.Numbers, area, drawn, visible, halvings, matrix, limits, isEncoded ? BlendSpace.EncodedSrgb : BlendSpace.Linear, isClipped: true);
+    private static bool TryBuildBackdrop(FilterPlan plan, LayerFilter filter, Rect32 area, Rect32 drawn, Rect32 visible, in Matrix3x2F64 matrix, in FilterLimits limits, (int, int) halvings = default, bool isEncoded = false, BlurQuality quality = BlurQuality.Exact)
+        => plan.TryBuildBackdrop(filter.Graph, filter.Graph.Numbers, area, drawn, visible, halvings, matrix, limits, isEncoded ? BlendSpace.EncodedSrgb : BlendSpace.Linear, isClipped: true, quality);
 }

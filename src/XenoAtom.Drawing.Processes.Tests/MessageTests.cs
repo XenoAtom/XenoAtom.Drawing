@@ -45,6 +45,45 @@ public sealed class MessageTests
     }
 
     [TestMethod]
+    public void UnknownBlurQualityIsRefused()
+    {
+        var exact = Record(BlurQuality.Exact);
+        var fast = Record(BlurQuality.Fast);
+        Assert.AreEqual(exact.Length, fast.Length);
+        Assert.IsTrue(new PictureLoader().TryLoad(fast, out _, out _));
+        var tags = 0;
+        for (var i = 0; i < exact.Length; i++)
+        {
+            if (exact[i] == fast[i])
+            {
+                continue;
+            }
+            Assert.AreEqual((byte)BlurQuality.Exact, exact[i]);
+            Assert.AreEqual((byte)BlurQuality.Fast, fast[i]);
+            exact[i] = 2;
+            Assert.IsFalse(new PictureLoader().TryLoad(exact, out _, out _));
+            exact[i] = (byte)BlurQuality.Exact;
+            tags++;
+        }
+        Assert.AreEqual(4, tags);
+
+        static byte[] Record(BlurQuality quality)
+        {
+            var recorder = new PictureRecorder();
+            var rect = new RectF64(0, 0, 20, 20);
+            var blur = new BlurFilter(8) { Quality = quality };
+            var shadow = new DropShadowFilter(new(1, 2), 8, Colors.Black) { Input = blur, Quality = quality };
+            using (recorder.Layer(new LayerOptions { Filter = shadow }))
+            using (recorder.Layer(new LayerOptions { Blur = 8, BlurQuality = quality }))
+            {
+                recorder.FillRect(rect, Colors.Teal);
+                recorder.DrawBackdrop(rect, new Backdrop { Blur = 8, BlurQuality = quality });
+            }
+            return Write(new PictureWriter(), recorder.Finish());
+        }
+    }
+
+    [TestMethod]
     public void CheckEveryCutAndUnknownIds()
     {
         var bytes = Corpus()[0];

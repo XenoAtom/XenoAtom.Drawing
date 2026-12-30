@@ -33,7 +33,7 @@ internal sealed partial class FrameBuilder
         }
         var (firstStep, below) = (_steps.Count, GetBelow(transform));
         var isFast = filter.BlurQuality.IsFast(_blurQuality);
-        BlurPlan.AddStepsOfBackdrop(pixels.Offset(-_way), BlurEllipse.Create(filter.Deviation, transform), below.Drawn.Offset(-below.Way), ref _steps, isFast);
+        BlurPlan.AddStepsOfBackdrop(pixels.Offset(-_way), BlurEllipse.Create(filter.Deviation, transform), below.Drawn.Offset(-below.Way), ref _steps, isFast, _maxLength);
         AddPlaces();
         if (TryEndSamples(below) && !_steps[firstStep].Pixels.IsEmpty
             && TryFinishBelow(_steps[_steps.Count - 1].Pixels, below, readsBetween: _steps[_steps.Count - 2].Kind != FilterStepKind.Copy, out _, out var needsCopy))

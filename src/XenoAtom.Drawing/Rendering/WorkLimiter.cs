@@ -426,7 +426,7 @@ internal sealed partial class WorkLimiter
         ref readonly var layer = ref content.GetLayer(command);
         var (style, isPaid) = (layer.Style, (modes & Modes.Pays) != 0);
         var reach = (SizeF64)content.GetReach(layer, inner.Matrix, blurQuality: null);
-        var around = new Space(inner.Matrix, VisibleImageFinder.GetVisibleInLayer(content, layer, style.Effects, inner.Matrix, inner.Visible), inner.Target.Inflate(new InsetsF64(reach.Width, reach.Height)));
+        var around = new Space(inner.Matrix, VisibleImageFinder.GetVisibleInLayer(content, layer, style.Effects, inner.Matrix, inner.Visible, reach), inner.Target.Inflate(new InsetsF64(reach.Width, reach.Height)));
         var seen = default(RectF64);
         if (isPaid)
         {

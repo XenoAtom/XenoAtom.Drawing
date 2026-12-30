@@ -331,7 +331,7 @@ internal sealed partial class CellFrame
     }
 
     // The same as the one of a layer, for the pictures of the steps. The target is the one for the layer around the backdrop.
-    private static RectF64 GetPlaneTarget(in CellBackdrop backdrop, in PictureContent content, RectF64 target)
+    private RectF64 GetPlaneTarget(in CellBackdrop backdrop, in PictureContent content, RectF64 target)
     {
         var owner = backdrop.Owner is null ? content : backdrop.Owner.Content;
         var graph = owner.GetFilterGraph(owner.GetBackdrop(backdrop.Shape), out var numbers);
@@ -339,7 +339,7 @@ internal sealed partial class CellFrame
         {
             return default;
         }
-        var reach = FilterPlan.GetReachOfBackdrop(graph, numbers, backdrop.Matrix, backdrop.Matrix.TransformBounds(owner.GetRect(backdrop.Shape)));
+        var reach = FilterPlan.GetReachOfBackdrop(graph, numbers, backdrop.Matrix, backdrop.Matrix.TransformBounds(owner.GetRect(backdrop.Shape)), _options.BlurQuality);
         return target.Inflate(new InsetsF64(reach.Width, reach.Height));
     }
 

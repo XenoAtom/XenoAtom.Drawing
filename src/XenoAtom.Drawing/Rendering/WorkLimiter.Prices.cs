@@ -205,7 +205,7 @@ partial class WorkLimiter
                 var path = (GeometryPath)content.Objects[command.Shape];
                 return things + GetPriceOfOutline(content, command, path, path.GetSize(), matrix, seen, pixel);
             case PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
-                var reach = content.GetReachOfBackdrop(command, matrix);
+                var reach = content.GetReachOfBackdrop(command, matrix, blurQuality: null);
                 var read = RectF64.Intersect(seen.Inflate(new InsetsF64(reach.Width, reach.Height)), target);
                 return things + WorkPrices.Group + WorkPrices.GetFilterSteps(content, content.GetBackdrop(command.Shape)) + WorkPrices.GetArea(read, pixel).Total;
             case PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow:

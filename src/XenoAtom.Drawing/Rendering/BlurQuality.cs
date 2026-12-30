@@ -6,8 +6,8 @@ namespace XenoAtom.Drawing;
 
 /// <summary>How a blur balances speed against exactness.</summary>
 /// <remarks>
-/// Both modes match the same blur radius (standard deviation). <see cref="Exact"/> keeps every pixel within one 8-bit step of a true Gaussian blur;
-/// <see cref="Fast"/> uses box downsampling, bilinear upsampling, and an extra halving step for higher throughput, similar to Skia.
+/// Both modes use the same requested standard deviation. <see cref="Exact"/> approximates a Gaussian more closely.
+/// <see cref="Fast"/> can halve the picture more often and may show more variation near sharp edges.
 /// </remarks>
 public enum BlurQuality : byte
 {

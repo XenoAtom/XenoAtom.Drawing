@@ -949,6 +949,65 @@ public sealed class LayerFilterRenderingTests
     }
 
     [TestMethod]
+    [DataRow(PainterKind.Cpu)]
+    [DataRow(PainterKind.Gpu)]
+    public void FastBlur_RoundsLargeCopiesBeforeTheSamplerBias(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var blur = new BlurFilter(new SizeF64(1024, 0)) { Quality = BlurQuality.Fast };
+        foreach (var filter in (LayerFilter[])[blur, new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.75)) { Input = blur }])
+        {
+            var pixels = painter.Draw(recorder =>
+            {
+                using var layer = recorder.Layer(new LayerOptions { Filter = filter });
+                recorder.FillRect(new(-8192, 0, 0, Height), Colors.White);
+            });
+
+            // After nine halvings the centers of columns 1 and 2 are 0.75 and 1.25 sampler steps
+            // from the origin. Both should read step 1, not two different places on the edge.
+            Assert.IsInRange(0.3f, 0.7f, pixels[1].W);
+            Assert.AreEqual(pixels[1], pixels[2]);
+        }
+    }
+
+    [TestMethod]
+    public void FastBlur_MatchesCpuWithOneAxisHalvedAndFractionalOffsets()
+    {
+        using var gpu = new TestPainter(PainterKind.Gpu, Width, Height);
+        using var cpu = new TestPainter(PainterKind.Cpu, Width, Height);
+        var area = new RectF64(19, 13, 135, 107);
+        foreach (var edges in (ImageTile[])[ImageTile.None, ImageTile.Clamp, ImageTile.Repeat, ImageTile.Mirror])
+        {
+            var input = new CropFilter(area);
+            var horizontal = new BlurFilter(new SizeF64(20, 0)) { Quality = BlurQuality.Fast, Edges = edges, Input = input };
+            var vertical = new BlurFilter(new SizeF64(0, 14)) { Quality = BlurQuality.Fast, Edges = edges, Input = input };
+            var first = new OffsetFilter(new(2.375, -0.375)) { Input = horizontal };
+            var second = new OffsetFilter(new(-0.625, 3.125)) { Input = vertical };
+            var blend = new BlendFilter(BlendMode.Screen, second) { Input = first };
+            var shadow = new DropShadowFilter(new(-2.25, 3.75), new SizeF64(16, 0), Colors.Navy) { Input = blend, Quality = BlurQuality.Fast };
+            var recorder = new PictureRecorder();
+            using (recorder.Layer(new LayerOptions { Filter = new ColorMatrixFilter(ColorMatrix.CreateSaturation(0.8)) { Input = shadow } }))
+            {
+                recorder.FillRect(new(14, 20, 75, 120), Colors.Red);
+                recorder.FillRect(new(104, 0, 140, 62), Colors.Teal);
+            }
+            var options = new RenderOptions { Background = default(Color) };
+            var whole = gpu.Draw(recorder, options);
+            Compare(cpu.Draw(recorder, options), whole, 0.004, edges.ToString());
+
+            var part = new Rect32(16, 97, 39, 114);
+            var partial = gpu.Draw(recorder, options with { Area = part });
+            for (var y = part.Top; y < part.Bottom; y++)
+            {
+                for (var x = part.Left; x < part.Right; x++)
+                {
+                    Assert.AreEqual(whole[y * Width + x], partial[y * Width + x], $"{edges}, {x}, {y}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
     public void FastBlur_MatchesCpuAcrossLayersBackdropsSlantsAndGraphs()
     {
         using var gpu = new TestPainter(PainterKind.Gpu, Width, Height);

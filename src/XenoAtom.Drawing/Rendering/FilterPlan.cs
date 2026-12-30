@@ -440,7 +440,7 @@ internal sealed class FilterPlan
         {
             return;
         }
-        seen = GetNeeded(seen, FilterRead.None, Halvings, Halvings);
+        seen = GetNeeded(seen, FilterRead.None, Halvings, Halvings, isFast: false);
         seen = RoundOut(((RectF64)(_isTurned ? GetTurned(seen, _turnBack) : seen)).Inflate(reach.ContentMargin));
         foreach (ref var pass in Passes)
         {
@@ -1418,7 +1418,7 @@ internal sealed class FilterPlan
     {
         ref readonly var pass = ref _passes.UnsafeGetRefAt(read.Pass);
         _operations.Add(new() { Kind = FilterOperation.Read, Read = read, First = -1, Second = -1 });
-        var bounds = GetReached(pass.Area, read, pass.Step.HalvingsX, pass.Step.HalvingsY);
+        var bounds = GetReached(pass.Area, read, pass.Step);
         return new()
         {
             Operation = _operations.Count - 1, Count = 1, Space = blendSpace, IsOwn = true, First = read, Second = FilterRead.None,
@@ -1595,7 +1595,7 @@ internal sealed class FilterPlan
     {
         var passes = Passes;
         ref var result = ref passes[Result];
-        result.Needed = GetNeeded(visible, new(Result, 0, 0), result.Step.HalvingsX + Halvings, result.Step.HalvingsY + Halvings);
+        result.Needed = GetNeeded(visible, new(Result, 0, 0), result.Step.HalvingsX + Halvings, result.Step.HalvingsY + Halvings, result.Step.IsFast);
         result.LastReader = passes.Length;
         for (var i = passes.Length - 1; i > 0; i--)
         {
@@ -1657,39 +1657,36 @@ internal sealed class FilterPlan
                 pixels = Inflate(pixels, reader.Step.Reach);
                 break;
             case FilterStepKind.Points:
-                pixels = reader.IsTurned ? Rect32.Intersect(GetTurned(pixels, _turnBack), _end) : GetNeeded(pixels, read, pass.Step.HalvingsX, pass.Step.HalvingsY);
+                pixels = reader.IsTurned ? Rect32.Intersect(GetTurned(pixels, _turnBack), _end) : GetNeeded(pixels, read, pass.Step.HalvingsX, pass.Step.HalvingsY, pass.Step.IsFast);
                 break;
         }
         pass.Needed = Rect32.Union(pass.Needed, pixels);
     }
 
     // The pixels of a picture that some pixels read, which can be halved and moved.
-    private static Rect32 GetNeeded(Rect32 pixels, FilterRead read, int halvingsX, int halvingsY)
+    private static Rect32 GetNeeded(Rect32 pixels, FilterRead read, int halvingsX, int halvingsY, bool isFast)
     {
-        var (left, right) = Get(pixels.Left, pixels.Right, read.ShiftX, halvingsX);
-        var (top, bottom) = Get(pixels.Top, pixels.Bottom, read.ShiftY, halvingsY);
+        var (left, right) = BlurPlan.GetPixelsOfUpsample(pixels.Left, pixels.Right, halvingsX, isFast, read.ShiftX);
+        var (top, bottom) = BlurPlan.GetPixelsOfUpsample(pixels.Top, pixels.Bottom, halvingsY, isFast, read.ShiftY);
         return Limit(left, top, right, bottom);
-
-        // The spline reads four pixels. Without a halving, a place between two pixels reads both.
-        static (long First, long End) Get(int first, int end, double shift, int halvings) => halvings == 0
-            ? ((long)Math.Floor(first - shift), (long)Math.Ceiling(end - shift))
-            : ((long)Math.Floor(Math.ScaleB(first + 0.5 - shift, -halvings) - 0.5) - 1, (long)Math.Floor(Math.ScaleB(end - 0.5 - shift, -halvings) - 0.5) + 3);
     }
 
     // The pixels that can get a color from a picture. This is the way back.
-    private static Rect32 GetReached(Rect32 pixels, FilterRead read, int halvingsX, int halvingsY)
+    private static Rect32 GetReached(Rect32 pixels, FilterRead read, in FilterStep step)
     {
         if (pixels.IsEmpty)
         {
             return default;
         }
-        var (left, right) = Get(pixels.Left, pixels.Right, read.ShiftX, halvingsX);
-        var (top, bottom) = Get(pixels.Top, pixels.Bottom, read.ShiftY, halvingsY);
+        var (left, right) = Get(pixels.Left, pixels.Right, read.ShiftX, step.HalvingsX, step.IsFast);
+        var (top, bottom) = Get(pixels.Top, pixels.Bottom, read.ShiftY, step.HalvingsY, step.IsFast);
         return Limit(left, top, right, bottom);
 
-        static (long First, long End) Get(int first, int end, double shift, int halvings) => halvings == 0
+        static (long First, long End) Get(int first, int end, double shift, int halvings, bool isFast) => halvings == 0
             ? ((long)Math.Floor(first + shift), (long)Math.Ceiling(end + shift))
-            : ((long)Math.Floor(Math.ScaleB(first - 1.5, halvings) - 0.5 + shift), (long)Math.Ceiling(Math.ScaleB(end + 1.5, halvings) + 0.5 + shift));
+            : isFast
+                ? ((long)Math.Floor(Math.ScaleB(first - 0.5, halvings) + 0.5 + shift), (long)Math.Ceiling(Math.ScaleB(end + 0.5, halvings) - 0.5 + shift))
+                : ((long)Math.Floor(Math.ScaleB(first - 1.5, halvings) - 0.5 + shift), (long)Math.Ceiling(Math.ScaleB(end + 1.5, halvings) + 0.5 + shift));
     }
 
     // The same for some pixels of a picture that a pass reads.
@@ -1700,7 +1697,7 @@ internal sealed class FilterPlan
         {
             _ when IsBelow(read.Pass) => s_everywhere, // The pixels at the edge go on beyond it
             FilterStepKind.Halve => BlurPlan.Halve(pixels, pass.Step.HalvingsX > step.HalvingsX, pass.Step.HalvingsY > step.HalvingsY, pass.Step.IsFast),
-            FilterStepKind.Points => pass.IsTurned ? GetTurned(pixels, _turn) : GetReached(pixels, read, step.HalvingsX, step.HalvingsY),
+            FilterStepKind.Points => pass.IsTurned ? GetTurned(pixels, _turn) : GetReached(pixels, read, step),
             _ => Inflate(pixels, pass.Step.Reach),
         };
     }

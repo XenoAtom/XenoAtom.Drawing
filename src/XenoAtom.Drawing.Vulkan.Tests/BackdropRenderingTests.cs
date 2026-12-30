@@ -99,6 +99,35 @@ public sealed class BackdropRenderingTests
     }
 
     [TestMethod]
+    [DataRow(PainterKind.Gpu, BlurQuality.Fast)]
+    [DataRow(PainterKind.Cpu, BlurQuality.Fast)]
+    [DataRow(PainterKind.Gpu, BlurQuality.Exact)]
+    [DataRow(PainterKind.Cpu, BlurQuality.Exact)]
+    public void SlantedBackdrop_RepeatsInputPixelsBeforeBothPasses(PainterKind kind, BlurQuality quality)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var matrix = new Matrix3x2F64(1, 1, 0, 1, 0, 0);
+        foreach (var blur in (double[])[2, 12])
+        {
+            // Moving the left edge into the picture adds 64 copies of the black pixel at the edge.
+            var edge = Draw(0);
+            var extended = Draw(64);
+            for (var x = 0; x < 12; x++)
+            {
+                var i = Width * (Height / 2) + x;
+                Assert.AreEqual(extended[i + 64].X, edge[i].X, 0.001f, $"Blur {blur}, column {x}");
+            }
+
+            Vector4[] Draw(int offset) => painter.Draw(recorder =>
+            {
+                recorder.FillRect(s_view, Colors.Black);
+                recorder.FillRect(new(1 + offset, 0, Width, Height), Colors.White);
+                recorder.DrawBackdrop(new RectF64(-500, -500, 500, 500), new Backdrop { Blur = blur, BlurQuality = quality }, matrix);
+            });
+        }
+    }
+
+    [TestMethod]
     [DataRow(PainterKind.GpuWithDepth)]
     [DataRow(PainterKind.Cpu)]
     public void SlantedBackdrops_AreCloseToTheConvolution(PainterKind kind)

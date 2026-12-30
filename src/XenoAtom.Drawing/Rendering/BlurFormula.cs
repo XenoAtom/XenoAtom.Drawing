@@ -11,9 +11,10 @@ namespace XenoAtom.Drawing;
 /// size back at the end. Each of these steps is a small blur too: the variances of all steps are added, and the blur in the middle gets what is left.
 /// </para>
 /// <para>
-/// To halve it, a pixel gets 1, 3, 3 and 1 eighths of four in each direction: the variance is 3/4. To make it larger, a cubic B-spline with the
+/// In exact mode, a pixel gets 1, 3, 3 and 1 eighths of four in each halved direction: the variance is 3/4. To make it larger, a cubic B-spline with the
 /// variance 1/3 of a small pixel reads four of them. With a deviation of at least <see cref="MinDeviation"/> between them, each direction is wrong by
-/// less than one step of 255 in any picture, and by less than a fifth of a step beside an edge.
+/// less than one step of 255 in any picture, and by less than a fifth of a step beside an edge. Fast mode averages pairs instead (variance 1/4)
+/// and enlarges with linear interpolation (variance 1/6).
 /// </para>
 /// <para>
 /// A <see cref="BlurEllipse"/> that lies across the pixels is a blur along the pixels, and one along a slanted line. The second one goes in the direction

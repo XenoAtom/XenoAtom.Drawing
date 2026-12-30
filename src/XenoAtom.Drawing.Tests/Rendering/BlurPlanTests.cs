@@ -133,17 +133,25 @@ public sealed class BlurPlanTests
     }
 
     [TestMethod]
-    public void UnboundedDeviationsAndVariances_HaveLimits()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void UnboundedDeviationsAndVariances_HaveLimits(bool isFast)
     {
         var ellipse = new BlurEllipse(double.NegativeInfinity, -double.MaxValue, 0.95);
         Assert.AreEqual(0, ellipse.X);
         Assert.AreEqual(0, ellipse.Y);
-        Assert.AreEqual(0, BlurFormula.GetReach(double.NegativeInfinity));
-        Assert.AreEqual(BlurFormula.GetHalvings(BlurFormula.MaxDeviation * BlurFormula.MaxDeviation), BlurFormula.GetHalvings(double.PositiveInfinity));
+        Assert.AreEqual(0, BlurFormula.GetReach(double.NegativeInfinity, isFast));
+        Assert.AreEqual(0, BlurFormula.GetReach(double.Epsilon, isFast));
+        var largest = BlurFormula.GetReach(BlurFormula.MaxDeviation, isFast);
+        Assert.AreEqual(largest, BlurFormula.GetReach(double.PositiveInfinity, isFast));
+        Assert.AreEqual(largest, BlurFormula.GetReach(double.NaN, isFast));
+        Assert.AreEqual(BlurFormula.GetHalvings(BlurFormula.MaxDeviation * BlurFormula.MaxDeviation, isFast), BlurFormula.GetHalvings(double.PositiveInfinity, isFast));
     }
 
     [TestMethod]
-    public void AnyEllipse_HasPlaceForItsTaps()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AnyEllipse_HasPlaceForItsTaps(bool isFast)
     {
         // One that is as thin as a line, or nearly along the pixels, is drawn as one along the pixels. This has fewer taps, so it needs more halvings.
         Span<(float Along, float Across, float Weight)> slanted = stackalloc (float, float, float)[BlurFormula.MaxSlantedTaps];
@@ -153,10 +161,10 @@ public sealed class BlurPlanTests
         {
             var correlation = i % 2 == 0 ? random.Next(-1.1, 1.1) : Math.Exp(random.Next(-40, 0));
             var ellipse = new BlurEllipse(Math.Exp(random.Next(-12, 12)), Math.Exp(random.Next(-12, 12)), correlation);
-            var (halvingsX, halvingsY) = BlurFormula.GetHalvings(ellipse);
+            var (halvingsX, halvingsY) = BlurFormula.GetHalvings(ellipse, isFast);
             for (var first = 0; first <= Math.Max(halvingsX, halvingsY); first++)
             {
-                var (rows, columns) = BlurFormula.GetPasses(ellipse, halvingsX, halvingsY, first);
+                var (rows, columns) = BlurFormula.GetPasses(ellipse, halvingsX, halvingsY, first, isFast);
                 var message = string.Create(CultureInfo.InvariantCulture, $"{ellipse.X}, {ellipse.Y}, {ellipse.Correlation}, first {first}");
                 Assert.AreEqual(ellipse.Correlation != 0, rows.Slope != 0 || columns.Slope != 0, message);
                 foreach (var pass in new[] { rows, columns })
@@ -300,7 +308,9 @@ public sealed class BlurPlanTests
             for (var j = 1; j < steps.Count; j++)
             {
                 ref readonly var step = ref steps.UnsafeGetRefAt(j);
-                Assert.IsTrue(step is { Pixels.IsEmpty: false, RepeatsEdge: true } && step.Pixels.Width <= Math.Max(target.Width, 10) && step.Pixels.Height <= Math.Max(target.Height, 10), $"{step.Pixels} for {target}");
+                var extra = step.Kind == FilterStepKind.BlurRows && ellipse.Correlation != 0 ? step.Reach : default;
+                Assert.IsTrue(step is { Pixels.IsEmpty: false, RepeatsEdge: true } && step.Pixels.Width <= Math.Max(target.Width, 10) + 2 * extra.Width
+                    && step.Pixels.Height <= Math.Max(target.Height, 10) + 2 * extra.Height, $"{step.Pixels} for {target}");
                 Assert.AreEqual(j == steps.Count - 1, step.Kind == FilterStepKind.Content);
             }
 
