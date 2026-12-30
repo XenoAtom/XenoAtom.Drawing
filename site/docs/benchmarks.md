@@ -5,87 +5,87 @@ title: Benchmarks
 
 **XenoAtom.Drawing is faster than Skia in most scenes, and its edges are more exact.**
 
-We draw 23 scenes with both libraries on three GPUs: dashboards, lists, editors, maps, effects and web pages. Skia has several renderers. The fast ones take 4 samples in each pixel. A slower one works out how much of the pixel a shape covers, as XenoAtom.Drawing always does.
+We compare 23 scenes on three GPUs. Two Skia renderers take 4 samples per pixel. The third estimates how much of each pixel a shape covers, as XenoAtom.Drawing does.
 
 | Compared with | Fastest Skia | Most exact Skia |
 | :--- | ---: | ---: |
 | Speed, same picture again | **1.6 to 2.2×** | **2.4 to 5.4×** |
-| Speed, everything changes | **1.1 to 1.6×** | **2.8 to 4.4×** |
-| Faster, share of the scenes | 57 to 91 % | 83 to 96 % |
+| Speed, changed or moving picture | **1.1 to 1.6×** | **2.8 to 4.4×** |
+| Faster, share of scenes per GPU and frame type | 57 to 91 % | 83 to 96 % |
 | Error at a curve (ours is **5.0**) | 17.8 or 20.5 | 10.8 |
 
-- **The speed** is the one of the median scene, on each of the three GPUs. At 2×, XenoAtom.Drawing needs half the time.
-- **The error** is the mean, in steps of 255. See [How exact the edges are](#how-exact-the-edges-are).
-- **Each scene takes less than 6 ms** with XenoAtom.Drawing, at 3072 × 2048 pixels. A display with 120 frames per second leaves 8.3 ms.
+- **Speed** is the median ratio across scenes on each GPU. At 2×, XenoAtom.Drawing needs half the time.
+- **Error** is the mean in steps of 255. See [How exact the edges are](#how-exact-the-edges-are).
+- **Every scene has a median time below 6 ms** with XenoAtom.Drawing at 3072 × 2048 pixels. At 120 frames per second, you have 8.3 ms per frame.
 
 > [!NOTE]
-> Before, this page showed Skia much too slow in five scenes with layers. Our benchmark did not tell Skia how large the layers are. Now it does, on all three GPUs.
+> Earlier results overstated Skia’s time in five scenes. We now give Skia the layer bounds on all three GPUs.
 
 ## Every scene against the fastest Skia
 
-![A dot chart of 23 scenes on three GPUs. In most of them XenoAtom.Drawing takes less time than the fastest Skia.](../img/benchmarks.svg)
+![XenoAtom.Drawing beats the fastest Skia in most of the 23 scenes on each GPU.](../img/benchmarks.svg)
 
-**A dot on the right means that XenoAtom.Drawing is faster.** The time is the one of the processor and of the GPU together.
+**To the right of 1×, XenoAtom.Drawing is faster.** We add processor and GPU times before choosing the fastest Skia renderer for each frame type and scene.
 
 | | Apple M4 Pro | GeForce RTX 4070 | Radeon RX 7600 XT |
 | :--- | ---: | ---: | ---: |
 | Faster, same picture again | 15 of 23 scenes | 21 of 23 | 19 of 23 |
 | Median, same picture again | 1.62× | 2.15× | 1.78× |
-| Faster, everything changes | 13 of 23 scenes | 20 of 23 | 19 of 23 |
-| Median, everything changes | 1.14× | 1.58× | 1.41× |
-| Our longest time, except first frames | 5.7 ms | 2.0 ms | 3.3 ms |
+| Faster, changed or moving picture | 13 of 23 scenes | 20 of 23 | 19 of 23 |
+| Median, changed or moving picture | 1.14× | 1.58× | 1.41× |
+| Our slowest scene after the first frame | 5.7 ms | 2.0 ms | 3.3 ms |
 
-**The gain is on the processor**, which prepares the frame. For the median scene, it is 4.0× to 4.4× as fast when the picture stays the same, and 2.3× to 3.0× when everything changes. The GPU alone takes longer than with Skia (0.70× to 0.91×), and draws more exact edges.
+**The gain comes from preparing the frame.** Against Skia’s best processor time per scene, the median speedup is 4.0× to 4.4× for repeats and 2.3× to 3.0× for changes or motion. Against Skia’s best GPU time alone, XenoAtom.Drawing is slower (0.70× to 0.91×).
 
 ## Where it is fast
 
-- **Many small layers.** Groups that fade and icons with a soft shadow share a few textures. 200 small groups are 4 to 7 times as fast, and 200 icons with a shadow 9 to 21 times.
-- **Static pictures.** Paths and glyphs stay cached on the GPU, so reusing an icon or a page of text costs very little.
-- **Many shapes that move.** 10,000 shapes that turn take less than a third of the time.
+- **Many small layers.** XenoAtom.Drawing draws 200 translucent groups 4 to 7 times as fast as Skia, and 200 icons with soft shadows 9 to 21 times as fast.
+- **Static pictures.** Drawing the same icons again is 4 to 9 times as fast.
+- **Moving shapes.** Drawing 10,000 shapes that turn takes less than a third of Skia’s time.
 
 ## Where Skia is faster
 
-Skia wins 31 of the 138 comparisons: each scene on each GPU, with a picture that stays or changes. **In 17 of these 31, only its renderers with 4 samples are faster.** Its most exact renderer is slower than XenoAtom.Drawing there.
+Skia wins 31 of 138 comparisons: 23 scenes on three GPUs, each repeated and changed. **In 17 of those 31, only Skia’s renderers with 4 samples win.**
 
-| Scenes | What is different |
+| Scene | When Skia wins |
 | :--- | :--- |
-| Many cards with wide shadows | XenoAtom.Drawing works out each pixel of a shadow. Skia stretches a small blurred picture, in 57 to 86 % of the time. Without a GPU and with a deviation of 8 pixels, a shadow of Skia is wrong by up to 14 steps of 255, and ours by up to 2 |
-| Slanted blurs when everything changes | Only the renderers with 4 samples are faster on Windows. With `BlurQuality.Fast`, the GPU time drops by 58 to 64 % |
-| Maps, dashboards and blurred glass, on the Apple M4 Pro | Only the renderers with 4 samples are faster, mostly when everything changes |
-| Web pages with many images, on the Apple M4 Pro and the Radeon | Mostly, only the renderers with 4 samples are faster |
-| A web page with animations that stand still, on the Apple M4 Pro and the Radeon | Only the renderers with 4 samples are faster on the Radeon |
-| Layers in layers, each as large as the window | Skia is faster, nearly always with exact edges too |
+| Shadows | On all three GPUs, even with exact edges. Skia takes 57 to 86 % of our time |
+| Nested layers | On all three GPUs. Exact edges also win except on the Radeon when the picture changes |
+| Slanted blur | Only with 4 samples: both frame types on the M4 Pro, changed pictures on the Windows GPUs |
+| Blurred window, dashboard, map and glass cards | Only on the M4 Pro with 4 samples. Except for the blurred window, only when the picture changes |
+| Web shop and web game | Only on the M4 Pro with 4 samples |
+| Web feed and web animations | On the M4 Pro even with exact edges, and on the Radeon only with 4 samples. For animations, only when they stand still |
 
 ## Fast blurs
 
-By default, every blur uses `BlurQuality.Exact`, which stays within one step of 255 of a Gaussian blur. Setting [`BlurQuality.Fast`](effects.md#blur) halves and enlarges with cheaper filters, as Skia does. The table shows the GPU time of XenoAtom.Drawing and the one-thread CPU time (in milliseconds, same picture again).
+Use [`BlurQuality.Fast`](effects.md#blur) for speed or keep the default, `BlurQuality.Exact`, for a closer match to a Gaussian blur. The table shows **exact / fast** in milliseconds for a repeated frame, on the GPU alone or one CPU thread.
 
-| Scene | RTX 4070 GPU, exact | RTX 4070 GPU, fast | RX 7600 XT GPU, exact | RX 7600 XT GPU, fast | Ryzen 9 9950X 1T, exact | Ryzen 9 9950X 1T, fast | Apple M4 1T, exact | Apple M4 1T, fast |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Soft icons | 0.17 | 0.14 | 0.37 | 0.25 | 25.4 | 17.4 | 24.3 | 17.6 |
-| Blurred window | 0.42 | 0.38 | 0.66 | 0.53 | 51.9 | 46.2 | 51.6 | 43.4 |
-| Slanted blur | 1.21 | 0.51 | 2.20 | 0.79 | 241.9 | 76.8 | 250.5 | 72.0 |
-| Glass cards | 0.51 | 0.47 | 0.73 | 0.61 | 43.0 | 39.0 | 41.4 | 38.5 |
-| Web animations | 0.37 | 0.34 | 0.65 | 0.51 | 51.8 | 48.7 | 47.1 | 46.9 |
+| Scene | RTX 4070 | RX 7600 XT | Ryzen 9 9950X | Apple M4 |
+| :--- | ---: | ---: | ---: | ---: |
+| Soft icons | 0.17 / 0.14 | 0.37 / 0.25 | 25.4 / 17.4 | 24.3 / 17.6 |
+| Blurred window | 0.42 / 0.38 | 0.66 / 0.53 | 51.9 / 46.2 | 51.6 / 43.4 |
+| Slanted blur | 1.21 / 0.51 | 2.20 / 0.79 | 241.9 / 76.8 | 250.5 / 72.0 |
+| Glass cards | 0.51 / 0.47 | 0.73 / 0.61 | 43.0 / 39.0 | 41.4 / 38.5 |
+| Web animations | 0.37 / 0.34 | 0.65 / 0.51 | 51.8 / 48.7 | 47.1 / 46.9 |
 
-On `Slanted blur`, `BlurQuality.Fast` is 1.78× as fast as Skia on one Ryzen thread (76.8 ms against 136.3 ms) and 3.72× as fast on one Apple M4 thread (72.0 ms against 268.2 ms).
+For the repeated slanted blur, fast mode cuts GPU time by 58 % on the GeForce and 64 % on the Radeon. It runs 1.78× as fast as Skia on the Ryzen (Skia: 136.3 ms) and 3.72× on the M4 (Skia: 268.2 ms).
 
 ## Without a GPU
 
-![A dot chart of 23 scenes on two CPUs, with one thread and with all threads. With all threads XenoAtom.Drawing is faster than Skia in every scene.](../img/benchmarks-cpu.svg)
+![With 10 threads on the M4 or 16 on the Ryzen, XenoAtom.Drawing beats single-threaded Skia in all 23 scenes.](../img/benchmarks-cpu.svg)
 
-Skia draws on one thread. XenoAtom.Drawing can use one or several. Each scene is drawn again and again, mixing sRGB numbers in both libraries with `BlurQuality.Exact`. A map without seams takes the place of `Slanted blur` here.
+Both libraries redraw the same 23 scenes. Skia uses one thread. XenoAtom.Drawing uses `BlurQuality.Exact` with one thread or several: 10 on the M4 and 16 on the Ryzen.
 
-| | Apple M4 (10 threads) | Ryzen 9 9950X (16 threads) |
+| | Apple M4 | Ryzen 9 9950X |
 | :--- | ---: | ---: |
-| Faster, one thread | 11 of 23 scenes | 19 of 23 |
-| Median, one thread | 0.98× | 1.32× |
-| Faster, all threads | 23 of 23 scenes | 23 of 23 |
-| Median, all threads | 4.85× | 8.71× |
+| Faster, one thread | 12 of 23 scenes | 19 of 23 |
+| Median, one thread | 1.07× | 1.32× |
+| Faster, multiple threads | 23 of 23 scenes | 23 of 23 |
+| Median, multiple threads | 4.92× | 8.71× |
 
 ## How exact the edges are
 
-We compare each pixel at an edge with its exact coverage, in steps of 255. **Smaller is better.** Each cell has the mean error and the largest one.
+On the M4 Pro, we compare each edge pixel with its exact coverage. Each cell shows **mean / maximum** error in steps of 255. Smaller is better.
 
 | On the GPU | XenoAtom.Drawing | Skia Graphite, exact edges | Skia Graphite, 4 samples | Skia Ganesh, 4 samples |
 | :--- | ---: | ---: | ---: | ---: |
@@ -100,7 +100,7 @@ We compare each pixel at an edge with its exact coverage, in steps of 255. **Sma
 
 ## All scenes
 
-The numbers of the GPU chart, against the fastest Skia. Above 1×, XenoAtom.Drawing is faster.
+These are the GPU chart ratios. We count wins before rounding.
 
 | Scene | Apple M4 Pro, same | GeForce RTX 4070, same | Radeon RX 7600 XT, same | Apple M4 Pro, changed | GeForce RTX 4070, changed | Radeon RX 7600 XT, changed |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -125,20 +125,18 @@ The numbers of the GPU chart, against the fastest Skia. Above 1×, XenoAtom.Draw
 | Web shop | 0.78× | 1.69× | 1.26× | 0.79× | 1.69× | 1.27× |
 | Web tables | 2.59× | 6.21× | 4.61× | 2.14× | 5.04× | 4.14× |
 | Web feed | 0.70× | 1.10× | 0.89× | 0.74× | 1.09× | 0.88× |
-| Web animations | 0.54× | 1.00× | 0.84× | 1.64× | 2.08× | 1.88× |
+| Web animations | 0.54× | 1.004× | 0.84× | 1.64× | 2.08× | 1.88× |
 | Web game | 0.92× | 1.36× | 1.13× | 0.93× | 1.44× | 1.17× |
 
 ## How we measure
 
-- **The size** is 3072 × 2048 pixels.
-- **The time** is a sum: the processor prepares and submits the frame, and the GPU draws it. In a program that draws frame after frame, the two can overlap.
-- **Skia** is SkiaSharp 4.159.0. We measure three renderers for the GPU: Ganesh with 4 samples, and Graphite with 4 samples or exact edges.
-- **Layers** get their bounds in Skia, which makes them fast. XenoAtom.Drawing finds the bounds by itself.
-- **The device** is the same for both on Windows. On the Mac, Skia uses Metal, and XenoAtom.Drawing uses Vulkan on top of Metal.
-- **Colors** mix as light does in XenoAtom.Drawing, and as sRGB numbers in Skia. Each library uses its default on the GPU. Without a GPU, both mix sRGB numbers.
+- **Time** combines the median time to prepare and submit a frame and the median time to draw it. These can overlap in an application.
+- **SkiaSharp 4.159.0** uses Ganesh with 4 samples, or Graphite with 4 samples or exact edges.
+- **On Windows**, both libraries use the same Vulkan device. On the Mac, Skia uses Metal and XenoAtom.Drawing uses Vulkan over Metal.
+- **Colors** mix in linear light on the GPU in XenoAtom.Drawing and as sRGB numbers in Skia. Without a GPU we use sRGB numbers for both.
 
-We measured the Apple M4 Pro GPU on 29 December 2026, with commit `010a7ced`, and the Windows GPUs and both CPUs (Ryzen 9 9950X and Apple M4) on 30 December 2026, with commit `f91e3ebc`. We used .NET 11, macOS 27.3 and Windows 11.
+We measured the M4 Pro GPU on 29 December 2026 (`010a7ced`), and the Windows GPUs and both CPUs on 30 December 2026 (`f91e3ebc`). We used .NET 11, macOS 27.3.1 and Windows 11.
 
-The scenes are part of the repository. [Run them on your computer](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/benchmarks.md), or read the [full reports](https://github.com/XenoAtom/XenoAtom.Drawing/tree/benchmark-reports) with the times of each frame.
+[Run the scenes](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/benchmarks.md) or browse the [benchmark reports](https://github.com/XenoAtom/XenoAtom.Drawing/tree/benchmark-reports).
 
 [Speed and memory](performance.md) explains how to keep your frames fast.
