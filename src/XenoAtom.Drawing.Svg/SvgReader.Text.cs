@@ -52,7 +52,7 @@ internal sealed partial class SvgReader
         return CreateNodes(pieces, null, viewport, bounds, ref next);
     }
 
-    /// <summary>Creates the nodes of the pieces in a group, up to the first piece that is not in it.</summary>
+    /// <summary>Creates the nodes of the pieces in a group, up to the first piece that is not in it. A group in it that is hidden has none, because a filter could fill it.</summary>
     private List<SvgNode> CreateNodes(List<Piece> pieces, Group? group, SizeF64 viewport, RectF64? bounds, ref int next)
     {
         using var level = _context.Enter();
@@ -75,9 +75,9 @@ internal sealed partial class SvgReader
                 nodes.Add(new() { Style = piece.Style, Viewport = viewport, Path = piece.Path, Glyphs = piece.Glyphs, GlyphTransform = piece.GlyphTransform, TextBounds = bounds });
                 next++;
             }
-            else
+            else if (CreateNodes(pieces, inner, viewport, bounds, ref next) is var children && children.Exists(static child => !child.IsPiece || SvgPainter.IsVisible(child.Style!)))
             {
-                nodes.Add(new() { Style = inner.Style, Viewport = viewport, TextBounds = bounds, Children = CreateNodes(pieces, inner, viewport, bounds, ref next) });
+                nodes.Add(new() { Style = inner.Style, Viewport = viewport, TextBounds = bounds, Children = children });
             }
         }
         return nodes;
@@ -150,7 +150,7 @@ internal sealed partial class SvgReader
             var turn = letter.Rotation == 0 ? Matrix3x2F64.Identity : Matrix3x2F64.CreateRotation(double.DegreesToRadians(letter.Rotation), new(place.X + run.Left, place.Y));
             var box = turn.TransformBounds(RectF64.FromSize(place.X + run.Left, place.Y - metrics.Ascent, run.Width, metrics.Ascent + metrics.Descent));
             bounds = bounds is { } other ? RectF64.Union(other, box) : box;
-            foreach (var (kind, owner) in format.Decorations)
+            foreach (var (kind, owner) in SvgPainter.IsVisible(letter.Style) ? format.Decorations : [])
             {
                 var (top, thickness) = kind switch
                 {
@@ -465,7 +465,8 @@ internal sealed partial class SvgReader
     /// <summary>Gets whether a part of a text has to be drawn as a group. Browsers ignore its transform.</summary>
     private static bool HasEffect(SvgStyle style)
         => (style.Has("opacity") && style.Get("opacity", 1.0, SvgText.TryParseShare) < 1) || (style.Has("clip-path") && style.GetText("clip-path") != "none")
-           || (style.Has("mask") && style.GetText("mask") != "none") || (style.Has("filter") && style.GetText("filter") != "none") || style.Has("mix-blend-mode") || style.Has("isolation");
+           || (style.Has("mask") && style.GetText("mask") != "none") || (style.Has("filter") && style.GetText("filter") != "none")
+           || (style.Has("mix-blend-mode") && SvgPainter.GetBlendMode(style) != BlendMode.SourceOver) || (style.Has("isolation") && SvgPainter.IsIsolated(style));
 
     private enum Decoration
     {

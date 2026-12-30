@@ -50,7 +50,7 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
         var (clip, mask) = (style.GetText("clip-path"), style.GetText("mask"));
 
         // The modes in a group with an effect do not see what is below the group
-        var isGroup = style.GetWord("isolation", "auto", "isolate") == "isolate" || ((clip != "none" || mask != "none" || style.GetText("filter") != "none") && HasBlendMode(node));
+        var isGroup = IsIsolated(style) || ((clip != "none" || mask != "none" || style.GetText("filter") != "none") && HasBlendMode(node));
         using var layer = opacity < 1 || mode != BlendMode.SourceOver || isGroup ? recorder.Layer(new LayerOptions { Opacity = opacity, BlendMode = mode }) : default;
         DrawClipped(node, style, clip, space, () => DrawMasked(node, mask, space, () => DrawFiltered(node, style, space)));
     }
@@ -68,7 +68,11 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
         DrawChildren(node, matrix);
     }
 
-    private static BlendMode GetBlendMode(SvgStyle style) => s_blendModes[style.GetWord("mix-blend-mode", ["normal", .. s_blendModes.Keys])];
+    /// <summary>Gets whether an element is a group for the modes in it, whatever else it has.</summary>
+    internal static bool IsIsolated(SvgStyle style) => style.GetWord("isolation", "auto", "isolate") == "isolate";
+
+    /// <summary>Gets how an element is mixed with what is below it.</summary>
+    internal static BlendMode GetBlendMode(SvgStyle style) => s_blendModes[style.GetWord("mix-blend-mode", ["normal", .. s_blendModes.Keys])];
 
     private bool HasBlendMode(SvgNode node)
     {

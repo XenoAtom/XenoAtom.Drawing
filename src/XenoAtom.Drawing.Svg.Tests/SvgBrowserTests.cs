@@ -248,16 +248,54 @@ public sealed class SvgBrowserTests
         Assert.AreEqual("00ffff", pixels.GetHex(11, 25));
     }
 
-    // In a clip only the shapes count, and a clip of a part cuts them
+    // The opacity and the filter of what is in a clip do not count, as the standard says. Edge draws a clip with a part of a text as a mask, with its opacity
     [TestMethod]
-    public void PartOfAText_InAClip()
+    [DataRow("opacity='0.2' filter='url(#g)'", "<text x='5 35' y='40'>HH</text>")]
+    [DataRow("clip-path='url(#c)'", "<text x='5' y='40'>H</text><text x='35' y='40' clip-path='url(#c)'>H</text>")]
+    public void PartOfAText_InAClip(string attribute, string expected)
     {
-        string Draw(string attribute) => $"<clipPath id='t'><text x='5' y='40' {TextStyle}>H<tspan x='35' {attribute}>H</tspan></text></clipPath><rect width='100' height='100' clip-path='url(#t)'/>";
-        AssertEqual(SvgFile.Draw(TextDefinitions + Draw("")), SvgFile.Draw(TextDefinitions + Draw("opacity='0.2' filter='url(#g)'")));
+        string Draw(string content) => $"{TextDefinitions}<clipPath id='t' {TextStyle}>{content}</clipPath><rect width='100' height='100' clip-path='url(#t)'/>";
+        AssertEqual(SvgFile.Draw(Draw(expected)), SvgFile.Draw(Draw($"<text x='5' y='40'>H<tspan x='35' {attribute}>H</tspan></text>")));
+    }
+
+    // A property with its usual value makes no group, which would cut the line and be above all that is before it
+    [TestMethod]
+    [DataRow("mix-blend-mode:normal")]
+    [DataRow("mix-blend-mode:initial")]
+    [DataRow("mix-blend-mode:unset")]
+    [DataRow("mix-blend-mode:bogus")]
+    [DataRow("isolation:auto")]
+    [DataRow("opacity:1;clip-path:none;mask:none;filter:none")]
+    public void PartOfAText_WithoutAnEffect(string properties)
+    {
+        string Draw(string attribute) => $"""
+            <text x='5' y='40' {TextStyle} text-decoration='underline'>H<tspan {attribute}>H</tspan></text>
+            <text x='5' y='90' {TextStyle}><tspan text-decoration='line-through' fill='red'>H</tspan><tspan dx='-30' fill='blue' {attribute}>H</tspan></text>
+            """;
+        CollectionAssert.AreEqual(SvgFile.Draw(Draw("")).Values, SvgFile.Draw(Draw($"style='{properties}'")).Values);
+    }
+
+    // Also not the flood of a filter, or a line of the text around it
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("opacity='0.6'")]
+    [DataRow("filter='url(#g)'")]
+    public void HiddenPartOfAText_DrawsNothing(string attribute)
+    {
+        var actual = SvgFile.Draw($"{TextDefinitions}<text x='5' y='40' {TextStyle} text-decoration='underline'>H<tspan x='35' visibility='hidden' {attribute}>H</tspan><tspan x='65'>H</tspan></text>");
+        AssertEqual(SvgFile.Draw($"<text x='5 65' y='40' {TextStyle} text-decoration='underline'>HH</text>"), actual);
+    }
+
+    [TestMethod]
+    public void HiddenPartOfAText_CanHaveAVisiblePart()
+    {
+        var actual = SvgFile.Draw($"<text x='5' y='40' {TextStyle}><tspan visibility='hidden' opacity='0.5'>H<tspan x='35' visibility='visible'>H</tspan></tspan></text>");
+        AssertEqual(SvgFile.Draw($"<text x='35' y='40' {TextStyle} opacity='0.5'>H</text>"), actual);
     }
 
     private static void AssertEqual(SvgFile.Pixels expected, SvgFile.Pixels actual)
-        => Assert.AreEqual(0, expected.Values.Zip(actual.Values).Count(static pair => Math.Abs(pair.First.A - pair.Second.A) > 2 || Math.Abs(pair.First.R - pair.Second.R) > 2));
+        => Assert.AreEqual(0, expected.Values.Zip(actual.Values).Count(static pair => Math.Abs(pair.First.A - pair.Second.A) > 2 || Math.Abs(pair.First.R - pair.Second.R) > 2
+            || Math.Abs(pair.First.G - pair.Second.G) > 2 || Math.Abs(pair.First.B - pair.Second.B) > 2));
 
     // The rest of the file is still there
     [TestMethod]

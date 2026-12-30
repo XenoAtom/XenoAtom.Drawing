@@ -362,7 +362,7 @@ internal sealed partial class SvgPainter
     /// <summary>Gets the rule of a shape. The outlines of glyphs always have the one of their font.</summary>
     private static FillRule GetRule(SvgNode node, SvgStyle style, string name) => !node.IsPiece && style.GetWord(name, "nonzero", "evenodd") == "evenodd" ? FillRule.EvenOdd : FillRule.NonZero;
 
-    private static bool IsVisible(SvgStyle style) => style.GetWord("visibility", "visible", "hidden", "collapse") == "visible";
+    internal static bool IsVisible(SvgStyle style) => style.GetWord("visibility", "visible", "hidden", "collapse") == "visible";
 
     /// <summary>An element whose content is being drawn, with those around it.</summary>
     private sealed record OpenElement(SvgElement Element, OpenElement? Outside);
