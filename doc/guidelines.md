@@ -67,6 +67,8 @@ Check dimensions and products before allocating or indexing. Test empty, infinit
 
 If a feature adds work, account for it in `WorkLimiter` and the limits of both renderers. A work limit must make the same cut with a warm cache, a cold cache or a partial redraw. Report missing content in `OmittedBy` and lower quality in `ReducedBy`. Verify that a later ordinary draw still works.
 
+Never wait for another thread with `Thread.Yield`, `Thread.Sleep(0)` or `SpinWait.SpinOnce` in a frame. On a busy computer they can give the processor away for a time slice, 10 ms on macOS, though the other thread is done after a microsecond. Spin with `Thread.SpinWait` for about as long as the work takes, then sleep until a signal, as [SharedWork](../src/XenoAtom.Drawing/Helpers/SharedWork.cs) does. Windows is an exception: there a wait can call other code of the program. The benchmark `pace` shows late frames.
+
 Check cancellation inside long loops. Wait for every worker that can write to the target before returning. [FrameCancellationTests](../src/XenoAtom.Drawing.Tests/Rendering/FrameCancellationTests.cs) stops a frame at successive checks and uses the renderer again.
 
 For a new recorded property, follow it through replay, comparison, work limits, both renderers and [the messages between processes](../src/XenoAtom.Drawing/Processes). Test a round trip with a value other than the default. A missing field can otherwise pass every test.

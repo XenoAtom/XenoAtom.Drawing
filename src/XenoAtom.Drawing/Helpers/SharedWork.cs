@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 
 namespace XenoAtom.Drawing.Helpers;
@@ -9,7 +10,7 @@ namespace XenoAtom.Drawing.Helpers;
 /// <summary>Work in chunks that several threads do together: the one that asks for it, and some of the thread pool.</summary>
 /// <remarks>
 /// The thread that asks works too, so a busy thread pool makes it slower, but does not stop it. No thread stays alive for this, and once there are enough
-/// helpers, nothing is allocated. One thread at a time can ask. A helper that the pool has not started when all is done does not keep the work in memory.
+/// helpers, nothing is allocated, except by the first sleep of another thread that asks. One thread at a time can ask. A helper that the pool has not started when all is done does not keep the work in memory.
 /// </remarks>
 /// <param name="maxHelpers">How many threads can help the one that asks.</param>
 /// <param name="costPerHelper">How much work there must be for each of them.</param>
@@ -18,15 +19,27 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
     /// <summary>The work for which it is worth to wake up a thread: about 50 µs. The unit is 10 ns.</summary>
     public const int DefaultCostPerHelper = 5000;
 
+    // Added to the number of chunks that are not done while the thread that asked sleeps. It is the sign, so no number of chunks looks like it.
+    private const int IsAsleep = int.MinValue;
+
+    // More than most chunks take: 50 µs. A busy system can wake up a thread many milliseconds after its signal, so it is worth to sleep only when a helper has been
+    // stopped, or has a long chunk.
+    private static readonly long s_timeBeforeSleep = Stopwatch.Frequency / 20_000;
+
     public FrameCancellation? Cancellation { get; set; }
 
     private Helper[] _helpers = [];
+
+    // Wakes up the thread that asked. Null until there are helpers, and on Windows.
+    private AutoResetEvent? _end;
     private Exception? _exception;
     private int _chunkCount;
 
     // The chunks that nobody has taken yet. Below 0, there is nothing to do, and no other field is safe to read.
     private int _waitingChunks;
-    private int _finishedChunks;
+
+    // The chunks that are not done, and IsAsleep. Both are one number, so who does the last chunk knows for sure whether to wake up the thread that asked.
+    private int _unfinishedChunks;
 
     /// <summary>Gets or sets how many threads can help the one that asks.</summary>
     public int MaxHelpers { get; set; } = maxHelpers;
@@ -61,7 +74,7 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
             AddHelpers(helperCount);
         }
         _exception = null;
-        _finishedChunks = 0;
+        _unfinishedChunks = chunkCount;
         _chunkCount = chunkCount;
 
         // From here on, everything belongs to who takes a chunk, also to a thread that is late from the last time.
@@ -71,20 +84,7 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
             _helpers[i].Start(this);
         }
         TakeChunks(worker: 0);
-
-        // The helpers finish their last chunks, which are short. SpinWait alone would also call Thread.Sleep(0), and the first sleep of a thread allocates.
-        var wait = new SpinWait();
-        while (Volatile.Read(ref _finishedChunks) < chunkCount)
-        {
-            if (wait.NextSpinWillYield)
-            {
-                Thread.Yield();
-            }
-            else
-            {
-                wait.SpinOnce();
-            }
-        }
+        WaitForHelpers();
 
         // All chunks are done, also if one has failed. This waits for no helper: one that starts now finds no work, or no chunk.
         for (var i = 0; i < helperCount; i++)
@@ -100,6 +100,11 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
 
     private void AddHelpers(int count)
     {
+        if (_end is null && !OperatingSystem.IsWindows())
+        {
+            _end = new(false);
+            WaitForSignal(milliseconds: 0); // The first wait of a thread allocates. So it is this one, and not one in a later frame.
+        }
         var helpers = new Helper[count];
         _helpers.CopyTo(helpers);
         for (var i = _helpers.Length; i < count; i++)
@@ -126,12 +131,83 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
                     Interlocked.CompareExchange(ref _exception, exception, null);
                     // Count the untaken chunks with this one. The caller still waits for every chunk already claimed.
                     var skipped = Interlocked.Exchange(ref _waitingChunks, 0);
-                    Interlocked.Add(ref _finishedChunks, 1 + Math.Max(0, skipped));
+                    Finish(1 + Math.Max(0, skipped));
                     return;
                 }
                 Interlocked.Exchange(ref _exception, exception);
             }
-            Interlocked.Increment(ref _finishedChunks);
+            Finish(1);
+        }
+    }
+
+    private void Finish(int chunkCount)
+    {
+        if (Interlocked.Add(ref _unfinishedChunks, -chunkCount) == IsAsleep)
+        {
+            _end!.Set();
+        }
+    }
+
+    // Thread.Yield, Thread.Sleep(0), and SpinWait.SpinOnce, which calls them, give the processor to other programs. On a busy computer it comes back after a time
+    // slice: 10 ms on macOS, also when the helpers are done after a microsecond. That is more than a frame.
+    private void WaitForHelpers()
+    {
+        if (Volatile.Read(ref _unfinishedChunks) == 0)
+        {
+            return;
+        }
+        var start = Stopwatch.GetTimestamp();
+        do
+        {
+            Thread.SpinWait(8);
+            if (Volatile.Read(ref _unfinishedChunks) == 0)
+            {
+                return;
+            }
+        }
+        while (Stopwatch.GetTimestamp() - start < s_timeBeforeSleep);
+
+        if (OperatingSystem.IsWindows())
+        {
+            // The thread of a window often is in a single-threaded apartment. There, each wait of .NET can call other code of the program, which could draw with the
+            // same renderer in the middle of this frame.
+            while (Volatile.Read(ref _unfinishedChunks) != 0)
+            {
+                Thread.Yield();
+            }
+            return;
+        }
+
+        // If the last chunk was done just before this, there is no signal.
+        if (Interlocked.Add(ref _unfinishedChunks, IsAsleep) != IsAsleep)
+        {
+            WaitForSignal(Timeout.Infinite);
+        }
+    }
+
+    // Nothing may end this wait too early, because the helpers still use what belongs to the caller. An interruption is for the next wait of the caller. A
+    // SynchronizationContext can ask to do the waits of its thread itself: it could throw an exception, or call other code of the program.
+    private void WaitForSignal(int milliseconds)
+    {
+        var context = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        var isInterrupted = false;
+        while (true)
+        {
+            try
+            {
+                _end!.WaitOne(milliseconds);
+                break;
+            }
+            catch (ThreadInterruptedException)
+            {
+                isInterrupted = true;
+            }
+        }
+        SynchronizationContext.SetSynchronizationContext(context);
+        if (isInterrupted)
+        {
+            Thread.CurrentThread.Interrupt();
         }
     }
 

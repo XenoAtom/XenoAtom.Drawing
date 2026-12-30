@@ -1,3 +1,4 @@
+using System.Globalization;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Running;
@@ -42,6 +43,8 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 // dotnet run -c Release -- canvas           a DrawingSurface in each blend space, with 8 and 16 bits: a stroke, a frame that shows it, and pixels that are written
 //                                           and read, with a GPU and with one thread
 // dotnet run -c Release -- statistics       what it costs to count what a frame does, and to measure the time of the GPU. Names of scenes can follow
+// dotnet run -c Release -- pace             small frames 120 times in a second beside busy threads: which ones come late with one thread, and with helpers.
+//                                           --load 20 is the number of the busy threads, --curves 1 the size of a frame, and --seconds 50 the time
 // dotnet run -c Release -- expensive [gpu] [cpu] [cpu1]   pictures that are made to be slow, each in a process of its own and with the limit that the docs suggest for
 //                                           a page of a stranger: how long a frame takes, and what a unit of work costs. It ends after ten minutes at most. cpu1 has
 //                                           one thread. Names of pictures can follow, or --part 1/4 for a quarter of them. With --grow before the renderers, a
@@ -174,6 +177,19 @@ if (args is ["motion", .. var motionArguments])
 if (args is ["statistics", .. var countedScenes])
 {
     StatisticsStudy.Run(countedScenes);
+    return 0;
+}
+
+if (args is ["pace", .. var paceArguments])
+{
+    PaceStudy.Run(paceArguments);
+    return 0;
+}
+
+// Only for the study of the pace, which starts it
+if (args is ["busy", var busyThreads])
+{
+    PaceStudy.KeepBusy(int.Parse(busyThreads, CultureInfo.InvariantCulture));
     return 0;
 }
 
