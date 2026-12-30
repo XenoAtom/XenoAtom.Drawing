@@ -120,21 +120,19 @@ If the whole frame may mix as a browser does, set its [`BlendSpace`](rendering.m
 Bitmap likeABrowser = recorder.ToBitmap(new Size32(640, 360), new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb });
 ```
 
-If only the file should, draw it as a [`PictureImage`](live-images.md#a-picture-as-an-image) with as many pixels as it covers on the screen:
+If only the file should, draw it in a [layer](layers.md#the-colors-of-a-browser) with this `BlendSpace`:
 
 ```csharp
 SvgPicture file = SvgPicture.Load("card.svg");
-var pixels = new Size32((int)Math.Ceiling(card.Width * scaleOfTheScreen), (int)Math.Ceiling(card.Height * scaleOfTheScreen));
-var image = new PictureImage(file.Picture, new RectF64(PointF64.Zero, file.Size), pixels)
+using (recorder.Layer(new LayerOptions { BlendSpace = BlendSpace.EncodedSrgb }))
 {
-    BlendSpace = BlendSpace.EncodedSrgb,
-};
-recorder.DrawImage(image, card);
+    recorder.Draw(file.Picture, Matrix3x2F64.CreateFromRects(new RectF64(PointF64.Zero, file.Size), card));
+}
 ```
 
-- **Keep the image** while its size on the screen stays the same. The renderer draws it once and keeps its pixels, 8 bytes for each.
-- **Make a new one for another size.** The old one is drawn enlarged until then, and looks soft.
+- **It stays sharp at any size,** as without the layer.
 - **What lies below the file still mixes as the frame does.** So a shadow at the edge of a transparent file is a bit different than in a browser.
+- **For a file that takes long to draw,** a [`PictureImage`](live-images.md#a-picture-as-an-image) has a `BlendSpace` too. It keeps its pixels between frames.
 
 ## Large sizes
 

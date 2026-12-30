@@ -81,6 +81,18 @@ A plane draws a picture onto a page and projects it. [PlaneSpace](../src/XenoAto
 
 `PaintTable` prepares the data for each paint. A gradient has its own interpolation space. `GradientPieces` describes the colors along it with short polynomials that both renderers evaluate.
 
+**A layer can have a `BlendSpace` of its own.** Its content and its filter then work with the numbers of this space. The last step of the layer turns them into the ones around it, as a filter that changes each pixel. `ColorMixing` has what decides these numbers, and each page of `LayerPlan` belongs to one of them. So on the GPU, such a layer needs a page of 8 bytes per pixel and one draw, as each layer, and no additional pass. Without a GPU, it needs a picture of its own, where a plain layer can stay in the cell. All other layers keep their shaders and their paths. If the space is the one around the layer, the renderer ignores it.
+
+**Why is the finished layer not mixed in its own space?** A browser also mixes the transparent edge of a page in sRGB with what is below it. For that, the last step would have to read what is below the layer. On the GPU, this ends the pass, copies these pixels and starts a new pass. A tile-based GPU then stores and loads its tiles again. A target that is drawn directly would need a working texture of 8 bytes per pixel too. The blend mode `Overlay` already works this way, so it shows the price. This is the time of the GPU for a frame on an Apple M4 Pro, in milliseconds, with the number of passes:
+
+| Layers | Plain | With a space of their own | With a last step that reads |
+| :--- | ---: | ---: | ---: |
+| 200 small ones beside each other | 0.21 (2) | 0.27 (2) | 0.67 (3) |
+| 40 that lie on each other | 0.17 (2) | 0.18 (2) | 4.22 (81) |
+| One as large as the window | 0.25 (2) | 0.50 (2) | 0.91 (3) |
+
+This is too much for soft edges alone. A picture that has its own background needs no such step, and a whole frame can mix as a browser does.
+
 On the GPU, `TargetPlan` chooses between blending directly into the target and using a working texture. For example, an sRGB attachment blends in linear light. A plain 8-bit attachment needs a conversion for that. `OutputPass` handles conversions for the display, including wide gamut and HDR.
 
 ## Text

@@ -67,6 +67,8 @@ In **linear light**, white at half opacity over black gives half the light of wh
 
 ![Pairs of colors and soft lights mixed in different spaces](../img/gallery/color-mixing.png)
 
+If only a part of the picture should mix this way, use a [layer](layers.md#the-colors-of-a-browser) with a `BlendSpace`.
+
 For a Display P3 canvas, you can mix the numbers of Display P3 with `EncodedDisplayP3`. Images still scale in linear light. A [gradient](paints.md) has its own `Interpolation`.
 
 **Many low-opacity strokes** can disappear when the GPU rounds each draw to 8 bits. Set `IsPrecise = true` to blend in floating point first, at the cost of more time and memory. `BitmapRenderer` already blends in floats.
