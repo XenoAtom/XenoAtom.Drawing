@@ -29,11 +29,21 @@ public sealed class RenderOptionsTests
         var options = new RenderOptions
         {
             Transform = Matrix3x2F64.Identity, Background = null, Area = PixelArea.Everything, BlendSpace = BlendSpace.Linear, TextWeightCorrection = 1, IsSmallTextFitted = true,
-            SubpixelOrder = SubpixelOrder.None, IsPrecise = false,
+            SubpixelOrder = SubpixelOrder.None, BlurQuality = BlurQuality.Exact, IsPrecise = false,
         };
         Assert.IsTrue(options == default);
         Assert.IsFalse(options != default);
         Assert.AreEqual(default(RenderOptions).GetHashCode(), options.GetHashCode());
+
+        // BlurQuality changes equality and normalizes unknown enum values to Exact.
+        var fast = new RenderOptions { BlurQuality = BlurQuality.Fast };
+        Assert.AreNotEqual(default, fast);
+        Assert.AreEqual(fast, new RenderOptions { BlurQuality = BlurQuality.Fast });
+        Assert.AreEqual(BlurQuality.Exact, new RenderOptions { BlurQuality = (BlurQuality)2 }.BlurQuality);
+        Assert.AreEqual(BlurQuality.Exact, new LayerOptions { BlurQuality = (BlurQuality)2 }.BlurQuality);
+        Assert.AreEqual(BlurQuality.Exact, new Backdrop { BlurQuality = (BlurQuality)2 }.BlurQuality);
+        Assert.AreEqual(BlurQuality.Exact, new BlurFilter(4) { Quality = (BlurQuality)2 }.Quality);
+        Assert.AreEqual(BlurQuality.Exact, new DropShadowFilter(default, 4, Colors.Black) { Quality = (BlurQuality)2 }.Quality);
 
         // A matrix with NaN is equal to itself. Otherwise a dictionary would never find it again.
         options = new() { Transform = Matrix3x2F64.CreateScale(double.NaN) };

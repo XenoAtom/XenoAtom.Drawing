@@ -37,11 +37,11 @@ internal sealed partial class FrameBuilder
         var (plan, firstPass, openPlanSize) = (BeginPlan(), _passes.Count, _openPlanSize);
         var around = _clips[clip].Pixels;
         _allPixels.Clear();
-        if (visible != use.Pixels && plan.TryBuild(graph, numbers, layer.Bounds, layer.ClipReach, effects, use.Pixels.Offset(back), around.Offset(back), matrix, canTurn, limits, BlendSpace, IsClipped))
+        if (visible != use.Pixels && plan.TryBuild(graph, numbers, layer.Bounds, layer.ClipReach, effects, use.Pixels.Offset(back), around.Offset(back), matrix, canTurn, limits, BlendSpace, IsClipped, _blurQuality))
         {
             KeepAllPixels(plan);
         }
-        if (plan.TryBuild(graph, numbers, layer.Bounds, layer.ClipReach, effects, visible.Offset(back), GetVisible(around).Offset(back), matrix, canTurn, limits, BlendSpace, IsClipped))
+        if (plan.TryBuild(graph, numbers, layer.Bounds, layer.ClipReach, effects, visible.Offset(back), GetVisible(around).Offset(back), matrix, canTurn, limits, BlendSpace, IsClipped, _blurQuality))
         {
             SetAllPixels(plan);
             AddPlacesOfPasses(plan);
@@ -111,11 +111,11 @@ internal sealed partial class FrameBuilder
         _planeToTarget = below.PlaneToTarget;
         ChangeMixing(below.Mixing);
         _allPixels.Clear();
-        if (!graph.Pictures.IsEmpty && plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), area, below.Halvings, below.Matrix, limits, BlendSpace, IsClipped))
+        if (!graph.Pictures.IsEmpty && plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), area, below.Halvings, below.Matrix, limits, BlendSpace, IsClipped, _blurQuality))
         {
             KeepAllPixels(plan);
         }
-        if (TryEndSamples(below) && plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), visible, below.Halvings, below.Matrix, limits, BlendSpace, IsClipped)
+        if (TryEndSamples(below) && plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), visible, below.Halvings, below.Matrix, limits, BlendSpace, IsClipped, _blurQuality)
             && TryFinishBelow(plan, graph, numbers, below, out var needsCopy) && TryReserveSteps(plan.Passes.Length - (needsCopy ? 0 : 1), plan.Passes.Length))
         {
             _reducedBy |= plan.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
@@ -332,6 +332,10 @@ internal sealed partial class FrameBuilder
             var way = place.Way + wayOfTile;
             var filter = CreateFilter(step, source.Place.Way, step.HalvingsX, step.HalvingsY, new(way.Width + read.ShiftX, way.Height + read.ShiftY));
             filter.Step = new(IsMixed(read.ShiftX, step.HalvingsX) ? 1 : 0, IsMixed(read.ShiftY, step.HalvingsY) ? 1 : 0);
+            if (step.IsFast && (step.HalvingsX > 0 || step.HalvingsY > 0))
+            {
+                filter.Reserved0 = (uint)GpuFilterColors.FastBlur;
+            }
             return filter;
         }
 

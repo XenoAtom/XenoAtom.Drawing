@@ -544,7 +544,7 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             plan.CheckContinuation(framebuffer);
         }
-        _lastTarget = (target, new() { BlendSpace = options.BlendSpace, SubpixelOrder = options.SubpixelOrder, Background = options.Background, ContinuesTarget = options.ContinuesTarget, IsPrecise = options.IsPrecise, Output = options.Output }, surface);
+        _lastTarget = (target, new() { BlendSpace = options.BlendSpace, SubpixelOrder = options.SubpixelOrder, Background = options.Background, ContinuesTarget = options.ContinuesTarget, IsPrecise = options.IsPrecise, BlurQuality = options.BlurQuality, Output = options.Output }, surface);
 
         var view = new Rect32(0, 0, (int)framebuffer.Width, (int)framebuffer.Height);
         var area = options.ContinuesTarget && blends ? content.GetWrites(options.Transform, view) : options.Area.Intersect(view);
@@ -558,7 +558,7 @@ public sealed partial class VulkanRenderer : IDisposable
         var isComplete = IsEverything(area, view);
 
         // A backdrop also reads what is around the area. That is drawn again, but it does not get to the target.
-        var areaToDraw = isComplete ? area : BackdropArea.GetAreaToDraw(content, options.Transform, area, view);
+        var areaToDraw = isComplete ? area : BackdropArea.GetAreaToDraw(content, options.Transform, area, view, blurQuality: options.BlurQuality);
 
         // A caret on a glass panel draws the whole panel again, but this is still a small area.
         var extent = options.GetExtent(area, view.Size, IsEverything(areaToDraw, view));
@@ -674,6 +674,7 @@ public sealed partial class VulkanRenderer : IDisposable
 
         var hasSubpixels = HasSubpixels(options, plan);
         var text = new TextOptions(options.TextWeightCorrection, new(hasSubpixels ? options.TextOrder : SubpixelOrder.None, options.IsSmallTextFitted));
+        var blurQuality = options.BlurQuality;
 
         // It replaces what is in the target: at the beginning, by the clear of the pass or as a part of the picture, or in the conversion.
         Vector4? background = options.Background is { } color ? FrameBuilder.GetValues(color, plan.BlendSpace, plan.IsClipped) : null;
@@ -794,7 +795,7 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             try
             {
-                _frame.Build(content, matrix, view, hasDepth, plan.BlendSpace, plan.IsClipped, plan.DitheredBits, text, areaToDraw, backgroundOfPicture, skipsFirst, plan.EffectiveHeadroom, hasSharpEdges);
+                _frame.Build(content, matrix, view, hasDepth, plan.BlendSpace, plan.IsClipped, plan.DitheredBits, text, areaToDraw, backgroundOfPicture, skipsFirst, plan.EffectiveHeadroom, hasSharpEdges, blurQuality);
             }
             catch
             {

@@ -93,8 +93,17 @@ internal readonly record struct PictureLayerStyle(bool IsSeamless, BlendMode Ble
 /// <param name="Color">The color of all pixels, or null for their own ones.</param>
 internal readonly record struct PictureLayerFilter(double Deviation, int Matrix, Color? Color)
 {
+    private readonly byte _blurQuality;
+
     /// <summary>Whether it has <see cref="LayerOptions.IsLuminanceMask"/>, which changes the pixels after the matrix and before the color.</summary>
     public bool IsLuminanceMask { get; init; }
+
+    /// <summary>How the blur balances speed against exactness, or null to inherit from <see cref="RenderOptions.BlurQuality"/>.</summary>
+    public BlurQuality? BlurQuality
+    {
+        get => _blurQuality == 0 ? null : (BlurQuality)(_blurQuality - 1);
+        init => _blurQuality = value is { } quality ? (byte)(quality.Normalize() + 1) : (byte)0;
+    }
 
     /// <summary>
     /// How many numbers a graph has in the picture before the ones of its steps: the index of the <see cref="FilterGraph"/> among the objects, and where the
@@ -123,7 +132,22 @@ internal readonly record struct PictureLayerFilter(double Deviation, int Matrix,
     /// the bounds of the layer or of the backdrop.
     /// </remarks>
     /// <param name="matrix">Moves the picture to pixels.</param>
-    public Size32 GetReach(in Matrix3x2F64 matrix) => Deviation > 0 ? BlurFormula.GetReach(BlurEllipse.Create(Deviation, matrix)) : default;
+    /// <param name="blurQuality">The blur quality of the frame, or <see langword="null"/> for the upper bound across all qualities.</param>
+    public Size32 GetReach(in Matrix3x2F64 matrix, BlurQuality? blurQuality = Drawing.BlurQuality.Exact)
+    {
+        if (!(Deviation > 0))
+        {
+            return default;
+        }
+        var ellipse = BlurEllipse.Create(Deviation, matrix);
+        if ((BlurQuality ?? blurQuality) is { } quality)
+        {
+            return BlurFormula.GetReach(ellipse, quality == Drawing.BlurQuality.Fast);
+        }
+        var exact = BlurFormula.GetReach(ellipse, isFast: false);
+        var fast = BlurFormula.GetReach(ellipse, isFast: true);
+        return new(Math.Max(exact.Width, fast.Width), Math.Max(exact.Height, fast.Height));
+    }
 }
 
 /// <summary>

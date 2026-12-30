@@ -52,6 +52,9 @@ internal struct FilterStep
     /// <summary>Whether the pixels at the edge go on beyond it. Otherwise, what is there is transparent.</summary>
     public bool RepeatsEdge;
 
+    /// <summary>Whether this step uses fast box halving and bilinear upsampling (<see cref="BlurQuality.Fast"/>).</summary>
+    public bool IsFast;
+
     /// <summary>For a blur, how it mixes these pixels.</summary>
     public BlurPass Blur;
 
@@ -108,13 +111,14 @@ internal static class BlurPlan
     /// <param name="ellipse">How far the light moves. With deviations of 0, there is no blur.</param>
     /// <param name="limits">How large the pictures can be.</param>
     /// <param name="steps">The steps are added here.</param>
+    /// <param name="isFast">Whether <see cref="BlurQuality.Fast"/> is used.</param>
     /// <returns>Whether something can be seen. Otherwise there are no steps.</returns>
     public static bool TryAddSteps(
-        RectF64 bounds, ClipReach clipReach, in Matrix3x2F64 matrix, PictureEffects effects, Rect32 visible, in BlurEllipse ellipse, in FilterLimits limits, ref UnsafeList<FilterStep> steps)
+        RectF64 bounds, ClipReach clipReach, in Matrix3x2F64 matrix, PictureEffects effects, Rect32 visible, in BlurEllipse ellipse, in FilterLimits limits, ref UnsafeList<FilterStep> steps, bool isFast = false)
     {
-        var ((halvingsX, halvingsY), count) = (BlurFormula.GetHalvings(ellipse), steps.Count);
-        var content = GetContent(bounds, clipReach, matrix, BlurFormula.GetReach(ellipse), halvingsX, halvingsY, limits, out var first);
-        AddSteps(visible, ellipse, halvingsX, halvingsY, first, Math.Max(halvingsX, halvingsY), ref steps);
+        var ((halvingsX, halvingsY), count) = (BlurFormula.GetHalvings(ellipse, isFast), steps.Count);
+        var content = GetContent(bounds, clipReach, matrix, BlurFormula.GetReach(ellipse, isFast), halvingsX, halvingsY, limits, out var first);
+        AddSteps(visible, ellipse, halvingsX, halvingsY, first, Math.Max(halvingsX, halvingsY), isFast, ref steps);
         var added = steps.AsSpan()[count..];
         if (!TryLimit(content, effects, added))
         {
@@ -160,27 +164,29 @@ internal static class BlurPlan
     /// <param name="ellipse">How far the light moves. With deviations of 0, there is no blur.</param>
     /// <param name="area">All pixels that were drawn. Beyond them, the ones at the edge are repeated.</param>
     /// <param name="steps">The steps are added here. The last one is a part of the area.</param>
-    public static void AddStepsOfBackdrop(Rect32 visible, in BlurEllipse ellipse, Rect32 area, ref UnsafeList<FilterStep> steps)
+    /// <param name="isFast">Whether <see cref="BlurQuality.Fast"/> is used.</param>
+    public static void AddStepsOfBackdrop(Rect32 visible, in BlurEllipse ellipse, Rect32 area, ref UnsafeList<FilterStep> steps, bool isFast = false)
     {
-        var ((halvingsX, halvingsY), count) = (BlurFormula.GetHalvings(ellipse), steps.Count);
-        AddSteps(visible, ellipse, halvingsX, halvingsY, 0, Math.Max(halvingsX, halvingsY), ref steps);
+        var ((halvingsX, halvingsY), count) = (BlurFormula.GetHalvings(ellipse, isFast), steps.Count);
+        AddSteps(visible, ellipse, halvingsX, halvingsY, 0, Math.Max(halvingsX, halvingsY), isFast, ref steps);
         if (steps.Count == count + 1)
         {
             var last = steps.Count - 1;
             steps.Add(steps[last]); // No draw can read the target into which it draws
             steps[last].Kind = FilterStepKind.Copy;
         }
+        var pad = isFast ? 1 : 2;
         foreach (ref var step in steps.AsSpan()[count..])
         {
-            // Two pixels beyond the area, a smaller copy only has repeated ones, so there it can end too.
-            var (left, right) = GetPixels(area.Left, area.Right, step.HalvingsX);
-            var (top, bottom) = GetPixels(area.Top, area.Bottom, step.HalvingsY);
+            // Beyond the area, a smaller copy only has repeated pixels, so it can end after the filter margin.
+            var (left, right) = GetPixels(area.Left, area.Right, step.HalvingsX, pad);
+            var (top, bottom) = GetPixels(area.Top, area.Bottom, step.HalvingsY, pad);
             step.Pixels = Rect32.Intersect(step.Pixels, new(left, top, right, bottom));
             step.RepeatsEdge = true;
         }
 
-        static (int First, int End) GetPixels(int first, int end, int halvings)
-            => halvings == 0 ? (first, end) : ((first >> halvings) - 2, ((end - 1) >> halvings) + 3);
+        static (int First, int End) GetPixels(int first, int end, int halvings, int pad)
+            => halvings == 0 ? (first, end) : ((first >> halvings) - pad, ((end - 1) >> halvings) + pad + 1);
     }
 
     // Gets what the content can cover, in its own pixels, and how often these are halved before it is drawn, because it would have too many: a huge blur also
@@ -206,18 +212,19 @@ internal static class BlurPlan
     }
 
     // From the target back to the content: each step has all pixels that the one after it reads.
-    private static void AddSteps(Rect32 visible, in BlurEllipse ellipse, int halvingsX, int halvingsY, int first, int last, ref UnsafeList<FilterStep> steps)
+    private static void AddSteps(Rect32 visible, in BlurEllipse ellipse, int halvingsX, int halvingsY, int first, int last, bool isFast, ref UnsafeList<FilterStep> steps)
     {
-        var (rows, columns) = BlurFormula.GetPasses(ellipse, halvingsX, halvingsY, first);
-        var (left, right) = GetPixelsOfSpline(visible.Left, visible.Right, halvingsX);
-        var (top, bottom) = GetPixelsOfSpline(visible.Top, visible.Bottom, halvingsY);
+        var (rows, columns) = BlurFormula.GetPasses(ellipse, halvingsX, halvingsY, first, isFast);
+        var (left, right) = GetPixelsOfUpsample(visible.Left, visible.Right, halvingsX, isFast);
+        var (top, bottom) = GetPixelsOfUpsample(visible.Top, visible.Bottom, halvingsY, isFast);
         AddBlur(ref steps, FilterStepKind.BlurColumns, columns);
         AddBlur(ref steps, FilterStepKind.BlurRows, rows);
+        var pad = isFast ? 0 : 1;
         for (var copy = last; copy > first; copy--)
         {
             Add(ref steps, FilterStepKind.Halve, copy, default);
-            (left, right) = copy <= halvingsX ? (2 * left - 1, 2 * right + 1) : (left, right);
-            (top, bottom) = copy <= halvingsY ? (2 * top - 1, 2 * bottom + 1) : (top, bottom);
+            (left, right) = copy <= halvingsX ? (2 * left - pad, 2 * right + pad) : (left, right);
+            (top, bottom) = copy <= halvingsY ? (2 * top - pad, 2 * bottom + pad) : (top, bottom);
         }
         Add(ref steps, FilterStepKind.Content, first, default);
 
@@ -232,11 +239,13 @@ internal static class BlurPlan
         }
 
         void Add(ref UnsafeList<FilterStep> steps, FilterStepKind kind, int copy, BlurPass blur)
-            => steps.Add(new() { Kind = kind, HalvingsX = Math.Min(copy, halvingsX), HalvingsY = Math.Min(copy, halvingsY), Pixels = new(left, top, right, bottom), Blur = blur });
+            => steps.Add(new() { Kind = kind, HalvingsX = Math.Min(copy, halvingsX), HalvingsY = Math.Min(copy, halvingsY), Pixels = new(left, top, right, bottom), IsFast = isFast, Blur = blur });
 
         // Without a halving, the shader reads each pixel as it is.
-        static (int First, int End) GetPixelsOfSpline(int first, int end, int halvings) => halvings == 0 ? (first, end)
-            : ((int)Math.Floor(Math.ScaleB(first + 0.5, -halvings) - 0.5) - 1, (int)Math.Floor(Math.ScaleB(end - 0.5, -halvings) - 0.5) + 3);
+        static (int First, int End) GetPixelsOfUpsample(int first, int end, int halvings, bool isFast) => halvings == 0 ? (first, end)
+            : isFast
+                ? ((int)Math.Floor(Math.ScaleB(first + 0.5, -halvings) - 0.5), (int)Math.Floor(Math.ScaleB(end - 0.5, -halvings) - 0.5) + 2)
+                : ((int)Math.Floor(Math.ScaleB(first + 0.5, -halvings) - 0.5) - 1, (int)Math.Floor(Math.ScaleB(end - 0.5, -halvings) - 0.5) + 3);
     }
 
     // From the content on, which has its own pixels: outside of what a step can give a color, nothing needs to be drawn. The steps are still in the order of the
@@ -257,7 +266,7 @@ internal static class BlurPlan
             ref readonly var before = ref steps[i + 1];
             var reach = step.Reach;
             pixels = step.Kind == FilterStepKind.Halve
-                ? Halve(pixels, step.HalvingsX > before.HalvingsX, step.HalvingsY > before.HalvingsY)
+                ? Halve(pixels, step.HalvingsX > before.HalvingsX, step.HalvingsY > before.HalvingsY, step.IsFast)
                 : new(pixels.Left - reach.Width, pixels.Top - reach.Height, pixels.Right + reach.Width, pixels.Bottom + reach.Height);
             pixels = Rect32.Intersect(pixels, step.Pixels);
             if (pixels.IsEmpty)
@@ -269,11 +278,14 @@ internal static class BlurPlan
         return true;
     }
 
-    /// <summary>Gets the pixels of a copy with half of the pixels that can have a color. Each one reads the two that it covers, and one more at each side.</summary>
+    /// <summary>Gets the pixels of a copy with half of the pixels that can have a color.</summary>
     /// <param name="pixels">The pixels of the picture. There is at least one.</param>
     /// <param name="isHalvedX">Whether the copy has half of the columns.</param>
     /// <param name="isHalvedY">Whether it has half of the rows.</param>
-    public static Rect32 Halve(Rect32 pixels, bool isHalvedX, bool isHalvedY) => new(
-        isHalvedX ? (pixels.Left - 1) >> 1 : pixels.Left, isHalvedY ? (pixels.Top - 1) >> 1 : pixels.Top,
-        isHalvedX ? (pixels.Right >> 1) + 1 : pixels.Right, isHalvedY ? (pixels.Bottom >> 1) + 1 : pixels.Bottom);
+    /// <param name="isFast">Whether 2×2 box halving is used instead of the 4-pixel binomial kernel.</param>
+    public static Rect32 Halve(Rect32 pixels, bool isHalvedX, bool isHalvedY, bool isFast = false) => isFast
+        ? new(isHalvedX ? pixels.Left >> 1 : pixels.Left, isHalvedY ? pixels.Top >> 1 : pixels.Top,
+            isHalvedX ? (pixels.Right + 1) >> 1 : pixels.Right, isHalvedY ? (pixels.Bottom + 1) >> 1 : pixels.Bottom)
+        : new(isHalvedX ? (pixels.Left - 1) >> 1 : pixels.Left, isHalvedY ? (pixels.Top - 1) >> 1 : pixels.Top,
+            isHalvedX ? (pixels.Right >> 1) + 1 : pixels.Right, isHalvedY ? (pixels.Bottom >> 1) + 1 : pixels.Bottom);
 }

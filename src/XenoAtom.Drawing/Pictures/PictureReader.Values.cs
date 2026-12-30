@@ -196,7 +196,7 @@ public ref partial struct PictureReader
                 throw InvalidItem();
             }
             var filter = _content.GetBackdrop(Command.Shape);
-            return new() { Blur = 2 * filter.Deviation, ColorMatrix = filter.Matrix > 0 ? _content.GetColorMatrix(filter) : null };
+            return new() { Blur = 2 * filter.Deviation, BlurQuality = filter.BlurQuality, ColorMatrix = filter.Matrix > 0 ? _content.GetColorMatrix(filter) : null };
         }
     }
 
@@ -229,6 +229,7 @@ public ref partial struct PictureReader
                 IsSeamless = style.IsSeamless,
                 IsLuminanceMask = filter.IsLuminanceMask,
                 Blur = 2 * filter.Deviation,
+                BlurQuality = filter.BlurQuality,
                 TintColor = filter.Color,
                 ColorMatrix = filter.Matrix > 0 ? _content.GetColorMatrix(filter) : null,
                 Filter = filter.HasGraph ? _content.GetFilterGraph(filter, out _).Nodes[^1].Step : null,

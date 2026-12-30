@@ -224,7 +224,12 @@ public sealed partial class PictureRecorder
             return false;
         }
         var color = options.TintColor is { A: > 1 } tint ? tint.WithAlpha(1) : options.TintColor;
-        filter = new(Math.Max(options.Blur, 0) * 0.5, AddColorMatrix(options.ColorMatrix), color) { IsLuminanceMask = options.IsLuminanceMask };
+        var deviation = Math.Max(options.Blur, 0) * 0.5;
+        filter = new(deviation, AddColorMatrix(options.ColorMatrix), color)
+        {
+            IsLuminanceMask = options.IsLuminanceMask,
+            BlurQuality = deviation > 0 ? options.BlurQuality : null,
+        };
         return true;
     }
 

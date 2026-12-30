@@ -118,7 +118,7 @@ public sealed class VisibleImages : IVisibleImageVisitor
             var (isComplete, visitsLeft) = (true, VisibleImageFinder.MaxVisits);
             var moved = matrix * Matrix3x2F64.CreateTranslation(Offset, Offset);
             pixels = Rect32.Intersect(pixels, new(-Offset, -Offset, Offset, Offset));
-            var area = BackdropArea.GetAreaToDraw(content, moved, pixels.Offset(new(Offset, Offset)), new(0, 0, 2 * Offset, 2 * Offset));
+            var area = BackdropArea.GetAreaToDraw(content, moved, pixels.Offset(new(Offset, Offset)), new(0, 0, 2 * Offset, 2 * Offset), blurQuality: null);
             for (var i = 0; i < area.Count; i++)
             {
                 isComplete &= VisibleImageFinder.TryFind(content, moved, area[i], this, findsAll: true, ref visitsLeft);

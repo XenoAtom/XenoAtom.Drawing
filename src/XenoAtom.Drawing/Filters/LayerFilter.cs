@@ -100,6 +100,9 @@ public abstract class LayerFilter
     /// <summary>What it reads beside the area of its input.</summary>
     internal virtual ImageTile EdgesOfInput => ImageTile.None;
 
+    /// <summary>How a blur step balances speed against exactness, or null to inherit from <see cref="RenderOptions.BlurQuality"/>.</summary>
+    internal virtual BlurQuality? BlurQuality => null;
+
     /// <summary>How many pictures it reads.</summary>
     internal virtual int InputCount => 1;
 

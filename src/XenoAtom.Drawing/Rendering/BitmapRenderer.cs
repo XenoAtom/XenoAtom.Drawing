@@ -285,7 +285,7 @@ public sealed partial class BitmapRenderer
         var extent = options.GetExtent(area, all.Size);
         try
         {
-            _shared.Begin(content, all, BackdropArea.GetAreaToDraw(content, options.Transform, area, all, _shared.Cancellation), options, extent, slots, headroom);
+            _shared.Begin(content, all, BackdropArea.GetAreaToDraw(content, options.Transform, area, all, _shared.Cancellation, options.BlurQuality), options, extent, slots, headroom);
             DrawPictureImages(options, headroom);
             var pixels = GetBounds(area);
             if (area.Count > 1 || ReadsBackdrop(content, options))
@@ -333,7 +333,7 @@ public sealed partial class BitmapRenderer
         var extent = options.GetExtent(area, all.Size);
         try
         {
-            _shared.Begin(content, all, BackdropArea.GetAreaToDraw(content, options.Transform, area, all, _shared.Cancellation), options, extent, slots, headroom);
+            _shared.Begin(content, all, BackdropArea.GetAreaToDraw(content, options.Transform, area, all, _shared.Cancellation, options.BlurQuality), options, extent, slots, headroom);
             DrawPictureImages(options, headroom);
             Draw(content, all, area, target, options, output, headroom);
             return Complete(_renderer.Result.Add(content.Effects));
@@ -466,7 +466,7 @@ public sealed partial class BitmapRenderer
         var text = new TextOptions(options.TextWeightCorrection, new(options.TextOrder, options.IsSmallTextFitted));
         var isClipped = output?.IsClipped(blendSpace) ?? OutputPlan.IsDefaultClipped(format, blendSpace);
         var ditheredBits = output?.GetDitheredBits(format) ?? OutputPlan.GetDefaultDitheredBits(format);
-        return CellFrameOptions.Create(options.Transform, visible, blendSpace, isClipped, ditheredBits, text, headroom);
+        return CellFrameOptions.Create(options.Transform, visible, blendSpace, isClipped, ditheredBits, text, headroom, options.BlurQuality);
     }
 
     private static CellTarget GetCells(BitmapSpan target, Rect32 pixels, in RenderOptions options, OutputPlan? output = null, bool isEncodedFloat = false)

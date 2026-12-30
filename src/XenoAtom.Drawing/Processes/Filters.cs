@@ -29,6 +29,11 @@ public sealed partial class PictureWriter
                 _out.Size(s.Blur);
                 Ref(s.Input);
                 WriteEdges(s.Edges);
+                _out.Flag(s.Quality.HasValue);
+                if (s.Quality is { } blurQuality)
+                {
+                    _out.Byte((byte)blurQuality);
+                }
                 break;
             case DropShadowFilter s:
                 _out.Byte((byte)FilterRecord.DropShadow);
@@ -36,6 +41,11 @@ public sealed partial class PictureWriter
                 _out.Size(s.Blur);
                 _out.Color(s.Color);
                 Ref(s.Input);
+                _out.Flag(s.Quality.HasValue);
+                if (s.Quality is { } shadowQuality)
+                {
+                    _out.Byte((byte)shadowQuality);
+                }
                 break;
             case OffsetFilter s:
                 _out.Byte((byte)FilterRecord.Offset);
@@ -293,11 +303,13 @@ public sealed partial class PictureLoader
                 Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
                 Edges = (ImageTile)input.Tag((int)ImageTile.None),
+                Quality = input.Flag() ? (BlurQuality)input.Tag((int)BlurQuality.Fast) : null,
             },
             FilterRecord.DropShadow => new DropShadowFilter(input.Size(), input.Size(), input.Color())
             {
                 Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
+                Quality = input.Flag() ? (BlurQuality)input.Tag((int)BlurQuality.Fast) : null,
             },
             FilterRecord.Offset => new OffsetFilter(input.Size())
             {

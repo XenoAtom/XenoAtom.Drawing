@@ -645,7 +645,14 @@ internal readonly ref struct PictureContent
     public (RoundedRectF64 Source, double Deviation) GetShadow(int shape) => (GetRoundedRect(PictureCommandKind.RoundedRect, shape + 4), Numbers[shape + 16]);
 
     /// <summary>Gets what a backdrop does.</summary>
-    public PictureLayerFilter GetBackdrop(int shape) => new(Numbers[shape + 4], (int)Numbers[shape + 5], null);
+    public PictureLayerFilter GetBackdrop(int shape)
+    {
+        var qualityCode = (int)Numbers[shape + 6];
+        return new(Numbers[shape + 4], (int)Numbers[shape + 5], null)
+        {
+            BlurQuality = qualityCode == 0 ? null : (BlurQuality)(qualityCode - 1),
+        };
+    }
 
     /// <summary>Gets the command that has the <see cref="LayerOptions.BackdropFilter"/> of a layer.</summary>
     /// <param name="layer">The layer.</param>
@@ -708,7 +715,9 @@ internal readonly ref struct PictureContent
     /// </summary>
     /// <param name="layer">The layer.</param>
     /// <param name="matrix">Moves the layer to pixels.</param>
-    public Size32 GetReach(in PictureLayer layer, in Matrix3x2F64 matrix) => GetReach(layer.Style.Filter, layer.Bounds, layer.ClipReach, layer.Style.Effects, matrix);
+    /// <param name="blurQuality">The blur quality of the frame, or <see langword="null"/> for the upper bound across all qualities.</param>
+    public Size32 GetReach(in PictureLayer layer, in Matrix3x2F64 matrix, BlurQuality? blurQuality = BlurQuality.Exact)
+        => GetReach(layer.Style.Filter, layer.Bounds, layer.ClipReach, layer.Style.Effects, matrix, blurQuality);
 
     /// <summary>Gets how many pixels beside a pixel a renderer can read for a filter.</summary>
     /// <param name="filter">The filter.</param>
@@ -716,16 +725,18 @@ internal readonly ref struct PictureContent
     /// <param name="clipReach">How far outside of them its pixels can be.</param>
     /// <param name="effects">What is in that.</param>
     /// <param name="matrix">Moves both to pixels.</param>
-    public Size32 GetReach(in PictureLayerFilter filter, RectF64 bounds, ClipReach clipReach, PictureEffects effects, in Matrix3x2F64 matrix)
-        => filter.HasGraph ? FilterPlan.GetReach(GetFilterGraph(filter, out var numbers), numbers, matrix, bounds, clipReach, effects) : filter.GetReach(matrix);
+    /// <param name="blurQuality">The blur quality of the frame, or <see langword="null"/> for the upper bound across all qualities.</param>
+    public Size32 GetReach(in PictureLayerFilter filter, RectF64 bounds, ClipReach clipReach, PictureEffects effects, in Matrix3x2F64 matrix, BlurQuality? blurQuality = BlurQuality.Exact)
+        => filter.HasGraph ? FilterPlan.GetReach(GetFilterGraph(filter, out var numbers), numbers, matrix, bounds, clipReach, effects, blurQuality) : filter.GetReach(matrix, blurQuality);
 
     /// <summary>Gets how many pixels beside a pixel a renderer can read for a backdrop. There are none for one that only changes single colors.</summary>
     /// <param name="command">The command of the backdrop.</param>
     /// <param name="matrix">Moves it to pixels.</param>
-    public Size32 GetReachOfBackdrop(in PictureCommand command, in Matrix3x2F64 matrix)
+    /// <param name="blurQuality">The blur quality of the frame, or <see langword="null"/> for the upper bound across all qualities.</param>
+    public Size32 GetReachOfBackdrop(in PictureCommand command, in Matrix3x2F64 matrix, BlurQuality? blurQuality = BlurQuality.Exact)
     {
         var filter = GetBackdrop(command.Shape);
-        return filter.HasGraph ? FilterPlan.GetReachOfBackdrop(GetFilterGraph(filter, out var numbers), numbers, matrix, matrix.TransformBounds(GetRect(command.Shape))) : filter.GetReach(matrix);
+        return filter.HasGraph ? FilterPlan.GetReachOfBackdrop(GetFilterGraph(filter, out var numbers), numbers, matrix, matrix.TransformBounds(GetRect(command.Shape)), blurQuality) : filter.GetReach(matrix, blurQuality);
     }
 
     /// <summary>
@@ -735,18 +746,19 @@ internal readonly ref struct PictureContent
     /// <param name="layer">The layer.</param>
     /// <param name="backdrop">The command of the backdrop.</param>
     /// <param name="matrix">Moves the layer to pixels.</param>
-    public Size32 GetReachBelow(in PictureLayer layer, in PictureCommand backdrop, in Matrix3x2F64 matrix)
+    /// <param name="blurQuality">The blur quality of the frame, or <see langword="null"/> for the upper bound across all qualities.</param>
+    public Size32 GetReachBelow(in PictureLayer layer, in PictureCommand backdrop, in Matrix3x2F64 matrix, BlurQuality? blurQuality = BlurQuality.Exact)
     {
         // The backdrop can get larger pixels because the content of the layer has some. Each of them reads less far than the filter of the layer.
-        var (reach, reachOfLayer) = (GetReachOfBackdrop(backdrop, matrix), GetReach(layer, matrix));
+        var (reach, reachOfLayer) = (GetReachOfBackdrop(backdrop, matrix, blurQuality), GetReach(layer, matrix, blurQuality));
         return new(reach.Width + 2 * reachOfLayer.Width, reach.Height + 2 * reachOfLayer.Height);
     }
 
     /// <summary>Gets the pixels of a finished layer that can show something of what lies below it, because of its <see cref="LayerOptions.BackdropFilter"/>.</summary>
     /// <inheritdoc cref="GetReachBelow"/>
-    public RectF64 GetPixelsWithBackdrop(in PictureLayer layer, in PictureCommand backdrop, in Matrix3x2F64 matrix)
+    public RectF64 GetPixelsWithBackdrop(in PictureLayer layer, in PictureCommand backdrop, in Matrix3x2F64 matrix, BlurQuality? blurQuality = BlurQuality.Exact)
     {
-        var reach = GetReach(layer, matrix);
+        var reach = GetReach(layer, matrix, blurQuality);
         return matrix.TransformBounds(GetRect(backdrop.Shape)).Inflate(new InsetsF64(reach.Width + 1, reach.Height + 1));
     }
 

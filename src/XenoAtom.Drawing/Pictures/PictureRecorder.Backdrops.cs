@@ -43,7 +43,7 @@ public sealed partial class PictureRecorder
             if (TryAddBounds(bounds))
             {
                 var index = AddNumbers(area.Rect);
-                AddNumbers([deviation, matrix]);
+                AddNumbers([deviation, matrix, deviation > 0 && backdrop.BlurQuality is { } quality ? (double)(quality.Normalize() + 1) : 0]);
                 Add(PictureCommandKind.Backdrop, index, 0, default(Color), transform);
                 _effects |= PictureEffects.Blends | PictureEffects.HasModes | PictureEffects.HasBackdrop | (deviation > 0 ? PictureEffects.HasSlowChanges | PictureEffects.HasBlurredBackdrop : PictureEffects.None);
             }
@@ -58,7 +58,7 @@ public sealed partial class PictureRecorder
             if (TryAddBounds(area.Rect))
             {
                 var index = AddNumbers(area.Rect);
-                AddNumbers([0, filter.Matrix]);
+                AddNumbers([0, filter.Matrix, 0]);
                 Add(PictureCommandKind.BackdropOfLayer, index, 0, default(Color), Matrix3x2F64.Identity);
                 GetNumbersOfGraph(filter, out var graph);
                 _effects |= (graph.Blurs ? PictureEffects.HasSlowChanges : PictureEffects.None) | (graph.EffectsOfPictures & (PictureEffects.HasPlanes | PictureEffects.HasLimits));

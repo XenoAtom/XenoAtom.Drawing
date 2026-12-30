@@ -121,6 +121,16 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     public double Blur { get; init; }
 
     /// <summary>
+    /// Gets how <see cref="Blur"/> balances speed against exactness, or <c>null</c> to use <see cref="RenderOptions.BlurQuality"/>, which is the default.
+    /// A value that does not exist counts as <see cref="Drawing.BlurQuality.Exact"/>.
+    /// </summary>
+    public BlurQuality? BlurQuality
+    {
+        get;
+        init => field = value?.Normalize();
+    }
+
+    /// <summary>
     /// Gets how the colors of the finished layer change, after its blur. The default is <c>null</c>, which changes nothing. If a number of it is
     /// infinite or <c>NaN</c>, nothing of the layer is drawn.
     /// </summary>
@@ -185,7 +195,7 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     /// <inheritdoc />
     public bool Equals(LayerOptions other)
         => Opacity.Equals(other.Opacity) && BlendMode == other.BlendMode && BlendSpace == other.BlendSpace && IsSeamless == other.IsSeamless && IsCutOnce == other.IsCutOnce
-           && IsOpenToBackdrops == other.IsOpenToBackdrops && Blur.Equals(other.Blur) && Nullable.Equals(ColorMatrix, other.ColorMatrix)
+           && IsOpenToBackdrops == other.IsOpenToBackdrops && Blur.Equals(other.Blur) && BlurQuality == other.BlurQuality && Nullable.Equals(ColorMatrix, other.ColorMatrix)
            && IsLuminanceMask == other.IsLuminanceMask && Nullable.Equals(TintColor, other.TintColor)
            && ReferenceEquals(Filter, other.Filter) && ReferenceEquals(BackdropFilter, other.BackdropFilter) && Nullable.Equals(BackdropArea, other.BackdropArea);
 
@@ -194,7 +204,7 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
 
     /// <inheritdoc />
     public override int GetHashCode()
-        => HashCode.Combine(HashCode.Combine(Opacity, (int)BlendMode, BlendSpace, IsSeamless, IsCutOnce, IsOpenToBackdrops), Blur, ColorMatrix, IsLuminanceMask, TintColor, Filter, HashCode.Combine(BackdropFilter, BackdropArea));
+        => HashCode.Combine(HashCode.Combine(Opacity, (int)BlendMode, BlendSpace, IsSeamless, IsCutOnce, IsOpenToBackdrops), HashCode.Combine(Blur, BlurQuality), ColorMatrix, IsLuminanceMask, TintColor, Filter, HashCode.Combine(BackdropFilter, BackdropArea));
 
     /// <summary>Compares two options.</summary>
     /// <param name="left">The first options.</param>

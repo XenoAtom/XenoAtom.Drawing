@@ -25,6 +25,9 @@ internal struct CellBlur(in FilterStep last, LightSurface? surface)
 
     /// <summary>Whether the pixels at the edge go on beyond it. Otherwise, what is there is transparent.</summary>
     public readonly bool RepeatsEdge = last.RepeatsEdge;
+
+    /// <summary>Whether this blur enlarges with bilinear filtering instead of a cubic B-spline.</summary>
+    public readonly bool IsFast = last.IsFast;
 }
 
 /// <summary>Draws the steps of a <see cref="BlurPlan"/>, with the weights of <see cref="BlurFormula"/>. Each thread needs one of its own.</summary>
@@ -59,7 +62,14 @@ internal sealed class BlurKernels
     {
         if (step.Kind == FilterStepKind.Halve)
         {
-            Halve(source, target, step.HalvingsX > before.HalvingsX, step.HalvingsY > before.HalvingsY, before.RepeatsEdge, firstRow, endRow);
+            if (step.IsFast)
+            {
+                HalveFast(source, target, step.HalvingsX > before.HalvingsX, step.HalvingsY > before.HalvingsY, before.RepeatsEdge, firstRow, endRow);
+            }
+            else
+            {
+                Halve(source, target, step.HalvingsX > before.HalvingsX, step.HalvingsY > before.HalvingsY, before.RepeatsEdge, firstRow, endRow);
+            }
             return;
         }
         if (step.Blur.Slope != 0)
@@ -76,6 +86,53 @@ internal sealed class BlurKernels
         else
         {
             BlurColumns(source, target, weights, before.RepeatsEdge, firstRow, endRow);
+        }
+    }
+
+    // Fast 2x2 box halving: pixel i covers 2*i and 2*i + 1 with equal weight 0.5 in each halved direction.
+    private void HalveFast(LightSurface source, LightSurface target, bool isHalvedX, bool isHalvedY, bool repeatsEdge, int firstRow, int endRow)
+    {
+        const int pad = 1;
+        var (left, before) = (target.Pixels.Left, source.Pixels);
+        _row.UnsafeSetCount(before.Width + 2 * pad);
+        var all = _row.AsSpan();
+        var row = all[pad..^pad];
+        for (var y = firstRow; y < endRow; y++)
+        {
+            if (isHalvedY)
+            {
+                var r0 = GetRow(source, 2L * y, repeatsEdge);
+                var r1 = GetRow(source, 2L * y + 1, repeatsEdge);
+                for (var x = 0; x < row.Length; x++)
+                {
+                    row[x] = (r0[x] + r1[x]) * 0.5f;
+                }
+            }
+            else
+            {
+                GetRow(source, y, repeatsEdge).CopyTo(row);
+            }
+            var result = target.GetRow(y);
+            if (!isHalvedX)
+            {
+                ReadRow(row, (long)left - before.Left, repeatsEdge, result);
+                continue;
+            }
+            all[0] = repeatsEdge ? row[0] : default;
+            all[^1] = repeatsEdge ? row[^1] : default;
+            var first = 2L * left - before.Left + pad;
+            for (var x = 0; x < result.Length; x++, first += 2)
+            {
+                if (first >= 0 && first + 1 < all.Length)
+                {
+                    ref readonly var pixels = ref all[(int)first];
+                    result[x] = (pixels + Unsafe.Add(ref Unsafe.AsRef(in pixels), 1)) * 0.5f;
+                }
+                else
+                {
+                    result[x] = (all[(int)Math.Clamp(first, 0, all.Length - 1)] + all[(int)Math.Clamp(first + 1, 0, all.Length - 1)]) * 0.5f;
+                }
+            }
         }
     }
 
@@ -381,6 +438,11 @@ internal sealed class BlurKernels
     [SkipLocalsInit]
     public static void ReadCell(in CellBlur blur, int left, int top, TileBox box, Span<float> cell)
     {
+        if (blur.IsFast && (blur.HalvingsX > 0 || blur.HalvingsY > 0))
+        {
+            ReadCellLinear(blur, left, top, box, cell);
+            return;
+        }
         // First the columns of the cell, in each row of the picture that it needs. These are the most without a halving. With one, there are 12.
         const int maxCount = TileSize;
         Span<Vector4> rows = stackalloc Vector4[TileSize * maxCount], pixels = stackalloc Vector4[maxCount], colors = stackalloc Vector4[TileSize * TileSize];
@@ -415,6 +477,74 @@ internal sealed class BlurKernels
             }
         }
         TileBlendKernels.WriteColumns(colors, box, cell);
+    }
+
+    // Fast bilinear upsampling, matching GPU ReadLayer (1/256 place rounding).
+    [SkipLocalsInit]
+    private static void ReadCellLinear(in CellBlur blur, int left, int top, TileBox box, Span<float> cell)
+    {
+        const int maxCount = TileSize;
+        Span<Vector4> rows = stackalloc Vector4[TileSize * maxCount], pixels = stackalloc Vector4[maxCount], colors = stackalloc Vector4[TileSize * TileSize];
+        Span<LinearPlace> columnPlaces = stackalloc LinearPlace[TileSize], rowPlaces = stackalloc LinearPlace[TileSize];
+        var (top4, end4) = (box.Top & ~3, (box.LastRow | 3) + 1);
+        columnPlaces = columnPlaces[..(box.LastColumn + 1 - box.Left)];
+        rowPlaces = rowPlaces[..(end4 - top4)];
+        var (firstColumn, columnCount) = blur.HalvingsX == 0 ? (left + box.Left, columnPlaces.Length) : GetLinearPlaces(left + box.Left, blur.HalvingsX, shift: 0, columnPlaces);
+        var (firstRow, rowCount) = blur.HalvingsY == 0 ? (top + top4, rowPlaces.Length) : GetLinearPlaces(top + top4, blur.HalvingsY, shift: 0, rowPlaces);
+        for (var i = 0; i < rowCount; i++)
+        {
+            var row = Read(blur, firstColumn, (long)firstRow + i, pixels[..columnCount]);
+            for (var x = 0; x < columnPlaces.Length; x++)
+            {
+                if (blur.HalvingsX == 0)
+                {
+                    rows[x * maxCount + i] = row[x];
+                }
+                else
+                {
+                    ref readonly var place = ref columnPlaces[x];
+                    var p0 = row[place.First];
+                    rows[x * maxCount + i] = p0 + (row[place.First + 1] - p0) * place.Share;
+                }
+            }
+        }
+        for (var x = 0; x < columnPlaces.Length; x++)
+        {
+            var column = rows.Slice(x * maxCount, rowCount);
+            var result = colors.Slice((box.Left + x) * TileSize + top4, rowPlaces.Length);
+            if (blur.HalvingsY == 0)
+            {
+                column.CopyTo(result);
+                continue;
+            }
+            for (var y = 0; y < result.Length; y++)
+            {
+                ref readonly var place = ref rowPlaces[y];
+                var p0 = column[place.First];
+                result[y] = p0 + (column[place.First + 1] - p0) * place.Share;
+            }
+        }
+        TileBlendKernels.WriteColumns(colors, box, cell);
+    }
+
+    internal struct LinearPlace
+    {
+        public int First;
+        public float Share;
+    }
+
+    internal static (int First, int Count) GetLinearPlaces(int start, int halvings, double shift, Span<LinearPlace> places)
+    {
+        var (scale, all) = (Math.ScaleB(1, -halvings), 0);
+        for (var i = 0; i < places.Length; i++)
+        {
+            // Match GPU ReadLayer: add 0.25/256 bias and round place to 1/256 before taking floor and fraction.
+            var place = Math.Floor(((start + i + 0.5 - shift) * scale + 0.25 / 256) * 256 + 0.5) / 256 - 0.5;
+            var whole = (int)Math.Floor(place);
+            all = i == 0 ? whole : all;
+            places[i] = new() { First = whole - all, Share = (float)(place - whole) };
+        }
+        return (all, places[^1].First + 2);
     }
 
     // Where a pixel of the target reads the picture: four pixels, and how much of each. Two equal colors must give exactly the same one, so each share says

@@ -32,6 +32,7 @@ internal sealed partial class FilterKernels
     private UnsafeList<Vector4> _source = new();
     private int _sourceCount;
     private UnsafeList<BlurKernels.SplinePlace> _places = new();
+    private UnsafeList<BlurKernels.LinearPlace> _linearPlaces = new();
 
     // Where the colors of a row come from, if they are the ones of other pixels.
     private UnsafeList<int> _columns = new();
@@ -208,7 +209,7 @@ internal sealed partial class FilterKernels
         }
         Debug.Assert(count == 1);
         _listSize = Math.Max(_listSize, (long)Unsafe.SizeOf<Vector4>() * (2 * length + _sourceCount) + (long)Unsafe.SizeOf<BlurKernels.SplinePlace>() * _places.Count
-            + (long)sizeof(int) * _columns.Count);
+            + (long)Unsafe.SizeOf<BlurKernels.LinearPlace>() * _linearPlaces.Count + (long)sizeof(int) * _columns.Count);
         return below[..width];
     }
 
@@ -218,6 +219,11 @@ internal sealed partial class FilterKernels
         if (step.HalvingsX == 0 && step.HalvingsY == 0 && read.IsWhole)
         {
             ReadRow(surface, step.RepeatsEdge, left - (long)read.ShiftX, y - (long)read.ShiftY, pixels);
+            return;
+        }
+        if (step.IsFast && (step.HalvingsX > 0 || step.HalvingsY > 0))
+        {
+            ReadLinear(surface, step, read, left, y, pixels);
             return;
         }
 
@@ -243,6 +249,62 @@ internal sealed partial class FilterKernels
             ref readonly var place = ref places[x];
             var four = mixed.Slice(place.First, 4);
             pixels[x] = BlurKernels.Mix(place, four[0], four[1], four[2], four[3]);
+        }
+    }
+
+    // Bilinear upsampling for fast blurs, matching GPU ReadPicture in FilterProgram.glsl.
+    private void ReadLinear(LightSurface surface, in FilterStep step, in FilterRead read, int left, int y, Span<Vector4> pixels)
+    {
+        var mixX = step.HalvingsX > 0 || read.ShiftX != Math.Floor(read.ShiftX);
+        var mixY = step.HalvingsY > 0 || read.ShiftY != Math.Floor(read.ShiftY);
+        long firstColumn;
+        int columnCount;
+        Span<BlurKernels.LinearPlace> places = default;
+        if (mixX)
+        {
+            _linearPlaces.UnsafeSetCount(pixels.Length);
+            places = _linearPlaces.AsSpan();
+            (firstColumn, columnCount) = BlurKernels.GetLinearPlaces(left, step.HalvingsX, read.ShiftX, places);
+        }
+        else
+        {
+            (firstColumn, columnCount) = (left - (long)read.ShiftX, pixels.Length);
+        }
+        if (mixY)
+        {
+            BlurKernels.LinearPlace rowPlace = default;
+            var (firstRow, _) = BlurKernels.GetLinearPlaces(y, step.HalvingsY, read.ShiftY, new Span<BlurKernels.LinearPlace>(ref rowPlace));
+            var rows = GetSource(3 * columnCount);
+            Span<Vector4> first = rows[..columnCount], second = rows.Slice(columnCount, columnCount), mixed = rows.Slice(2 * columnCount, columnCount);
+            ReadRow(surface, step.RepeatsEdge, firstColumn, firstRow, first);
+            ReadRow(surface, step.RepeatsEdge, firstColumn, firstRow + 1L, second);
+            var shareY = rowPlace.Share;
+            for (var x = 0; x < columnCount; x++)
+            {
+                mixed[x] = first[x] + (second[x] - first[x]) * shareY;
+            }
+            if (!mixX)
+            {
+                mixed.CopyTo(pixels);
+                return;
+            }
+            for (var x = 0; x < pixels.Length; x++)
+            {
+                ref readonly var place = ref places[x];
+                var p0 = mixed[place.First];
+                pixels[x] = p0 + (mixed[place.First + 1] - p0) * place.Share;
+            }
+        }
+        else
+        {
+            var row = GetSource(columnCount);
+            ReadRow(surface, step.RepeatsEdge, firstColumn, y - (long)read.ShiftY, row);
+            for (var x = 0; x < pixels.Length; x++)
+            {
+                ref readonly var place = ref places[x];
+                var p0 = row[place.First];
+                pixels[x] = p0 + (row[place.First + 1] - p0) * place.Share;
+            }
         }
     }
 

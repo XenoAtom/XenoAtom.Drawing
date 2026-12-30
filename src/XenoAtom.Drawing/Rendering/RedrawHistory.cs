@@ -247,7 +247,7 @@ public sealed class RedrawHistory
         if (_hasContent && options.HasSameLook(_options))
         {
             var before = last is null ? _copy.Content : last.Content;
-            var changes = _comparer.Compare(before, content, options.Transform);
+            var changes = _comparer.Compare(before, content, options.Transform, blurQuality: options.BlurQuality);
 
             // What nobody sees has a price too. With another one, something else fits.
             _laterChanges = !_isCut || _comparer.HasSameWork(before, content) ? laterChanges.Union(changes) : PixelArea.Everything;

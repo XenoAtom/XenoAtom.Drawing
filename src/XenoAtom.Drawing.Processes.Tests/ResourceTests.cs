@@ -133,10 +133,16 @@ public sealed class ResourceTests
         r.FillEllipse(new(1, 2, 14, 15), Colors.Teal);
         var panel = r.Finish();
         var image = new PictureImage(panel, new(0, 0, 16, 16), new(16, 16)) { BlendSpace = BlendSpace.EncodedSrgb };
-        var shared = new BlurFilter(2) { Region = new RectF64(0, 0, 16, 16) };
-        var filter = new MergeFilter(shared, new PictureFilter(panel), new OffsetFilter(new(1, 1)) { Input = shared });
+        var shared = new BlurFilter(2) { Region = new RectF64(0, 0, 16, 16), Quality = BlurQuality.Fast };
+        var shadow = new DropShadowFilter(new SizeF64(2, 3), 6, Colors.Black) { Quality = BlurQuality.Exact };
+        var filter = new MergeFilter(shared, new PictureFilter(panel), new OffsetFilter(new(1, 1)) { Input = shared }, shadow);
         r.Draw(panel);
         r.DrawImage(image, new(0, 0, 16, 16));
+        r.DrawBackdrop(new RectF64(0, 0, 8, 8), new Backdrop { Blur = 8, BlurQuality = BlurQuality.Fast });
+        using (r.Layer(new LayerOptions { Blur = 4, BlurQuality = BlurQuality.Exact }))
+        {
+            r.FillRect(new(0, 0, 4, 4), Colors.Red);
+        }
         using (r.Layer(new LayerOptions { Filter = filter, BackdropFilter = shared, BackdropArea = new RectF64(0, 0, 16, 16) },
             [new FilterChange(shared, 4), new FilterChange(shared, new RectF64(0, 0, 12, 12))]))
         {
@@ -150,9 +156,17 @@ public sealed class ResourceTests
         Assert.IsTrue(reader.MoveNext());
         Assert.AreSame(child, ((PictureImage)reader.Image).Picture);
         Assert.IsTrue(reader.MoveNext());
+        Assert.AreEqual(BlurQuality.Fast, reader.Backdrop.BlurQuality);
+        Assert.IsTrue(reader.MoveNext());
+        Assert.AreEqual(BlurQuality.Exact, reader.LayerOptions.BlurQuality);
+        Assert.IsTrue(reader.MoveNext()); // FillRect inside layer
+        Assert.IsTrue(reader.MoveNext()); // EndLayer
+        Assert.IsTrue(reader.MoveNext());
         var layer = reader.LayerOptions;
         var merge = layer.Filter as MergeFilter;
         Assert.IsNotNull(merge);
+        Assert.AreEqual(BlurQuality.Fast, ((BlurFilter)merge.Inputs[0]).Quality);
+        Assert.AreEqual(BlurQuality.Exact, ((DropShadowFilter)merge.Inputs[3]).Quality);
         Assert.AreSame(child, ((PictureFilter)merge.Inputs[1]).Picture);
         Assert.AreSame(merge.Inputs[0], ((OffsetFilter)merge.Inputs[2]).Input);
         Assert.AreSame(merge.Inputs[0], layer.BackdropFilter);

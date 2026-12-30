@@ -948,6 +948,92 @@ public sealed class LayerFilterRenderingTests
         Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels | RenderLimitKinds.Shapes }, painter.Result);
     }
 
+    [TestMethod]
+    public void FastBlur_MatchesCpuAcrossLayersBackdropsSlantsAndGraphs()
+    {
+        using var gpu = new TestPainter(PainterKind.Gpu, Width, Height);
+        using var cpu = new TestPainter(PainterKind.Cpu, Width, Height);
+
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, Width, Height), Colors.White);
+
+        // Upright fast blur layer
+        using (recorder.Layer(new LayerOptions { Blur = 24 }))
+        {
+            recorder.FillRoundedRect(new(new(14, 16, 74, 68), 8), Colors.Coral);
+            recorder.FillEllipse(new(32, 24, 88, 76), Colors.Teal.WithAlpha(0.75));
+        }
+
+        // Slanted fast blur layer (non-uniform scale + rotation)
+        var slant = Matrix3x2F64.CreateScale(4.5, 1.4) * Matrix3x2F64.CreateRotation(0.6) * Matrix3x2F64.CreateTranslation(110, 12);
+        slant.TryInvert(out var toSlant);
+        var content = new PictureRecorder();
+        content.FillRect(new(90, 18, 138, 62), Colors.Navy);
+        var contentPicture = content.Finish();
+        var slanted = new PictureRecorder();
+        using (slanted.Layer(new LayerOptions { Blur = 8 }))
+        {
+            slanted.Draw(contentPicture, toSlant);
+        }
+        recorder.Draw(slanted.Finish(), slant);
+
+        // Fast blurred backdrop
+        recorder.DrawBackdrop(new RectF64(18, 56, 112, 112), new Backdrop { Blur = 20 });
+        recorder.FillRoundedRect(new(new(18, 56, 112, 112), 10), Colors.White.WithAlpha(0.35));
+
+        // Filter graph with BlurFilter + ColorMatrixFilter + DropShadowFilter
+        var blurStep = new BlurFilter(18) { Edges = ImageTile.Mirror };
+        var graph = new ColorMatrixFilter(ColorMatrix.CreateSaturation(1.4f)) { Input = blurStep };
+        using (recorder.Layer(new LayerOptions { Filter = graph }))
+        {
+            recorder.FillRect(new(100, 68, 148, 108), Colors.Crimson);
+        }
+        using (recorder.Layer(new LayerOptions { Filter = new DropShadowFilter(new SizeF64(4, 5), 16, Colors.Black.WithAlpha(0.6)) }))
+        {
+            recorder.FillEllipse(new(12, 8, 44, 38), Colors.Gold);
+        }
+
+        var picture = recorder.Finish();
+        var fast = new RenderOptions { Background = Colors.White, BlurQuality = BlurQuality.Fast };
+        var gpuPixels = gpu.Draw(r => r.Draw(picture), fast);
+        var cpuPixels = cpu.Draw(r => r.Draw(picture), fast);
+        Compare(cpuPixels, gpuPixels, 0.004, "GPU vs CPU fast blur");
+
+        // Partial area redraw matches full frame on GPU
+        var area = new Rect32(28, 24, 128, 102);
+        var partial = gpu.Draw(r => r.Draw(picture), fast with { Area = area });
+        for (var y = area.Top; y < area.Bottom; y++)
+        {
+            for (var x = area.Left; x < area.Right; x++)
+            {
+                var i = y * Width + x;
+                CheckPixel(gpuPixels[i], partial[i], 0.001, $"Partial fast blur pixel {x}, {y}");
+            }
+        }
+
+        // PictureImage invalidates when switching BlurQuality between Exact and Fast
+        var card = new PictureRecorder();
+        using (card.Layer(new LayerOptions { Blur = 18 }))
+        {
+            card.FillRect(new(16, 16, 64, 64), Colors.Blue);
+        }
+        var image = new PictureImage(card.Finish(), new(0, 0, 80, 80), new(80, 80));
+        var imageRecorder = new PictureRecorder();
+        imageRecorder.FillRect(new(0, 0, Width, Height), Colors.White);
+        imageRecorder.DrawImage(image, new(10, 10, 90, 90));
+        var imagePicture = imageRecorder.Finish();
+        var exactImg = gpu.Draw(r => r.Draw(imagePicture), new RenderOptions { BlurQuality = BlurQuality.Exact });
+        var fastImg = gpu.Draw(r => r.Draw(imagePicture), fast);
+        var cpuFastImg = cpu.Draw(r => r.Draw(imagePicture), fast);
+        Compare(cpuFastImg, fastImg, 0.004, "PictureImage fast blur GPU vs CPU");
+        var diff = 0.0;
+        for (var i = 0; i < exactImg.Length; i++)
+        {
+            diff = Math.Max(diff, Vector4D.GetError(exactImg[i], fastImg[i]));
+        }
+        Assert.IsGreaterThan(1e-5, diff, "PictureImage did not re-render when switching BlurQuality");
+    }
+
     // Some shapes with many edges, also beyond the target.
     internal static Picture CreateContent(RandomNumbers random)
     {

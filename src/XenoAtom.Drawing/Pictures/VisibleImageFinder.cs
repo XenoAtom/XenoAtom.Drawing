@@ -100,7 +100,7 @@ internal static class VisibleImageFinder
                 else if (command.Kind == PictureCommandKind.Layer)
                 {
                     ref readonly var layer = ref content.GetLayer(command);
-                    var reach = content.GetReach(layer, transform);
+                    var reach = content.GetReach(layer, transform, blurQuality: null);
                     var innerTarget = target.Inflate(new InsetsF64(reach.Width, reach.Height));
                     isComplete = TryFind(content.GetContent(layer), transform, GetVisibleInLayer(content, layer, layer.Style.Effects, transform, inner), innerTarget, visitor, findsAll,
                         content.CanBeOnlyMoved(command) ? depth : depth + 1, ref search);
@@ -262,10 +262,10 @@ internal static class VisibleImageFinder
         if (command.Kind == PictureCommandKind.Layer)
         {
             ref readonly var layer = ref content.GetLayer(command);
-            reach = content.GetReach(layer, transform);
+            reach = content.GetReach(layer, transform, blurQuality: null);
             return GetVisibleInLayer(content, layer, picture.Effects, transform, visible);
         }
-        reach = content.GetReachOfBackdrop(command, transform);
+        reach = content.GetReachOfBackdrop(command, transform, blurQuality: null);
         visible = RectF64.Intersect(visible, content.GetBoundsInPixels(command, matrix));
         return Inflate(!visible.IsEmpty && FilterPlan.NeedsAll(graph, picture.Effects, isBackdrop: true) ? target : visible, reach);
     }
@@ -283,7 +283,7 @@ internal static class VisibleImageFinder
     {
         var style = layer.Style;
         var needsAll = style.Filter.HasGraph && FilterPlan.NeedsAll(content.GetFilterGraph(style.Filter, out _), effects, isBackdrop: false);
-        return Inflate(needsAll ? visible : RectF64.Intersect(visible, content.GetBoundsInPixels(layer, transform).Inflate(1)), content.GetReach(layer, transform));
+        return Inflate(needsAll ? visible : RectF64.Intersect(visible, content.GetBoundsInPixels(layer, transform).Inflate(1)), content.GetReach(layer, transform, blurQuality: null));
     }
 
     private static RectF64 Inflate(RectF64 pixels, SizeF64 reach)

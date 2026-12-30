@@ -968,7 +968,7 @@ public sealed class RedrawHistoryTests
         Assert.IsTrue(GetArea(picture, picture, options).IsEmpty);
         foreach (var other in (RenderOptions[])[options with { Transform = Matrix3x2F64.CreateScale(2.01) }, options with { Background = Colors.Black }, options with { Background = null },
                      options with { BlendSpace = BlendSpace.EncodedSrgb }, options with { TextWeightCorrection = 0.5 }, options with { IsSmallTextFitted = false },
-                     options with { SubpixelOrder = SubpixelOrder.Rgb }, options with { IsPrecise = true }])
+                     options with { SubpixelOrder = SubpixelOrder.Rgb }, options with { BlurQuality = BlurQuality.Fast }, options with { IsPrecise = true }])
         {
             Assert.IsTrue(GetArea(picture, picture, options, other).IsEverything);
         }

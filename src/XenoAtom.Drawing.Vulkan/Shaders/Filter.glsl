@@ -13,6 +13,7 @@ const uint FilterEncodeSrgb = 32;
 const uint FilterEncodeDisplayP3 = 64;
 const uint FilterCut = 128;
 const uint FilterConversion = FilterDecodeSrgb | FilterDecodeDisplayP3 | FilterEncodeSrgb | FilterEncodeDisplayP3 | FilterCut;
+const uint FilterFastBlur = 256;
 
 // The largest number of a layer.
 const float MaxLight = 65504;
@@ -58,13 +59,13 @@ vec4 ReadPixel(Filter layer, vec2 place)
     return texelFetch(TEXTURE(layer.Texture), ivec2(clamp(place, layer.Limits.xy, layer.Limits.zw)), 0);
 }
 
-// A step of a blur: the sum of some places.
+// A step of a blur: the sum of some places, or a single bilinear read for fast 2x2 box halving.
 vec4 GetColorOfStep(Filter layer)
 {
     vec2 place = gl_FragCoord.xy * layer.Scale + layer.Offset;
     if (layer.Count == 0)
     {
-        return ReadPixel(layer, place);
+        return layer.Step == vec2(0) ? ReadPixel(layer, place) : ReadLayer(layer, place);
     }
     precise vec4 sum = vec4(0);
     for (uint i = 0; i < layer.Count; i++)
@@ -88,13 +89,17 @@ void GetSpline(vec2 place, vec2 isSmooth, out vec2 near, out vec2 far, out vec2 
     far = mix(place, whole + 1.5 + RoundPlace(last / high), isSmooth);
 }
 
-// The finished blur has the size of the target again. The spline gives a smooth picture without the small pixels.
+// The finished blur has the size of the target again. Fast blurs read with bilinear filtering; exact blurs use a cubic B-spline.
 vec4 GetBlurredColor(Filter layer, vec2 pixel)
 {
     vec2 place = pixel * layer.Scale + layer.Offset;
     if (layer.Step == vec2(0))
     {
         return ReadPixel(layer, place);
+    }
+    if ((layer.Count & FilterFastBlur) != 0)
+    {
+        return ReadLayer(layer, place);
     }
     vec2 near, far, high;
     GetSpline(place, layer.Step, near, far, high);

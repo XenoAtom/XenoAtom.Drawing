@@ -72,13 +72,14 @@ internal sealed partial class FrameBuilder
         isEmpty = true;
         var (firstStep, back) = (_steps.Count, new Size32(-_way.Width, -_way.Height));
         var (effects, ellipse) = (layer.Style.Effects, BlurEllipse.Create(layer.Style.Filter.Deviation, matrix));
+        var isFast = layer.Style.Filter.BlurQuality.IsFast(_blurQuality);
         var allPixels = default(Rect32);
-        if (visible != use.Pixels && BlurPlan.TryAddSteps(layer.Bounds, layer.ClipReach, matrix, effects, use.Pixels.Offset(back), ellipse, limits, ref _steps))
+        if (visible != use.Pixels && BlurPlan.TryAddSteps(layer.Bounds, layer.ClipReach, matrix, effects, use.Pixels.Offset(back), ellipse, limits, ref _steps, isFast))
         {
             allPixels = _steps[_steps.Count - 1].Pixels;
             _steps.UnsafeSetCount(firstStep);
         }
-        if (BlurPlan.TryAddSteps(layer.Bounds, layer.ClipReach, matrix, effects, visible.Offset(back), ellipse, limits, ref _steps))
+        if (BlurPlan.TryAddSteps(layer.Bounds, layer.ClipReach, matrix, effects, visible.Offset(back), ellipse, limits, ref _steps, isFast))
         {
             _steps.UnsafeGetRefAt(_steps.Count - 1).AllPixels = allPixels;
             AddPlaces();
@@ -119,7 +120,7 @@ internal sealed partial class FrameBuilder
         if (begun == count)
         {
             var first = _steps[_steps.Count - 1];
-            AddContentOfSteps(content, layer, first, _places[_steps.Count - 1], transform, BlurPlan.GetContentView(_view, layer.Style.Filter.GetReach(transform), first), Matrix3x2F64.Identity);
+            AddContentOfSteps(content, layer, first, _places[_steps.Count - 1], transform, BlurPlan.GetContentView(_view, layer.Style.Filter.GetReach(transform, _blurQuality), first), Matrix3x2F64.Identity);
             isEmpty = !Layers.HasDraws(Draws.Count);
             isVisible = !isEmpty && HasPlaceForSteps(count);
         }
@@ -225,6 +226,7 @@ internal sealed partial class FrameBuilder
         var (first, count) = step.Kind switch
         {
             FilterStepKind.Copy => default,
+            FilterStepKind.Halve when step.IsFast => default,
             FilterStepKind.Halve => Paints.AddTapsToHalve(),
             _ => Paints.AddTaps(step),
         };
@@ -263,6 +265,10 @@ internal sealed partial class FrameBuilder
         var result = CreateFilter(before, placeBefore.Way, before.HalvingsX, before.HalvingsY, _way - _wayOfPaints);
         result.Step = new(before.HalvingsX > 0 ? 1 : 0, before.HalvingsY > 0 ? 1 : 0);
         result.Flags = GpuPaint.CreateFlags(GpuPaintKind.FilteredLayer, GradientSpread.Pad, target);
+        if (before.IsFast && (before.HalvingsX > 0 || before.HalvingsY > 0))
+        {
+            result.Count |= (uint)GpuFilterColors.FastBlur;
+        }
         var index = Paints.AddLastStep(result, filter.Matrix > 0 ? content.GetColorMatrix(filter) : null, filter.IsLuminanceMask, filter.Color is { } color ? GetValues(color) : null, use.Mixing.GetConversionFrom(mixing.BlendSpace));
         if (Paints.IsFull)
         {

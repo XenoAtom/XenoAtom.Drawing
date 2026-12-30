@@ -75,6 +75,7 @@ using (recorder.Layer(new LayerOptions { Blur = 16 }))
 - **For `blur(8px)` of CSS, use 16.** CSS and SVG name the standard deviation here. This library always names the visible length, which is twice as much.
 - **A blur is wider than its content.** The clip around the layer cuts it.
 - **It grows with the matrix.** In a picture that is drawn twice as large, it is twice as soft.
+- **For faster large blurs, use `BlurQuality.Fast`.** Set `RenderOptions.BlurQuality` for a whole frame, or `LayerOptions.BlurQuality`, `Backdrop.BlurQuality`, `BlurFilter.Quality` and `DropShadowFilter.Quality` for one effect. Fast mode halves and enlarges with cheaper filters; `BlurQuality.Exact` is the default.
 
 ## Frosted glass
 

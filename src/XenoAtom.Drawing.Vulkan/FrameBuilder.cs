@@ -43,6 +43,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     private int _commandsLeft;
     private bool _hasDepth;
     private bool _isClipped;
+    private BlurQuality _blurQuality;
     private ColorWay _colorWay;
     private Color _lastColor;
     private Vector4 _lastValues;
@@ -89,9 +90,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     /// <param name="skipsFirst">Whether the first shape is left out: see <see cref="PictureBackground"/>.</param>
     /// <param name="headroom">The effective display headroom for gain maps and HDR roll-off, or null if none is set.</param>
     /// <param name="hasSharpEdges">Whether the frame is the page of a plane in a sharp scope.</param>
+    /// <param name="blurQuality">How blurs balance speed against exactness when a layer, backdrop, or filter does not specify one.</param>
     public void Build(
         in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, bool hasDepth, BlendSpace blendSpace = BlendSpace.Linear, bool isClipped = false, int bits = 0, TextOptions text = default,
-        PixelArea area = default, Vector4? background = null, bool skipsFirst = false, double? headroom = null, bool hasSharpEdges = false)
+        PixelArea area = default, Vector4? background = null, bool skipsFirst = false, double? headroom = null, bool hasSharpEdges = false, BlurQuality blurQuality = BlurQuality.Exact)
     {
         KeepLastFrame();
         _frame++;
@@ -114,7 +116,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _laterInstances = 0;
         (_commandsLeft, _pictureCount, _cache.Picture) = (_maxDraws, 0, 0);
         (_omittedBy, _reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
-        (_hasDepth, _isSeamless, _isSharp, _isBlended, _headroom) = (hasDepth, false, hasSharpEdges, false, headroom);
+        (_hasDepth, _isSeamless, _isSharp, _isBlended, _headroom, _blurQuality) = (hasDepth, false, hasSharpEdges, false, headroom, blurQuality.Normalize());
         (_textWeightInLight, _textLook) = ((uint)Math.Round(text.Weight * byte.MaxValue), text.Look);
         SetMixing(new(blendSpace, isClipped));
         (_way, _wayOfPaints, _view) = (default, default, view.Size);

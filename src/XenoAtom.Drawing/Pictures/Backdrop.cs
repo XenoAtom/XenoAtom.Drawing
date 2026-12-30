@@ -27,18 +27,28 @@ public readonly struct Backdrop : IEquatable<Backdrop>
     /// </summary>
     public double Blur { get; init; }
 
+    /// <summary>
+    /// Gets how <see cref="Blur"/> balances speed against exactness, or <c>null</c> to use <see cref="RenderOptions.BlurQuality"/>, which is the default.
+    /// A value that does not exist counts as <see cref="Drawing.BlurQuality.Exact"/>.
+    /// </summary>
+    public BlurQuality? BlurQuality
+    {
+        get;
+        init => field = value?.Normalize();
+    }
+
     /// <summary>Gets how the colors change, after the blur. The default is <c>null</c>, which changes nothing.</summary>
     public ColorMatrix? ColorMatrix { get; init; }
 
     /// <inheritdoc />
     public bool Equals(Backdrop other)
-        => Blur.Equals(other.Blur) && Nullable.Equals(ColorMatrix, other.ColorMatrix);
+        => Blur.Equals(other.Blur) && BlurQuality == other.BlurQuality && Nullable.Equals(ColorMatrix, other.ColorMatrix);
 
     /// <inheritdoc />
     public override bool Equals([NotNullWhen(true)] object? obj) => obj is Backdrop other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => HashCode.Combine(Blur, ColorMatrix);
+    public override int GetHashCode() => HashCode.Combine(Blur, BlurQuality, ColorMatrix);
 
     /// <summary>Compares two backdrops.</summary>
     /// <param name="left">The first backdrop.</param>

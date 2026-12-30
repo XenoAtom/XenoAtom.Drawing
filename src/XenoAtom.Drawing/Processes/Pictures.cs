@@ -88,6 +88,11 @@ public sealed partial class PictureWriter
                 case PictureItemKind.Backdrop:
                     _out.Rounded(r.RoundedRect);
                     _out.Number(r.Backdrop.Blur);
+                    _out.Flag(r.Backdrop.BlurQuality.HasValue);
+                    if (r.Backdrop.BlurQuality is { } backdropQuality)
+                    {
+                        _out.Byte((byte)backdropQuality);
+                    }
                     _out.Optional(r.Backdrop.ColorMatrix);
                     continue;
                 case ClipRect or ClipRoundedRect or ClipPath:
@@ -178,6 +183,11 @@ public sealed partial class PictureWriter
         _out.Flag(layer.IsOpenToBackdrops);
         _out.Flag(layer.IsLuminanceMask);
         _out.Number(layer.Blur);
+        _out.Flag(layer.BlurQuality.HasValue);
+        if (layer.BlurQuality is { } layerQuality)
+        {
+            _out.Byte((byte)layerQuality);
+        }
         _out.Optional(layer.ColorMatrix);
         _out.Optional(layer.TintColor);
         Ref(layer.Filter);
@@ -319,7 +329,12 @@ public sealed partial class PictureLoader
                     }, m);
                     break;
                 case PictureItemKind.Backdrop:
-                    r.DrawBackdrop(input.Rounded(), new Backdrop { Blur = input.Number(), ColorMatrix = input.OptionalMatrix() }, m);
+                    r.DrawBackdrop(input.Rounded(), new Backdrop
+                    {
+                        Blur = input.Number(),
+                        BlurQuality = input.Flag() ? (BlurQuality)input.Tag((int)BlurQuality.Fast) : null,
+                        ColorMatrix = input.OptionalMatrix(),
+                    }, m);
                     break;
                 case ClipRect:
                     _scopes.Add(new(EndClip, 0, input.Flag() ? r.ClipOut(input.Rect(), m) : r.Clip(input.Rect(), m)));
@@ -426,6 +441,7 @@ public sealed partial class PictureLoader
             IsOpenToBackdrops = input.Flag(),
             IsLuminanceMask = input.Flag(),
             Blur = input.Number(),
+            BlurQuality = input.Flag() ? (BlurQuality)input.Tag((int)BlurQuality.Fast) : null,
             ColorMatrix = input.OptionalMatrix(),
             TintColor = input.OptionalColor(),
             Filter = Graph(ref input),

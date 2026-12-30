@@ -32,7 +32,8 @@ internal sealed partial class FrameBuilder
             return;
         }
         var (firstStep, below) = (_steps.Count, GetBelow(transform));
-        BlurPlan.AddStepsOfBackdrop(pixels.Offset(-_way), BlurEllipse.Create(filter.Deviation, transform), below.Drawn.Offset(-below.Way), ref _steps);
+        var isFast = filter.BlurQuality.IsFast(_blurQuality);
+        BlurPlan.AddStepsOfBackdrop(pixels.Offset(-_way), BlurEllipse.Create(filter.Deviation, transform), below.Drawn.Offset(-below.Way), ref _steps, isFast);
         AddPlaces();
         if (TryEndSamples(below) && !_steps[firstStep].Pixels.IsEmpty
             && TryFinishBelow(_steps[_steps.Count - 1].Pixels, below, readsBetween: _steps[_steps.Count - 2].Kind != FilterStepKind.Copy, out _, out var needsCopy))

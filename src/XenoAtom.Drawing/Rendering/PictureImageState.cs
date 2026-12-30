@@ -29,7 +29,7 @@ internal sealed class PictureImageState(bool drawsFallbacks)
     public void Update(PictureImage image, Size32 size, in RenderOptions options, FrameSlots slots, long turn, bool canBeKept, double? headroom = null)
     {
         var info = slots.GetInfo(image);
-        var look = new Look(info.FollowsFrame ? options.BlendSpace.Normalize() : null, options.TextWeightCorrection, options.IsSmallTextFitted, info.DependsOnHeadroom ? headroom : null);
+        var look = new Look(info.FollowsFrame ? options.BlendSpace.Normalize() : null, options.TextWeightCorrection, options.IsSmallTextFitted, options.BlurQuality, info.DependsOnHeadroom ? headroom : null);
         var isSame = HasPixels && canBeKept && _look == look && !CanLackLess(turn);
         (_look, _turn) = (look, turn);
         HasPixels = false; // If an exception ends the comparison, nobody knows what has changed
@@ -38,7 +38,7 @@ internal sealed class PictureImageState(bool drawsFallbacks)
             // Also without pixels: from now on, it knows what the ones have that are drawn next.
             var content = image.Picture.Content;
             _comparer ??= new() { DrawsFallbacks = drawsFallbacks };
-            var changes = _comparer.Compare(content, content, image.GetMatrix(size), slots);
+            var changes = _comparer.Compare(content, content, image.GetMatrix(size), slots, options.BlurQuality);
             isSame &= changes.Intersect(new Rect32(Point32.Zero, size)).IsEmpty;
         }
         HasPixels = isSame;
@@ -65,6 +65,7 @@ internal sealed class PictureImageState(bool drawsFallbacks)
         BlendSpace = (image.BlendSpace ?? options.BlendSpace).Normalize(),
         TextWeightCorrection = options.TextWeightCorrection,
         IsSmallTextFitted = options.IsSmallTextFitted,
+        BlurQuality = options.BlurQuality,
     };
 
     // There can be more memory now, and another thread can have more stack for what is deep. If it had its turn in between, it can also have drawn an image in
@@ -72,5 +73,5 @@ internal sealed class PictureImageState(bool drawsFallbacks)
     private bool CanLackLess(long turn) => ((Result.OmittedBy | Result.ReducedBy) & RenderLimitKinds.Memory) != 0 || ((Result.OmittedBy & RenderLimitKinds.Nesting) != 0 && _turn != turn);
 
     // All options of the frame that change the pixels.
-    private readonly record struct Look(BlendSpace? BlendSpace, double TextWeightCorrection, bool IsSmallTextFitted, double? Headroom);
+    private readonly record struct Look(BlendSpace? BlendSpace, double TextWeightCorrection, bool IsSmallTextFitted, BlurQuality BlurQuality, double? Headroom);
 }

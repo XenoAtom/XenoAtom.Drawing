@@ -65,6 +65,9 @@ internal sealed class PictureComparer : ILiveImageVisitor
     // Whether things that nobody sees but that have a price count too.
     private bool _comparesPrices;
 
+    // The blur quality of the frame being compared.
+    private BlurQuality _blurQuality;
+
     private readonly FrameSlots _ownSlots = new();
 
     public PictureComparer() => Slots = _ownSlots;
@@ -83,9 +86,11 @@ internal sealed class PictureComparer : ILiveImageVisitor
     /// <param name="after">What will be drawn. Its live images are compared with the pixels that they had when this was called the last time.</param>
     /// <param name="matrix">Moves both to pixels.</param>
     /// <param name="slots">The table of the frame, if this is a part of one that has it already. Otherwise, the slots are read again.</param>
+    /// <param name="blurQuality">The blur quality of the frame.</param>
     /// <returns>An area with all pixels that can differ.</returns>
-    public PixelArea Compare(in PictureContent before, in PictureContent after, in Matrix3x2F64 matrix, FrameSlots? slots = null)
+    public PixelArea Compare(in PictureContent before, in PictureContent after, in Matrix3x2F64 matrix, FrameSlots? slots = null, BlurQuality blurQuality = BlurQuality.Exact)
     {
+        _blurQuality = blurQuality;
         Begin(slots);
         try
         {
@@ -576,7 +581,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
             }
         }
 
-        var (area, way, move, reach) = (_area, _way, Way - _way, ToInsets(pair.After.GetReach(after, transform)));
+        var (area, way, move, reach) = (_area, _way, Way - _way, ToInsets(pair.After.GetReach(after, transform, _blurQuality)));
         var inner = visible.Offset(new(move, move)).Inflate(reach);
         if (inner.Left < 0 || inner.Top < 0)
         {
@@ -770,7 +775,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
                     return false;
                 }
             }
-            else if (content.GetReachOfBackdrop(command, transform) is var reach && reach != default)
+            else if (content.GetReachOfBackdrop(command, transform, _blurQuality) is var reach && reach != default)
             {
                 _area = Add(_area, _area, ToInsets(reach), 0, pixels);
             }
@@ -782,7 +787,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
     // farther.
     private bool TryAddBackdropOfLayer(in PictureContent content, in PictureLayer layer, in PictureCommand backdrop, in Matrix3x2F64 transform, RectF64 visible, int depth)
     {
-        var (area, way, move, reach, reachBelow) = (_area, _way, Way - _way, content.GetReach(layer, transform), content.GetReachOfBackdrop(backdrop, transform));
+        var (area, way, move, reach, reachBelow) = (_area, _way, Way - _way, content.GetReach(layer, transform, _blurQuality), content.GetReachOfBackdrop(backdrop, transform, _blurQuality));
         var inner = visible.Offset(new(move, move)).Inflate(ToInsets(reach));
         if (inner.Left < 0 || inner.Top < 0)
         {
@@ -852,7 +857,9 @@ internal sealed class PictureComparer : ILiveImageVisitor
             case PictureCommandKind.Shadow:
                 return HasSameNumbers(pair, 17);
             case PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
-                return HasSameNumbers(pair, 5) && HasSameMatrix(pair, pair.Before.GetBackdrop(before), pair.After.GetBackdrop(after));
+                return HasSameNumbers(pair, 5)
+                    && pair.Before.Numbers[before + 6] == pair.After.Numbers[after + 6]
+                    && HasSameMatrix(pair, pair.Before.GetBackdrop(before), pair.After.GetBackdrop(after));
             case PictureCommandKind.Picture:
                 return ReferenceEquals(pair.Before.GetPicture(before), pair.After.GetPicture(after));
             case PictureCommandKind.Layer:

@@ -42,6 +42,9 @@ internal enum GpuFilterColors : uint
 
     /// <summary>All of these steps.</summary>
     Conversion = DecodeSrgb | DecodeDisplayP3 | EncodeSrgb | EncodeDisplayP3 | Cut,
+
+    /// <summary>Enlarges a halved picture with bilinear filtering instead of a cubic B-spline.</summary>
+    FastBlur = 256,
 }
 
 /// <summary>

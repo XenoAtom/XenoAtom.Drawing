@@ -10,6 +10,7 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
 {
     private readonly GraphicsDevice _device;
     private readonly BlendSpace _blendSpace;
+    private readonly BlurQuality _blurQuality;
     private readonly RecorderCanvas _canvas = new();
     private readonly VulkanRenderer _renderer;
     private readonly Texture _texture;
@@ -23,12 +24,14 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
     /// <param name="device">The device to draw with.</param>
     /// <param name="hasDepth">Whether there is a depth, so that nothing hidden is drawn.</param>
     /// <param name="blendSpace">What is mixed. For the numbers of sRGB, the target has no conversion, as the one of Skia.</param>
-    public VulkanSceneRenderer(GraphicsDevice device, bool hasDepth, BlendSpace blendSpace = BlendSpace.Linear)
+    /// <param name="blurQuality">How blurs balance speed against exactness.</param>
+    public VulkanSceneRenderer(GraphicsDevice device, bool hasDepth, BlendSpace blendSpace = BlendSpace.Linear, BlurQuality blurQuality = BlurQuality.Exact)
     {
         _device = device;
         _blendSpace = blendSpace;
+        _blurQuality = blurQuality;
         _renderer = new(device);
-        Name = GetName(hasDepth, blendSpace);
+        Name = GetName(hasDepth, blendSpace, blurQuality);
         var description = TextureDescription.Texture2D(Scene.Width, Scene.Height, 1, 1, blendSpace == BlendSpace.EncodedSrgb ? PixelFormat.R8_G8_B8_A8_UNorm : PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.RenderTarget);
         _texture = device.CreateTexture(description);
         _depth = hasDepth ? device.CreateTexture(description with { Format = PixelFormat.D32_Float_S8_UInt, Usage = TextureUsage.DepthStencil }) : null;
@@ -47,18 +50,19 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
     protected override GpuClock Clock => _clock;
 
     /// <summary>Gets the name of the renderer with these options.</summary>
-    public static string GetName(bool hasDepth, BlendSpace blendSpace) => $"XenoAtom{(hasDepth ? "" : ", no depth")}{(blendSpace == BlendSpace.Linear ? "" : ", sRGB numbers")}";
+    public static string GetName(bool hasDepth, BlendSpace blendSpace, BlurQuality blurQuality = BlurQuality.Exact)
+        => $"XenoAtom{(hasDepth ? "" : ", no depth")}{(blendSpace == BlendSpace.Linear ? "" : ", sRGB numbers")}{(blurQuality == BlurQuality.Fast ? ", fast blur" : "")}";
 
     public override void Submit(Scene scene, SceneFrame frame)
     {
         _canvas.Recorder.Clear();
         scene.Draw(_canvas, frame);
         Begin();
-        _renderer.Render(_commands, _framebuffer, _canvas.Recorder, new RenderOptions { BlendSpace = _blendSpace });
+        _renderer.Render(_commands, _framebuffer, _canvas.Recorder, new RenderOptions { BlendSpace = _blendSpace, BlurQuality = _blurQuality });
         End();
     }
 
-    public override void Submit(object picture, in Matrix3x2F64 matrix) => Submit((Picture)picture, new RenderOptions { Transform = matrix, BlendSpace = _blendSpace });
+    public override void Submit(object picture, in Matrix3x2F64 matrix) => Submit((Picture)picture, new RenderOptions { Transform = matrix, BlendSpace = _blendSpace, BlurQuality = _blurQuality });
 
     public void Submit(Picture picture, in RenderOptions options)
     {

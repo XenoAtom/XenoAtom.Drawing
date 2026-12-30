@@ -157,6 +157,16 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// </summary>
     public bool IsPrecise { get; init; }
 
+    /// <summary>
+    /// Gets how blurs balance speed against exactness when a layer, backdrop, or filter does not specify one. By default, and for a value that does not
+    /// exist, it is <see cref="BlurQuality.Exact"/>.
+    /// </summary>
+    public BlurQuality BlurQuality
+    {
+        get;
+        init => field = value.Normalize();
+    }
+
     /// <inheritdoc />
     public bool Equals(RenderOptions other) => Transform.Equals(other.Transform) && Area == other.Area && History == other.History && HasSameColors(other) && Output.Equals(other.Output);
 
@@ -177,6 +187,7 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
         hash.Add(_isSmallTextExact);
         hash.Add((int)SubpixelOrder);
         hash.Add(IsPrecise);
+        hash.Add((int)BlurQuality);
         hash.Add(ContinuesTarget);
         return hash.ToHashCode();
     }
@@ -251,5 +262,5 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     // Compares all but the transform, the area and the history.
     private bool HasSameColors(in RenderOptions other)
         => Nullable.Equals(Background, other.Background) && BlendSpace == other.BlendSpace && TextWeightCorrection.Equals(other.TextWeightCorrection)
-           && _isSmallTextExact == other._isSmallTextExact && SubpixelOrder == other.SubpixelOrder && IsPrecise == other.IsPrecise && ContinuesTarget == other.ContinuesTarget;
+           && _isSmallTextExact == other._isSmallTextExact && SubpixelOrder == other.SubpixelOrder && IsPrecise == other.IsPrecise && BlurQuality == other.BlurQuality && ContinuesTarget == other.ContinuesTarget;
 }

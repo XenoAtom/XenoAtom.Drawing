@@ -93,6 +93,10 @@ vec4 GetPicture(bool isSecond, Filter layer)
     {
         return ReadBetweenPixels(isSecond, layer, place);
     }
+    if ((layer.Reserved0 & FilterFastBlur) != 0)
+    {
+        return ReadPicture(isSecond, layer, place);
+    }
     vec2 near, far, high;
     GetSpline(place, isHalved, near, far, high);
     return MixColors(

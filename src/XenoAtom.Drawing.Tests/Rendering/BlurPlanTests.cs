@@ -417,7 +417,66 @@ public sealed class BlurPlanTests
         // With a matrix, and without a blur.
         var filter = new PictureLayerFilter(10, 0, null);
         Assert.AreEqual(new Size32(BlurFormula.GetReach(20), BlurFormula.GetReach(5)), filter.GetReach(Matrix3x2F64.CreateScale(2, 0.5)));
+        Assert.AreEqual(new Size32(BlurFormula.GetReach(20, isFast: true), BlurFormula.GetReach(5, isFast: true)), filter.GetReach(Matrix3x2F64.CreateScale(2, 0.5), BlurQuality.Fast));
         Assert.AreEqual(default, new PictureLayerFilter(0, 1, Colors.Red).GetReach(Matrix3x2F64.CreateScale(double.NaN)));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void FastBlurReach_IsNotLessThanWhatABlurReads(bool isColumn)
+    {
+        var steps = new UnsafeList<FilterStep>();
+        for (var deviation = 0.005; deviation < 3000; deviation *= 1.15)
+        {
+            var (reach, farthest) = (BlurFormula.GetReach(deviation, isFast: true), 0);
+            for (var x = 0; x < 32; x++)
+            {
+                steps.Clear();
+                var visible = isColumn ? new Rect32(5, x, 6, x + 1) : new Rect32(x, 5, x + 1, 6);
+                BlurPlan.AddStepsOfBackdrop(visible, isColumn ? new(0, deviation) : new(deviation, 0), new(-100_000, -100_000, 100_000, 100_000), ref steps, isFast: true);
+                var pixels = steps[steps.Count - 1].Pixels;
+                Assert.AreEqual(1, isColumn ? pixels.Width : pixels.Height);
+                farthest = Math.Max(farthest, isColumn ? Math.Max(x - pixels.Top, pixels.Bottom - 1 - x) : Math.Max(x - pixels.Left, pixels.Right - 1 - x));
+            }
+            Assert.IsLessThanOrEqualTo(reach, farthest, string.Create(CultureInfo.InvariantCulture, $"Deviation {deviation}"));
+            var most = farthest + (2 << BlurFormula.GetHalvings(deviation * deviation, isFast: true)) + (deviation < 700 ? 0 : reach * 0.01);
+            Assert.IsLessThanOrEqualTo(most, reach, string.Create(CultureInfo.InvariantCulture, $"Deviation {deviation}"));
+
+            steps.Clear();
+            var view = new Rect32(300, 300, 301, 301);
+            if (BlurPlan.TryAddSteps(new(-1e6, -1e6, 1e6, 1e6), default, Matrix3x2F64.Identity, PictureEffects.None, view, new(deviation, deviation), new(new Size32(600, 600), 1 << 14, 4096), ref steps, isFast: true))
+            {
+                var content = steps[steps.Count - 1];
+                Assert.IsLessThanOrEqualTo(reach, 300 - (content.Pixels.Left << content.HalvingsX));
+                Assert.IsLessThanOrEqualTo(reach, (content.Pixels.Right << content.HalvingsX) - 301);
+            }
+        }
+
+        // Ellipses in fast mode too.
+        var random = new RandomNumbers(17);
+        for (var i = 0; i < 2000; i++)
+        {
+            var ellipse = new BlurEllipse(Math.Exp(random.Next(-2, 6)), Math.Exp(random.Next(-2, 6)), random.Next(-1, 1));
+            var reach = BlurFormula.GetReach(ellipse, isFast: true);
+            var visible = Rect32.FromSize(random.NextInt(2000), random.NextInt(2000), 1, 1);
+            steps.Clear();
+            BlurPlan.AddStepsOfBackdrop(visible, ellipse, new(-100_000, -100_000, 100_000, 100_000), ref steps, isFast: true);
+            Check(steps[steps.Count - 1]);
+            steps.Clear();
+            if (BlurPlan.TryAddSteps(new(-1e6, -1e6, 1e6, 1e6), default, Matrix3x2F64.Identity, PictureEffects.None, visible, ellipse, new(new Size32(600, 600), 1 << 14, 4096), ref steps, isFast: true))
+            {
+                Check(steps[steps.Count - 1]);
+            }
+
+            void Check(in FilterStep content)
+            {
+                var pixels = new Rect32(content.Pixels.Left << content.HalvingsX, content.Pixels.Top << content.HalvingsY, content.Pixels.Right << content.HalvingsX, content.Pixels.Bottom << content.HalvingsY);
+                var message = string.Create(CultureInfo.InvariantCulture, $"Fast {ellipse.X}, {ellipse.Y}, {ellipse.Correlation}: {pixels} for {visible}, reach {reach}");
+                Assert.IsTrue(visible.Left - pixels.Left <= reach.Width && pixels.Right - visible.Right <= reach.Width, message);
+                Assert.IsTrue(visible.Top - pixels.Top <= reach.Height && pixels.Bottom - visible.Bottom <= reach.Height, message);
+            }
+        }
     }
 
     [TestMethod]

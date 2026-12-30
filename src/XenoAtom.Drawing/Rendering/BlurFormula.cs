@@ -39,6 +39,7 @@ internal static class BlurFormula
 
     // The least deviation of the blur between the smaller copies, in their pixels.
     private const double MinDeviation = 1.4;
+    private const double MinDeviationFast = 0.85;
 
     // With less than this, a blur changes nothing.
     private const double MinVariance = 1e-4;
@@ -47,7 +48,9 @@ internal static class BlurFormula
     private const double MinSlope = 1.0 / 128;
 
     private const double VarianceOfHalving = 0.75;
+    private const double VarianceOfHalvingFast = 0.25;
     private const double VarianceOfSpline = 1 / 3.0;
+    private const double VarianceOfLinear = 1 / 6.0;
 
     // A GPU knows a place between two pixels with 8 bits.
     private const double PlacesPerPixel = 256;
@@ -59,43 +62,48 @@ internal static class BlurFormula
     /// Gets how many pixels beside a pixel a blur can read on each side, with all its steps. This is more than can be seen of it: up to 7 deviations.
     /// </summary>
     /// <param name="deviation">The standard deviation in pixels. More than <see cref="MaxDeviation"/> counts as this one.</param>
-    public static int GetReach(double deviation)
+    /// <param name="isFast">Whether the fast blur mode is used.</param>
+    public static int GetReach(double deviation, bool isFast = false)
     {
         deviation = LimitDeviation(deviation);
         var variance = deviation * deviation;
-        var halvings = GetHalvings(variance);
-        return GetReachWithCopies(Math.Max(GetReachOfTaps(GetRest(variance, halvings, 0)), GetReachOfTaps(GetRest(variance, halvings, halvings))), halvings);
+        var halvings = GetHalvings(variance, isFast);
+        return GetReachWithCopies(Math.Max(GetReachOfTaps(GetRest(variance, halvings, 0, isFast)), GetReachOfTaps(GetRest(variance, halvings, halvings, isFast))), halvings, isFast);
     }
 
     /// <summary>Gets the same for an ellipse: to the left and to the right, and up and down.</summary>
     /// <param name="ellipse">The whole blur.</param>
-    public static Size32 GetReach(in BlurEllipse ellipse)
+    /// <param name="isFast">Whether the fast blur mode is used.</param>
+    public static Size32 GetReach(in BlurEllipse ellipse, bool isFast = false)
     {
         if (ellipse.Correlation == 0)
         {
-            return new(GetReach(ellipse.X), GetReach(ellipse.Y));
+            return new(GetReach(ellipse.X, isFast), GetReach(ellipse.Y, isFast));
         }
-        var ((halvingsX, halvingsY), width, height) = (GetHalvings(ellipse), 0, 0);
+        var ((halvingsX, halvingsY), width, height) = (GetHalvings(ellipse, isFast), 0, 0);
         for (var first = 0; first <= Math.Max(halvingsX, halvingsY); first++)
         {
-            var (rows, columns) = GetPasses(ellipse, halvingsX, halvingsY, first);
+            var (rows, columns) = GetPasses(ellipse, halvingsX, halvingsY, first, isFast);
             var (reachOfRows, reachOfColumns) = (rows.GetReach(isRow: true), columns.GetReach(isRow: false));
             (width, height) = (Math.Max(width, reachOfRows.Width + reachOfColumns.Width), Math.Max(height, reachOfRows.Height + reachOfColumns.Height));
         }
-        return new(GetReachWithCopies(width, halvingsX), GetReachWithCopies(height, halvingsY));
+        return new(GetReachWithCopies(width, halvingsX, isFast), GetReachWithCopies(height, halvingsY, isFast));
     }
 
-    // The spline reads two and a half pixels of the smallest copy, and each halving one more of the copy before it.
-    private static int GetReachWithCopies(int reach, int halvings) => halvings == 0 ? reach : (reach << halvings) + (7 << (halvings - 1)) - 2;
+    // Exact: the spline reads two and a half pixels of the smallest copy, and each halving one more of the copy before it.
+    // Fast: bilinear upsampling reads one small pixel beyond center, and each 2x2 box halving stays within [2*left, 2*right].
+    private static int GetReachWithCopies(int reach, int halvings, bool isFast)
+        => halvings == 0 ? reach : isFast ? (reach << halvings) + (3 << (halvings - 1)) - 1 : (reach << halvings) + (7 << (halvings - 1)) - 2;
 
     /// <summary>
     /// Gets how often the columns and the rows of a picture are halved. The copies are square, so across an ellipse there must be enough of the blur too.
     /// </summary>
     /// <param name="ellipse">The whole blur.</param>
-    public static (int X, int Y) GetHalvings(in BlurEllipse ellipse)
+    /// <param name="isFast">Whether the fast blur mode is used.</param>
+    public static (int X, int Y) GetHalvings(in BlurEllipse ellipse, bool isFast = false)
     {
         var share = 1 - ellipse.Correlation * ellipse.Correlation;
-        return (GetHalvings(ellipse.X * ellipse.X * share), GetHalvings(ellipse.Y * ellipse.Y * share));
+        return (GetHalvings(ellipse.X * ellipse.X * share, isFast), GetHalvings(ellipse.Y * ellipse.Y * share, isFast));
     }
 
     /// <summary>Gets whether it can be seen that an ellipse lies across the pixels. If not, it has to be one without a correlation.</summary>
@@ -110,12 +118,13 @@ internal static class BlurFormula
 
     /// <summary>Gets the two blurs between the copies.</summary>
     /// <param name="ellipse">The whole blur.</param>
-    /// <param name="halvingsX">The result of <see cref="GetHalvings(in BlurEllipse)"/>.</param>
+    /// <param name="halvingsX">The result of <see cref="GetHalvings(in BlurEllipse, bool)"/>.</param>
     /// <param name="halvingsY"><inheritdoc cref="GetPasses" path="/param[@name='halvingsX']"/></param>
     /// <param name="first">How many of these halvings the picture has already, because it is drawn with the coverage of larger pixels.</param>
-    public static (BlurPass Rows, BlurPass Columns) GetPasses(in BlurEllipse ellipse, int halvingsX, int halvingsY, int first)
+    /// <param name="isFast">Whether the fast blur mode is used.</param>
+    public static (BlurPass Rows, BlurPass Columns) GetPasses(in BlurEllipse ellipse, int halvingsX, int halvingsY, int first, bool isFast = false)
     {
-        var (restX, restY) = (GetRest(ellipse.X * ellipse.X, halvingsX, first), GetRest(ellipse.Y * ellipse.Y, halvingsY, first));
+        var (restX, restY) = (GetRest(ellipse.X * ellipse.X, halvingsX, first, isFast), GetRest(ellipse.Y * ellipse.Y, halvingsY, first, isFast));
         if (ellipse.Correlation == 0)
         {
             return (new(restX, 0), new(restY, 0));
@@ -124,7 +133,8 @@ internal static class BlurFormula
         var (along, across) = isRow ? (restX, restY) : (restY, restX);
         // A pair gives two neighboring pixels the same offset across the line. Without enough blur across it to hide
         // that step, a thin line jumps in brightness when the taps first pair.
-        var pairsTaps = along >= MinPairedSlantedVariance && across - covariance * covariance / along >= MinDeviation * MinDeviation;
+        var minAcross = isFast ? MinDeviationFast : MinDeviation;
+        var pairsTaps = along >= MinPairedSlantedVariance && across - covariance * covariance / along >= minAcross * minAcross;
         var slope = pairsTaps ? GetPairedSlope(along, covariance) : covariance / along;
         var slanted = new BlurPass(along, slope) { PairsTaps = pairsTaps };
         var varianceAcross = GetTotalVarianceAcross(slanted);
@@ -178,12 +188,13 @@ internal static class BlurFormula
 
     /// <summary>Gets how often a picture is halved: as many times as leave enough for the blur between the copies.</summary>
     /// <param name="variance">The variance of the whole blur in pixels.</param>
-    public static int GetHalvings(double variance)
+    /// <param name="isFast">Whether the fast blur mode is used.</param>
+    public static int GetHalvings(double variance, bool isFast = false)
     {
-        const double minRest = MinDeviation * MinDeviation + VarianceOfSpline;
+        var minRest = isFast ? MinDeviationFast * MinDeviationFast + VarianceOfLinear : MinDeviation * MinDeviation + VarianceOfSpline;
         variance = Math.Min(variance, MaxDeviation * MaxDeviation);
         var count = 0;
-        while (GetVarianceOfCopies(count + 1, 0) + minRest * Math.ScaleB(1, 2 * (count + 1)) <= variance)
+        while (GetVarianceOfCopies(count + 1, 0, isFast) + minRest * Math.ScaleB(1, 2 * (count + 1)) <= variance)
         {
             count++;
         }
@@ -192,10 +203,11 @@ internal static class BlurFormula
 
     /// <summary>Gets the variance that the blur between the copies has to add, in pixels of the smallest one.</summary>
     /// <param name="variance">The variance of the whole blur in pixels.</param>
-    /// <param name="halvings">The result of <see cref="GetHalvings(double)"/>.</param>
+    /// <param name="halvings">The result of <see cref="GetHalvings(double, bool)"/>.</param>
     /// <param name="first">How many of these halvings the picture has already, because it is drawn with the coverage of larger pixels.</param>
-    public static double GetRest(double variance, int halvings, int first)
-        => Math.ScaleB(variance - GetVarianceOfCopies(halvings, first), -2 * halvings) - (halvings > 0 ? VarianceOfSpline : 0);
+    /// <param name="isFast">Whether the fast blur mode is used.</param>
+    public static double GetRest(double variance, int halvings, int first, bool isFast = false)
+        => Math.ScaleB(variance - GetVarianceOfCopies(halvings, first, isFast), -2 * halvings) - (halvings > 0 ? isFast ? VarianceOfLinear : VarianceOfSpline : 0);
 
     /// <summary>
     /// Gets how many pixels on each side the taps of a blur read: with an odd number, each tap has two pixels. With 0, there is nothing to do.
@@ -295,10 +307,10 @@ internal static class BlurFormula
     }
 
     // What the halvings add to the variance, in pixels of the target.
-    private static double GetVarianceOfCopies(int halvings, int first)
+    private static double GetVarianceOfCopies(int halvings, int first, bool isFast)
     {
         double all = Math.ScaleB(1, 2 * halvings), before = Math.ScaleB(1, 2 * Math.Min(first, halvings));
-        return VarianceOfHalving * (all - before) / 3 + (before - 1) / 12;
+        return (isFast ? VarianceOfHalvingFast : VarianceOfHalving) * (all - before) / 3 + (before - 1) / 12;
     }
 }
 

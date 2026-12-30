@@ -784,6 +784,65 @@ public sealed class BlurDrawingTests
     }
 
     [TestMethod]
+    public void FastBlur_MatchesSingleAndMultiThread_ZeroSteadyAllocations_AndOverrides()
+    {
+        for (var i = 0; i < 6; i++)
+        {
+            using (_recorder.Layer(new LayerOptions { Blur = 12 }))
+            {
+                _recorder.FillRoundedRect(new(RectF64.FromSize(12 + i * 38, 18, 28, 36), 6), i % 2 == 0 ? Colors.Coral : Colors.Teal);
+            }
+        }
+        _recorder.DrawBackdrop(new RectF64(20, 70, 220, 140), new Backdrop { Blur = 24 });
+        using (_recorder.Layer(new LayerOptions { Filter = new DropShadowFilter(new SizeF64(4, 6), 16, Colors.Black.WithAlpha(0.5)) }))
+        {
+            _recorder.FillEllipse(new(100, 78, 170, 132), Colors.Gold);
+        }
+
+        var picture = _recorder.Finish();
+        var fast = new RenderOptions { Background = Colors.White, BlurQuality = BlurQuality.Fast };
+        var exact = new RenderOptions { Background = Colors.White, BlurQuality = BlurQuality.Exact };
+
+        var single = new BitmapRenderer { MaxThreads = 1 };
+        var multi = new BitmapRenderer(CellLimits.Default, costPerHelper: 1) { MaxThreads = 4 };
+        var expectedExact = new byte[s_size.Width * s_size.Height * 4];
+        var fastSingle = new byte[expectedExact.Length];
+        var fastMulti = new byte[expectedExact.Length];
+
+        Assert.AreEqual(default, single.Render(new BitmapSpan(s_size, Rgba, BitmapAlpha.PremultipliedEncoded, expectedExact), picture, exact));
+        Assert.AreEqual(default, single.Render(new BitmapSpan(s_size, Rgba, BitmapAlpha.PremultipliedEncoded, fastSingle), picture, fast));
+        Assert.AreEqual(default, multi.Render(new BitmapSpan(s_size, Rgba, BitmapAlpha.PremultipliedEncoded, fastMulti), picture, fast));
+        CheckEqual(fastSingle, fastMulti, "Fast blur 1T vs 4T");
+
+        // Fast blur stays close to exact blur visually (within a few 8-bit steps).
+        var maxDiff = 0;
+        for (var i = 0; i < expectedExact.Length; i++)
+        {
+            maxDiff = Math.Max(maxDiff, Math.Abs(expectedExact[i] - fastSingle[i]));
+        }
+        Assert.IsLessThanOrEqualTo(10, maxDiff, $"Fast blur diverged from exact by {maxDiff}/255");
+
+        // Steady state allocates zero bytes.
+        var bytes = AllocatedBytes.Count(
+            () => single.Render(new BitmapSpan(s_size, Rgba, BitmapAlpha.PremultipliedEncoded, fastSingle), picture, fast),
+            () => single.Render(new BitmapSpan(s_size, Rgba, BitmapAlpha.PremultipliedEncoded, fastSingle), picture, fast));
+        Assert.AreEqual(0L, bytes);
+
+        // Per-layer / per-backdrop / per-filter quality overrides RenderOptions.BlurQuality.
+        var overrideRecorder = new PictureRecorder();
+        using (overrideRecorder.Layer(new LayerOptions { Blur = 16, BlurQuality = BlurQuality.Exact }))
+        {
+            overrideRecorder.FillRect(new(30, 30, 90, 90), Colors.Navy);
+        }
+        var forcedExactOnFast = new byte[expectedExact.Length];
+        var forcedExactOnExact = new byte[expectedExact.Length];
+        var overridePicture = overrideRecorder.Finish();
+        single.Render(new BitmapSpan(s_size, Rgba, BitmapAlpha.PremultipliedEncoded, forcedExactOnFast), overridePicture, fast);
+        single.Render(new BitmapSpan(s_size, Rgba, BitmapAlpha.PremultipliedEncoded, forcedExactOnExact), overridePicture, exact);
+        CheckEqual(forcedExactOnExact, forcedExactOnFast, "Per-layer Exact overrides RenderOptions.Fast");
+    }
+
+    [TestMethod]
     public void OneRowShortOfTheBudget_AllocatesOnlyOnePixelArrayPerFrame()
     {
         const int pixels = 2 * 4096;

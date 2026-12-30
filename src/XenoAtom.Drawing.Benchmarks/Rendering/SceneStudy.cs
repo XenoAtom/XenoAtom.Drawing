@@ -111,9 +111,9 @@ internal static class SceneStudy
         var scenes = Scene.CreateAll().Where(scene => names.Length == 0 || names.Contains(scene.Name)).ToArray();
         Console.WriteLine($"| Time of the GPU in ms | {string.Join(" | ", scenes.Select(scene => scene.Name))} |");
         Console.WriteLine($"|---|{string.Concat(scenes.Select(_ => "--:|"))}");
-        foreach (var (hasDepth, isChanged) in new[] { (true, false), (true, true), (false, false) })
+        foreach (var (hasDepth, isChanged, blurQuality) in new[] { (true, false, BlurQuality.Exact), (true, false, BlurQuality.Fast), (true, true, BlurQuality.Exact), (false, false, BlurQuality.Exact) })
         {
-            using var renderer = new VulkanSceneRenderer(device, hasDepth);
+            using var renderer = new VulkanSceneRenderer(device, hasDepth, BlurQuality.Exact == blurQuality ? BlendSpace.Linear : BlendSpace.Linear, blurQuality);
             var results = scenes.Select(scene =>
             {
                 scene.Load(renderer.Canvas);
@@ -129,7 +129,7 @@ internal static class SceneStudy
                 return (Time: times[times.Count / 10], renderer.PassCount);
             }).ToArray();
             Console.WriteLine($"| {renderer.Name}{(isChanged ? ", all changed" : "")} | {string.Join(" | ", results.Select(result => result.Time.ToString("F3", CultureInfo.InvariantCulture)))} |");
-            if (hasDepth && !isChanged)
+            if (hasDepth && !isChanged && blurQuality == BlurQuality.Exact)
             {
                 Console.WriteLine($"| Passes | {string.Join(" | ", results.Select(result => result.PassCount))} |");
             }

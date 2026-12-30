@@ -279,7 +279,7 @@ public sealed class PublicStructTests
             new TextRange(1, 3),
 
             // XenoAtom.Drawing
-            new Backdrop { Blur = 2, ColorMatrix = colors },
+            new Backdrop { Blur = 2, BlurQuality = BlurQuality.Fast, ColorMatrix = colors },
             new CacheBudgets { Images = 100, Shapes = 200, Layers = 300 },
             new CacheStatistics { Bytes = 100, Entries = 2, Evicted = 3 },
             new RenderStatistics
@@ -307,7 +307,7 @@ public sealed class PublicStructTests
             new GlyphOptions { IsGray = true, IsExact = true },
             new GradientStop(0.5, new ColorComponents(ColorSpace.Hsl, 120, 0.5, 0.25)) { MiddleOffset = 0.75 },
             new ImageOptions { Source = rect, NineSliceCenter = rect, NineSlicePixelsPerUnit = 2, Filter = ImageFilter.Nearest, Opacity = 0.5, ReadsBesideSource = true, TintColor = color, MaxHeadroom = 2 },
-            new LayerOptions { Opacity = 0.5, BlendMode = BlendMode.Multiply, BlendSpace = BlendSpace.EncodedSrgb, IsSeamless = true, IsCutOnce = true, IsOpenToBackdrops = true, Blur = 2, ColorMatrix = colors, IsLuminanceMask = true, TintColor = color, Filter = LayerFilter.Source,
+            new LayerOptions { Opacity = 0.5, BlendMode = BlendMode.Multiply, BlendSpace = BlendSpace.EncodedSrgb, IsSeamless = true, IsCutOnce = true, IsOpenToBackdrops = true, Blur = 2, BlurQuality = BlurQuality.Fast, ColorMatrix = colors, IsLuminanceMask = true, TintColor = color, Filter = LayerFilter.Source,
                 BackdropFilter = new BlurFilter(2), BackdropArea = rect },
             LightSource.CreateSpot(new(1, 2), 3, new(4, 5), 6, 7, 8),
             new OutputColor { Primaries = ColorPrimaries.DisplayP3, Curve = OutputCurve.Pq, WhiteLevel = 100, Headroom = 4 },
@@ -319,7 +319,7 @@ public sealed class PublicStructTests
             {
                 Transform = matrix, Background = color, Area = new Rect32(1, 2, 3, 5), BlendSpace = BlendSpace.EncodedSrgb,
                 Output = new OutputColor { Primaries = ColorPrimaries.DisplayP3, Curve = OutputCurve.Pq, WhiteLevel = 100, Headroom = 4 },
-                TextWeightCorrection = 0.5, IsSmallTextFitted = false, SubpixelOrder = SubpixelOrder.Rgb, IsPrecise = true, History = new(), ContinuesTarget = true,
+                TextWeightCorrection = 0.5, IsSmallTextFitted = false, SubpixelOrder = SubpixelOrder.Rgb, BlurQuality = BlurQuality.Fast, IsPrecise = true, History = new(), ContinuesTarget = true,
             },
             new RenderResult { OmittedBy = RenderLimitKinds.Shapes, ReducedBy = RenderLimitKinds.Paths },
             surface.BeginRead(new(0, 0, 1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight),

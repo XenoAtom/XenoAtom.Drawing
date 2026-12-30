@@ -138,7 +138,7 @@ public sealed partial class VulkanRenderer
                 if ((layer.Style.Effects & PictureEffects.HasPlanes) != 0)
                 {
                     var layerVisible = VisibleImageFinder.GetVisibleInLayer(content, layer, layer.Style.Effects, transform, innerVisible);
-                    SizeF64 reach = content.GetReach(layer, transform);
+                    SizeF64 reach = content.GetReach(layer, transform, context.Options.BlurQuality);
                     var innerTarget = fullTarget;
                     var innerReach = reachAround;
                     if (reach != default)
@@ -581,6 +581,7 @@ public sealed partial class VulkanRenderer
             BlendSpace = context.Mixing.BlendSpace,
             TextWeightCorrection = context.Options.TextWeightCorrection,
             IsSmallTextFitted = context.Options.IsSmallTextFitted,
+            BlurQuality = context.Options.BlurQuality,
             SubpixelOrder = SubpixelOrder.None,
         };
 

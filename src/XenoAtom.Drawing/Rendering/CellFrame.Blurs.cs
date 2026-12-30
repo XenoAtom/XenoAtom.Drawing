@@ -198,8 +198,8 @@ internal sealed partial class CellFrame
     }
 
     // How far the content of a layer reads what is below it, for the pixels of the finished layer. A backdrop in the content can read the whole layer.
-    private static Size32 GetReachOfContent(in PictureContent content, in CellLayer layer, in Matrix3x2F64 transform)
-        => (content.Effects & PictureEffects.HasBlurredBackdrop) != 0 ? new(MaxReach, MaxReach) : content.GetReach(layer.Steps, layer.InnerBounds, layer.ClipReach, content.Effects, transform);
+    private Size32 GetReachOfContent(in PictureContent content, in CellLayer layer, in Matrix3x2F64 transform)
+        => (content.Effects & PictureEffects.HasBlurredBackdrop) != 0 ? new(MaxReach, MaxReach) : content.GetReach(layer.Steps, layer.InnerBounds, layer.ClipReach, content.Effects, transform, _options.BlurQuality);
 
     // What a backdrop has to give to the content of a layer. The reach can be more than what the content needs in its pixels, so its size counts, up to all of them.
     private static FilterView GetViewOfContent(FilterView content, FilterView layer, Size32 reach)
@@ -343,13 +343,14 @@ internal sealed partial class CellFrame
             _plan ??= new();
             var (graph, mixing) = (content.GetFilterGraph(layer.Steps, out var numbers), GetMixing(layer));
             var canTurn = content.Commands is not [{ Kind: PictureCommandKind.BackdropOfLayer }, ..];
-            isVisible = _plan.TryBuild(graph, numbers, layer.InnerBounds, layer.ClipReach, content.Effects, visible, seen, matrix, canTurn, _options.Blurs, mixing.BlendSpace, mixing.IsClipped);
+            isVisible = _plan.TryBuild(graph, numbers, layer.InnerBounds, layer.ClipReach, content.Effects, visible, seen, matrix, canTurn, _options.Blurs, mixing.BlendSpace, mixing.IsClipped, _options.BlurQuality);
             _shared.AddListSize(_plan.ListSize);
             (first, hasBlur) = (_plan.FirstStep, _plan.HasBlur);
             return isVisible;
         }
         _steps.Clear();
-        isVisible = BlurPlan.TryAddSteps(layer.InnerBounds, layer.ClipReach, matrix, content.Effects, visible, BlurEllipse.Create(layer.Steps.Deviation, matrix), _options.Blurs, ref _steps);
+        var isFast = layer.Steps.BlurQuality.IsFast(_options.BlurQuality);
+        isVisible = BlurPlan.TryAddSteps(layer.InnerBounds, layer.ClipReach, matrix, content.Effects, visible, BlurEllipse.Create(layer.Steps.Deviation, matrix), _options.Blurs, ref _steps, isFast);
         (first, hasBlur) = (isVisible ? _steps[_steps.Count - 1] : default, _steps.Count > 1);
         return isVisible;
     }
@@ -357,7 +358,7 @@ internal sealed partial class CellFrame
     // How the content of a layer with steps is drawn: into the pixels of the first one, which can be larger than the ones of the target.
     private CellFrameOptions GetOptions(in PictureContent content, in CellLayer layer, Matrix3x2F64 matrix, in Matrix3x2F64 transform, in FilterStep step, RectF64 planeTarget)
     {
-        var view = layer.Steps.HasGraph ? _plan!.ContentView : BlurPlan.GetContentView(_options.Blurs.View, layer.Steps.GetReach(transform), step);
+        var view = layer.Steps.HasGraph ? _plan!.ContentView : BlurPlan.GetContentView(_options.Blurs.View, layer.Steps.GetReach(transform, _options.BlurQuality), step);
         matrix = layer.Steps.HasGraph ? _plan!.ContentMatrix : matrix;
         var options = GetOptions(matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)), step, view, planeTarget);
         (options.Mixing, options.BlendSpaceBelow) = (GetMixing(layer), _options.BlendSpace);
@@ -390,7 +391,7 @@ internal sealed partial class CellFrame
         {
             return default;
         }
-        var reach = content.GetReach(layer.Steps, layer.InnerBounds, layer.ClipReach, content.Effects, matrix);
+        var reach = content.GetReach(layer.Steps, layer.InnerBounds, layer.ClipReach, content.Effects, matrix, _options.BlurQuality);
         var all = PlaneTarget.Inflate(new InsetsF64(reach.Width, reach.Height));
         return layer.Steps.HasGraph && _plan!.UnscaledTurnBack is { IsIdentity: false } turnBack ? turnBack.TransformBounds(all).Inflate(FilterPlan.PixelsOfTurn) : all;
     }

@@ -46,7 +46,19 @@ public sealed class DropShadowFilter(SizeF64 offset, SizeF64 blur, Color color) 
         init => InputOrSource = value;
     }
 
+    /// <summary>
+    /// Gets how the blur of the shadow balances speed against exactness, or <see langword="null"/> to use <see cref="RenderOptions.BlurQuality"/>, which is the default.
+    /// A value that does not exist counts as <see cref="Drawing.BlurQuality.Exact"/>.
+    /// </summary>
+    public BlurQuality? Quality
+    {
+        get;
+        init => field = value?.Normalize();
+    }
+
     internal override FilterNodeKind Kind => FilterNodeKind.DropShadow;
+
+    internal override BlurQuality? BlurQuality => Quality;
 
     internal override int NumberCount => Length;
 

@@ -58,6 +58,9 @@ internal struct CellBackdrop
     /// <summary>The index of its picture in <see cref="CellFrame.Blurs"/>.</summary>
     public int Blur;
 
+    /// <summary>Whether a short-form backdrop blur uses <see cref="BlurQuality.Fast"/>.</summary>
+    public bool IsFastBlur;
+
     /// <summary>The index of the item that shows it.</summary>
     public int Item;
 
@@ -154,7 +157,7 @@ internal sealed partial class CellFrame
         }
         var (isBlurred, hasPicture) = (filter.Deviation > 0, filter.Deviation > 0 || _openLayer > 0); // Without one, it changes the pixels of its layer
         var backdrop = GetBelow(transform);
-        (backdrop.Pixels, backdrop.Ellipse) = (pixels, BlurEllipse.Create(filter.Deviation, transform));
+        (backdrop.Pixels, backdrop.Ellipse, backdrop.IsFastBlur) = (pixels, BlurEllipse.Create(filter.Deviation, transform), filter.BlurQuality.IsFast(_options.BlurQuality));
         if ((hasPicture && !TryGetNeededPixels(ref backdrop, content, default)) || !backdrop.Pixels.IntersectsWith(_view) || !HasPlace())
         {
             return;
@@ -306,7 +309,7 @@ internal sealed partial class CellFrame
         if (!backdrop.HasGraph)
         {
             _steps.Clear();
-            BlurPlan.AddStepsOfBackdrop(backdrop.Pixels.Offset(back), backdrop.Ellipse, backdrop.Cut.Offset(back), ref _steps);
+            BlurPlan.AddStepsOfBackdrop(backdrop.Pixels.Offset(back), backdrop.Ellipse, backdrop.Cut.Offset(back), ref _steps, backdrop.IsFastBlur);
             source = _steps[_steps.Count - 1].Pixels.Offset(way);
             return true;
         }
@@ -316,7 +319,7 @@ internal sealed partial class CellFrame
         visible = Rect32.Intersect(new(visible.Left - reach.Width, visible.Top - reach.Height, visible.Right + reach.Width, visible.Bottom + reach.Height), backdrop.View.Pixels);
         _plan ??= new();
         var limits = _options.Blurs with { View = backdrop.View };
-        var isVisible = _plan.TryBuildBackdrop(graph, numbers, backdrop.Area, backdrop.Cut.Offset(back), visible, backdrop.Halvings, backdrop.Matrix, limits, _options.BlendSpace, _options.IsClipped);
+        var isVisible = _plan.TryBuildBackdrop(graph, numbers, backdrop.Area, backdrop.Cut.Offset(back), visible, backdrop.Halvings, backdrop.Matrix, limits, _options.BlendSpace, _options.IsClipped, _options.BlurQuality);
         source = isVisible && _plan.ReadsContent ? _plan.Passes[0].Step.Pixels.Offset(way) : default;
         return isVisible;
     }

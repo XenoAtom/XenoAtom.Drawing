@@ -19,9 +19,9 @@ internal static class PixelStudy
     /// <param name="arguments">The name of a scene, then <c>ours</c>, <c>encoded</c> or <c>skia</c>. The number of threads of ours can follow, and a folder for the picture.</param>
     public static void Run(string[] arguments)
     {
-        if (arguments is not [var name, ("ours" or "encoded" or "skia") and var who, .. var rest] || Scene.CreateAll().FirstOrDefault(scene => scene.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } scene)
+        if (arguments is not [var name, ("ours" or "encoded" or "fast" or "fast-encoded" or "skia") and var who, .. var rest] || Scene.CreateAll().FirstOrDefault(scene => scene.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } scene)
         {
-            Console.WriteLine("pixels <scene> ours|encoded|skia [threads] [folder]");
+            Console.WriteLine("pixels <scene> ours|encoded|fast|fast-encoded|skia [threads] [folder]");
             return;
         }
         var threadCount = 1;
@@ -31,12 +31,14 @@ internal static class PixelStudy
         }
 
         var pixels = GC.AllocateArray<byte>(s_info.BytesSize, pinned: true);
-        using IPixelRenderer renderer = who == "skia" ? new SkiaPixelRenderer(pixels) : new OurPixelRenderer(pixels, Math.Max(threadCount, 1), who == "encoded" ? BlendSpace.EncodedSrgb : BlendSpace.Linear);
+        var isEncoded = who is "encoded" or "fast-encoded";
+        var blurQuality = who is "fast" or "fast-encoded" ? BlurQuality.Fast : BlurQuality.Exact;
+        using IPixelRenderer renderer = who == "skia" ? new SkiaPixelRenderer(pixels) : new OurPixelRenderer(pixels, Math.Max(threadCount, 1), isEncoded ? BlendSpace.EncodedSrgb : BlendSpace.Linear, blurQuality);
         if (rest is [var folder, ..])
         {
             scene.Load(renderer.Canvas);
             renderer.Draw(scene, default);
-            var alpha = who == "ours" ? BitmapAlpha.PremultipliedLinear : BitmapAlpha.PremultipliedEncoded;
+            var alpha = who is "ours" or "fast" ? BitmapAlpha.PremultipliedLinear : BitmapAlpha.PremultipliedEncoded;
             var bitmap = new Bitmap(new(Scene.Width, Scene.Height), BitmapFormat.Rgba8Srgb, alpha, pixels);
             File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(folder).FullName, $"{scene.Name} - {who}.png"), bitmap.Encode(PngEncodeOptions.Default));
         }
@@ -96,7 +98,7 @@ internal static class PixelStudy
         void Draw(object picture, in Matrix3x2F64 matrix);
     }
 
-    private sealed class OurPixelRenderer(byte[] pixels, int threadCount, BlendSpace blendSpace) : IPixelRenderer
+    private sealed class OurPixelRenderer(byte[] pixels, int threadCount, BlendSpace blendSpace, BlurQuality blurQuality) : IPixelRenderer
     {
         private readonly RecorderCanvas _canvas = new();
         private readonly BitmapRenderer _renderer = new() { MaxThreads = threadCount };
@@ -111,10 +113,10 @@ internal static class PixelStudy
         {
             _canvas.Recorder.Clear();
             scene.Draw(_canvas, frame);
-            _renderer.Render(Target, _canvas.Recorder, new RenderOptions { BlendSpace = blendSpace });
+            _renderer.Render(Target, _canvas.Recorder, new RenderOptions { BlendSpace = blendSpace, BlurQuality = blurQuality });
         }
 
-        public void Draw(object picture, in Matrix3x2F64 matrix) => _renderer.Render(Target, (Picture)picture, new RenderOptions { BlendSpace = blendSpace, Transform = matrix });
+        public void Draw(object picture, in Matrix3x2F64 matrix) => _renderer.Render(Target, (Picture)picture, new RenderOptions { BlendSpace = blendSpace, BlurQuality = blurQuality, Transform = matrix });
 
         public void Dispose()
         {

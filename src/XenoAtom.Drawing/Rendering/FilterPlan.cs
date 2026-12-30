@@ -277,6 +277,7 @@ internal sealed class FilterPlan
     private UnsafeList<Value> _values = new();
     private bool _isDisplayP3;
     private bool _isClipped;
+    private BlurQuality _blurQuality;
 
     // For each step, a pixel near all that can be seen of it in a complete frame.
     private UnsafeList<Point32> _origins = new();
@@ -392,11 +393,12 @@ internal sealed class FilterPlan
     /// <param name="limits">How large the pictures can be.</param>
     /// <param name="blendSpace">What the frame mixes.</param>
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
+    /// <param name="blurQuality">How blurs balance speed against exactness when a filter step does not specify one.</param>
     /// <returns>Whether something can be seen.</returns>
     public bool TryBuild(
-        FilterGraph graph, ReadOnlySpan<double> numbers, RectF64 bounds, ClipReach clipReach, PictureEffects effects, Rect32 visible, Rect32 seen, in Matrix3x2F64 matrix, bool canTurn, FilterLimits limits, BlendSpace blendSpace, bool isClipped)
+        FilterGraph graph, ReadOnlySpan<double> numbers, RectF64 bounds, ClipReach clipReach, PictureEffects effects, Rect32 visible, Rect32 seen, in Matrix3x2F64 matrix, bool canTurn, FilterLimits limits, BlendSpace blendSpace, bool isClipped, BlurQuality blurQuality = BlurQuality.Exact)
     {
-        (_isClipped, _isBackdrop, _lastBelow, _isTurned, ContentMatrix) = (isClipped, false, -1, false, matrix);
+        (_isClipped, _blurQuality, _isBackdrop, _lastBelow, _isTurned, ContentMatrix) = (isClipped, blurQuality.Normalize(), false, -1, false, matrix);
         if (canTurn && TryMakeUpright(graph, matrix, out var upright, out _turn, out _turnBack))
         {
             (_isTurned, ContentMatrix) = (true, upright);
@@ -478,12 +480,13 @@ internal sealed class FilterPlan
     /// <param name="limits">How large the pictures can be. The view is the one of what shows the result, in pixels of the target: all that is ever visible is in it.</param>
     /// <param name="blendSpace">What the frame mixes.</param>
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
+    /// <param name="blurQuality">How blurs balance speed against exactness when a filter step does not specify one.</param>
     /// <returns>Whether something can be seen.</returns>
-    public bool TryBuildBackdrop(FilterGraph graph, ReadOnlySpan<double> numbers, Rect32 area, Rect32 drawn, Rect32 visible, (int X, int Y) halvings, in Matrix3x2F64 matrix, in FilterLimits limits, BlendSpace blendSpace, bool isClipped)
+    public bool TryBuildBackdrop(FilterGraph graph, ReadOnlySpan<double> numbers, Rect32 area, Rect32 drawn, Rect32 visible, (int X, int Y) halvings, in Matrix3x2F64 matrix, in FilterLimits limits, BlendSpace blendSpace, bool isClipped, BlurQuality blurQuality = BlurQuality.Exact)
     {
         // Without a result there are no passes either: the ones of the last graph have other pictures.
         Clear();
-        (_isClipped, _isBackdrop, _isTurned) = (isClipped, true, false);
+        (_isClipped, _blurQuality, _isBackdrop, _isTurned) = (isClipped, blurQuality.Normalize(), true, false);
 
         // A pixel of what shows the result can be partly in the area.
         var shown = GetArea(area, halvings.X, halvings.Y);
@@ -656,16 +659,17 @@ internal sealed class FilterPlan
     /// <param name="bounds">The bounds of the content in the space of the layer, without a clip. For a large one, a renderer can halve the whole filter.</param>
     /// <param name="clipReach">How far outside of them the pixels of the content can be.</param>
     /// <param name="effects">What is in the content.</param>
-    public static Size32 GetReach(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 bounds, ClipReach clipReach, PictureEffects effects)
+    /// <param name="blurQuality">The blur quality of the frame, or <see langword="null"/> for the upper bound across all qualities.</param>
+    public static Size32 GetReach(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 bounds, ClipReach clipReach, PictureEffects effects, BlurQuality? blurQuality = BlurQuality.Exact)
     {
-        var reach = GetReach(graph, numbers, matrix, clipReach.GetPixels(bounds, matrix), effects, isArea: false, Matrix3x2F64.Identity, 0);
+        var reach = GetReach(graph, numbers, matrix, clipReach.GetPixels(bounds, matrix), effects, isArea: false, Matrix3x2F64.Identity, 0, blurQuality);
         if (!TryMakeUpright(graph, matrix, out var upright, out var turn, out _))
         {
             return reach;
         }
 
         // A layer that shows what is below it has the reach without the turn.
-        var turned = GetReach(graph, numbers, upright, clipReach.GetPixels(bounds, upright), effects, isArea: false, turn, PixelsOfTurn);
+        var turned = GetReach(graph, numbers, upright, clipReach.GetPixels(bounds, upright), effects, isArea: false, turn, PixelsOfTurn, blurQuality);
         return new(Math.Max(reach.Width, turned.Width), Math.Max(reach.Height, turned.Height));
     }
 
@@ -674,17 +678,18 @@ internal sealed class FilterPlan
     /// <param name="numbers">Their numbers.</param>
     /// <param name="matrix">Moves the layer to pixels of the target.</param>
     /// <param name="bounds">The bounds of the area in these pixels.</param>
-    public static Size32 GetReachOfBackdrop(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 bounds)
-        => GetReach(graph, numbers, matrix, GetAreaOfBackdrop(bounds), PictureEffects.None, isArea: true, Matrix3x2F64.Identity, 0);
+    /// <param name="blurQuality">The blur quality of the frame, or <see langword="null"/> for the upper bound across all qualities.</param>
+    public static Size32 GetReachOfBackdrop(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 bounds, BlurQuality? blurQuality = BlurQuality.Exact)
+        => GetReach(graph, numbers, matrix, GetAreaOfBackdrop(bounds), PictureEffects.None, isArea: true, Matrix3x2F64.Identity, 0, blurQuality);
 
     // The turn moves the pixels of the steps to the ones of the target, and reads some more of them.
-    private static Size32 GetReach(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 content, PictureEffects effects, bool isArea, in Matrix3x2F64 turn, int pixelsOfTurn)
+    private static Size32 GetReach(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 content, PictureEffects effects, bool isArea, in Matrix3x2F64 turn, int pixelsOfTurn, BlurQuality? blurQuality)
     {
         content = RectF64.Intersect(content, s_farthest);
         var (width, height) = (0.0, 0.0);
         for (var halvings = 0; ; halvings++)
         {
-            var reach = GetReach(graph, numbers, matrix, content, effects, isArea, isTurned: pixelsOfTurn != 0, halvings, new(double.PositiveInfinity, double.PositiveInfinity), s_endless, default);
+            var reach = GetReach(graph, numbers, matrix, content, effects, isArea, isTurned: pixelsOfTurn != 0, halvings, new(double.PositiveInfinity, double.PositiveInfinity), s_endless, default, blurQuality);
             var (x, y, spline) = (reach.Width + pixelsOfTurn, reach.Height + pixelsOfTurn, halvings == 0 ? 0 : ReachOfSpline);
             width = Math.Max(width, Math.ScaleB(Math.Ceiling(Math.Abs(turn.M11) * x + Math.Abs(turn.M21) * y) + spline, halvings));
             height = Math.Max(height, Math.ScaleB(Math.Ceiling(Math.Abs(turn.M12) * x + Math.Abs(turn.M22) * y) + spline, halvings));
@@ -698,7 +703,7 @@ internal sealed class FilterPlan
     // What all steps read together, with some halvings of the whole filter and in its pixels. The view is how many pixels of the result can be visible at once, and
     // the visible ones are where all of these can be. The origins are a pixel for each step, near the ones that are visible of it, unless nobody needs them.
     private static GraphReach GetReach(
-        FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 content, PictureEffects effects, bool isArea, bool isTurned, int halvings, SizeF64 view, RectF64 visible, Span<Point32> origins)
+        FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 content, PictureEffects effects, bool isArea, bool isTurned, int halvings, SizeF64 view, RectF64 visible, Span<Point32> origins, BlurQuality? blurQuality)
     {
         // As in TryBuild, the extra pixels beside the content are in the pixels of the halved picture.
         content = effects.GetPixels(Scale(content, halvings));
@@ -725,7 +730,18 @@ internal sealed class FilterPlan
             switch (node.Kind)
             {
                 case FilterNodeKind.Blur or FilterNodeKind.DropShadow or FilterNodeKind.Convolution:
-                    var reach = node.Kind == FilterNodeKind.Convolution ? GetReachOfKernel((ConvolutionFilter)node.Step) : BlurFormula.GetReach(GetEllipse(node, numbers, matrix, halvings));
+                    SizeF64 reach;
+                    if (node.Kind == FilterNodeKind.Convolution)
+                    {
+                        reach = GetReachOfKernel((ConvolutionFilter)node.Step);
+                    }
+                    else
+                    {
+                        var ellipse = GetEllipse(node, numbers, matrix, halvings);
+                        reach = (node.Quality ?? blurQuality) is { } q
+                            ? (SizeF64)BlurFormula.GetReach(ellipse, q == BlurQuality.Fast)
+                            : (SizeF64)MaxSize(BlurFormula.GetReach(ellipse, isFast: false), BlurFormula.GetReach(ellipse, isFast: true));
+                    }
                     var (x, y) = node.Kind == FilterNodeKind.DropShadow ? GetShift(node, numbers, matrix, halvings) : default;
                     var (width, height) = (reach.Width + Math.Ceiling(Math.Abs(x)), reach.Height + Math.Ceiling(Math.Abs(y)));
                     var (farWidth, farHeight) = (width, height);
@@ -932,7 +948,7 @@ internal sealed class FilterPlan
         visible = _isTurned ? _turnBack.TransformBounds(visible).Inflate(PixelsOfTurn) : visible;
         for (var halvings = 0; ; halvings++)
         {
-            reach = GetReach(graph, numbers, matrix, content, effects, isArea, _isTurned, halvings, GetView(limits.View.Size, halvings), Scale(visible, halvings), _origins.AsSpan());
+            reach = GetReach(graph, numbers, matrix, content, effects, isArea, _isTurned, halvings, GetView(limits.View.Size, halvings), Scale(visible, halvings), _origins.AsSpan(), _blurQuality);
             if (halvings == MaxHalvings || HasRoom(reach.Size, limits))
             {
                 return halvings;
@@ -1090,7 +1106,7 @@ internal sealed class FilterPlan
             case FilterNodeKind.Curves:
                 return Add(Convert(value, blendSpace), new() { Kind = FilterOperation.Curves, Node = _values.Count }, FilterGraph.FillsEmpty(node), OperationsOfCurves);
             case FilterNodeKind.Blur:
-                return AddBlur(value, node.Edges, GetEllipse(node, numbers, matrix, Halvings), blendSpace, node.HasRegion);
+                return AddBlur(value, node.Edges, GetEllipse(node, numbers, matrix, Halvings), blendSpace, node.HasRegion, node.Quality.IsFast(_blurQuality));
             case FilterNodeKind.DropShadow:
                 return AddShadow(value, node, numbers, matrix, blendSpace);
             case FilterNodeKind.Offset:
@@ -1177,7 +1193,7 @@ internal sealed class FilterPlan
         }
         value = DrawMoved(value);
         var (read, (x, y)) = (GetRead(value), GetShift(node, numbers, matrix, Halvings));
-        var blurred = AddBlur(read.Pass, GetEllipse(node, numbers, matrix, Halvings));
+        var blurred = AddBlur(read.Pass, GetEllipse(node, numbers, matrix, Halvings), node.Quality.IsFast(_blurQuality));
         var shadow = AddRead(CreateRead(blurred, x + read.ShiftX, y + read.ShiftY), blendSpace);
         return WithoutArea(Mix(Add(shadow, new() { Kind = FilterOperation.Tint, Color = color }), Convert(value, blendSpace), new() { Kind = FilterOperation.Over }, FilterExtent.Any));
     }
@@ -1274,17 +1290,17 @@ internal sealed class FilterPlan
             : Limit((long)pixels.Left - reach.Right, (long)pixels.Top - reach.Bottom, (long)pixels.Right - reach.Left, (long)pixels.Bottom - reach.Top);
     }
 
-    private Value AddBlur(Value value, ImageTile edges, in BlurEllipse ellipse, BlendSpace blendSpace, bool hasRegion)
+    private Value AddBlur(Value value, ImageTile edges, in BlurEllipse ellipse, BlendSpace blendSpace, bool hasRegion, bool isFast)
     {
         var (hasEdges, area) = (edges != ImageTile.None && value.HasArea, value.TileArea);
-        if (value.Bounds.IsEmpty || (BlurFormula.GetReach(ellipse) == Size32.Zero && !(hasEdges && hasRegion)))
+        if (value.Bounds.IsEmpty || (BlurFormula.GetReach(ellipse, isFast) == Size32.Zero && !(hasEdges && hasRegion)))
         {
             return hasEdges ? Cut(value, area) : WithoutArea(value);
         }
         value = Convert(value, blendSpace);
         value = hasEdges ? DrawInPass(value, edges, area) : DrawMoved(value);
         var read = GetRead(value);
-        var blurred = AddBlur(read.Pass, ellipse);
+        var blurred = AddBlur(read.Pass, ellipse, isFast);
         if (_isBackdrop)
         {
             ref var pass = ref _passes.UnsafeGetRefAt(blurred);
@@ -1306,15 +1322,15 @@ internal sealed class FilterPlan
         => Inflate(GetArea(_area, halvingsX, halvingsY), new(halvingsX > 0 ? PixelsOfSpline : 0, halvingsY > 0 ? PixelsOfSpline : 0));
 
     // The passes of a blur. Returns the last one, or the one before it if there is nothing to do.
-    private int AddBlur(int pass, in BlurEllipse ellipse)
+    private int AddBlur(int pass, in BlurEllipse ellipse, bool isFast)
     {
-        var (halvingsX, halvingsY) = BlurFormula.GetHalvings(ellipse);
+        var (halvingsX, halvingsY) = BlurFormula.GetHalvings(ellipse, isFast);
         var last = Math.Max(halvingsX, halvingsY);
         for (var i = 1; i <= last; i++)
         {
             Add(FilterStepKind.Halve, i, default);
         }
-        var (rows, columns) = BlurFormula.GetPasses(ellipse, halvingsX, halvingsY, first: 0);
+        var (rows, columns) = BlurFormula.GetPasses(ellipse, halvingsX, halvingsY, first: 0, isFast);
         if (rows.GetReach(isRow: true) != Size32.Zero)
         {
             Add(FilterStepKind.BlurRows, last, rows);
@@ -1330,7 +1346,7 @@ internal sealed class FilterPlan
             HasBlur = true;
             pass = AddPass(new()
             {
-                Step = new() { Kind = kind, HalvingsX = Math.Min(copy, halvingsX), HalvingsY = Math.Min(copy, halvingsY), Blur = blur },
+                Step = new() { Kind = kind, HalvingsX = Math.Min(copy, halvingsX), HalvingsY = Math.Min(copy, halvingsY), IsFast = isFast, Blur = blur },
                 First = new(pass, 0, 0),
             }, s_everywhere);
         }
@@ -1633,8 +1649,9 @@ internal sealed class FilterPlan
         {
             case FilterStepKind.Halve:
                 var (isHalvedX, isHalvedY) = (reader.Step.HalvingsX > pass.Step.HalvingsX, reader.Step.HalvingsY > pass.Step.HalvingsY);
-                pixels = Limit(isHalvedX ? 2L * pixels.Left - 1 : pixels.Left, isHalvedY ? 2L * pixels.Top - 1 : pixels.Top,
-                    isHalvedX ? 2L * pixels.Right + 1 : pixels.Right, isHalvedY ? 2L * pixels.Bottom + 1 : pixels.Bottom);
+                var pad = reader.Step.IsFast ? 0 : 1;
+                pixels = Limit(isHalvedX ? 2L * pixels.Left - pad : pixels.Left, isHalvedY ? 2L * pixels.Top - pad : pixels.Top,
+                    isHalvedX ? 2L * pixels.Right + pad : pixels.Right, isHalvedY ? 2L * pixels.Bottom + pad : pixels.Bottom);
                 break;
             case FilterStepKind.BlurRows or FilterStepKind.BlurColumns:
                 pixels = Inflate(pixels, reader.Step.Reach);
@@ -1682,7 +1699,7 @@ internal sealed class FilterPlan
         return pixels.IsEmpty ? default : pass.Step.Kind switch
         {
             _ when IsBelow(read.Pass) => s_everywhere, // The pixels at the edge go on beyond it
-            FilterStepKind.Halve => BlurPlan.Halve(pixels, pass.Step.HalvingsX > step.HalvingsX, pass.Step.HalvingsY > step.HalvingsY),
+            FilterStepKind.Halve => BlurPlan.Halve(pixels, pass.Step.HalvingsX > step.HalvingsX, pass.Step.HalvingsY > step.HalvingsY, pass.Step.IsFast),
             FilterStepKind.Points => pass.IsTurned ? GetTurned(pixels, _turn) : GetReached(pixels, read, step.HalvingsX, step.HalvingsY),
             _ => Inflate(pixels, pass.Step.Reach),
         };
@@ -1690,6 +1707,8 @@ internal sealed class FilterPlan
 
     private static Rect32 Inflate(Rect32 pixels, Size32 reach)
         => pixels.IsEmpty ? default : Limit((long)pixels.Left - reach.Width, (long)pixels.Top - reach.Height, (long)pixels.Right + reach.Width, (long)pixels.Bottom + reach.Height);
+
+    private static Size32 MaxSize(Size32 first, Size32 second) => new(Math.Max(first.Width, second.Width), Math.Max(first.Height, second.Height));
 
     private static Rect32 Limit(long left, long top, long right, long bottom)
         => new((int)Math.Clamp(left, -MaxPlace, MaxPlace), (int)Math.Clamp(top, -MaxPlace, MaxPlace), (int)Math.Clamp(right, -MaxPlace, MaxPlace), (int)Math.Clamp(bottom, -MaxPlace, MaxPlace));

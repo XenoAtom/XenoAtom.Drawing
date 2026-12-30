@@ -49,6 +49,9 @@ internal struct CellFrameOptions
     /// <summary>Whether there are only numbers from 0 to 1, because the target has no others.</summary>
     public bool IsClipped;
 
+    /// <summary>How blurs balance speed against exactness when a layer, backdrop, or filter does not specify one.</summary>
+    public BlurQuality BlurQuality;
+
     /// <summary>Gets or sets both of what decides the numbers of a color.</summary>
     public ColorMixing Mixing
     {
@@ -97,12 +100,13 @@ internal struct CellFrameOptions
     /// <param name="ditheredBits">How many bits the target has for a number, if gradients need a pattern against bands: 8, 10 or 0.</param>
     /// <param name="text">How to draw glyphs.</param>
     /// <param name="headroom">The display headroom of the target, or null when unset.</param>
-    public static CellFrameOptions Create(in Matrix3x2F64 matrix, Rect32 visible, BlendSpace blendSpace, bool isClipped, int ditheredBits, TextOptions text, double? headroom = null)
+    /// <param name="blurQuality">How blurs balance speed against exactness.</param>
+    public static CellFrameOptions Create(in Matrix3x2F64 matrix, Rect32 visible, BlendSpace blendSpace, bool isClipped, int ditheredBits, TextOptions text, double? headroom = null, BlurQuality blurQuality = BlurQuality.Exact)
     {
         var maxPixels = Math.Max(2L * visible.Width * visible.Height, MinPixelsOfBlur);
         return new()
         {
-            Matrix = matrix, Visible = visible, PlaneTarget = visible, Cut = visible, BlendSpace = blendSpace, IsClipped = isClipped, DitheredBits = ditheredBits, Headroom = headroom, Text = text,
+            Matrix = matrix, Visible = visible, PlaneTarget = visible, Cut = visible, BlendSpace = blendSpace, IsClipped = isClipped, BlurQuality = blurQuality, DitheredBits = ditheredBits, Headroom = headroom, Text = text,
             // A large target is drawn in parts, so a blur only has to fit into these. There is no limit for a length, because nothing is a texture.
             Blurs = new(
                 new(maxPixels <= MaxPixelsOfBlur ? visible.Size : new(Math.Min(visible.Width, MaxLengthOfView), Math.Min(visible.Height, MaxLengthOfView)), visible),

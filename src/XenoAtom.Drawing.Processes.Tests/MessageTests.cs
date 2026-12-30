@@ -298,7 +298,7 @@ public sealed class MessageTests
             output.Write(1d);
             output.Write(0d);
             output.Write(1d); // Opacity
-            output.Write(new byte[6 + 8 + 2 + 8 + 2]); // Mode, no space, flags, blur, matrix, tint, filter ids, area and changes
+            output.Write(new byte[6 + 8 + 1 + 2 + 8 + 2]); // Mode, no space, flags, blur, blur quality, matrix, tint, filter ids, area and changes
         }
         output.Write(message.AsSpan(start, message.Length - start - 6));
         for (var i = 0; i < Layers; i++)

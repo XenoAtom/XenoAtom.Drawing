@@ -26,8 +26,9 @@ internal static class BackdropArea
     /// <param name="area">The pixels that are needed.</param>
     /// <param name="view">The pixels of the target.</param>
     /// <param name="cancellation">How to stop a long search.</param>
+    /// <param name="blurQuality">The blur quality of the frame, or <see langword="null"/> for the upper bound across all qualities.</param>
     /// <returns>These pixels in the target, and more of them around backdrops.</returns>
-    public static PixelArea GetAreaToDraw(in PictureContent content, in Matrix3x2F64 matrix, in PixelArea area, Rect32 view, FrameCancellation? cancellation = null)
+    public static PixelArea GetAreaToDraw(in PictureContent content, in Matrix3x2F64 matrix, in PixelArea area, Rect32 view, FrameCancellation? cancellation = null, BlurQuality? blurQuality = BlurQuality.Exact)
     {
         var result = area.Intersect(view);
         if ((content.Effects & PictureEffects.HasBlurredBackdrop) == 0)
@@ -42,7 +43,7 @@ internal static class BackdropArea
                 return result;
             }
             var hasMore = false;
-            if (!TryAdd(content, matrix, view, view, default, view, 0, ref visits, ref result, ref hasMore, cancellation))
+            if (!TryAdd(content, matrix, view, view, default, view, 0, ref visits, ref result, ref hasMore, cancellation, blurQuality))
             {
                 break;
             }
@@ -56,7 +57,7 @@ internal static class BackdropArea
 
     // A clip around a picture limits what it shows, not what a backdrop reads. Only a layer starts a new surface, unless it is open.
     // Reach is how far the blurs of the layers around it move what is in this content. Returns false if this takes too long.
-    private static bool TryAdd(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, RectF64 surface, SizeF64 reach, Rect32 view, int depth, ref int visits, ref PixelArea area, ref bool hasMore, FrameCancellation? cancellation)
+    private static bool TryAdd(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, RectF64 surface, SizeF64 reach, Rect32 view, int depth, ref int visits, ref PixelArea area, ref bool hasMore, FrameCancellation? cancellation, BlurQuality? blurQuality)
     {
         if ((content.Effects & PictureEffects.HasBlurredBackdrop) == 0 || visible.IsEmpty)
         {
@@ -86,7 +87,7 @@ internal static class BackdropArea
             switch (command.Kind)
             {
                 case PictureCommandKind.Picture:
-                    if (!TryAdd(content.GetPicture(command).Content, transform, inner, surface, reach, view, depth + 1, ref visits, ref area, ref hasMore, cancellation))
+                    if (!TryAdd(content.GetPicture(command).Content, transform, inner, surface, reach, view, depth + 1, ref visits, ref area, ref hasMore, cancellation, blurQuality))
                     {
                         return false;
                     }
@@ -95,18 +96,18 @@ internal static class BackdropArea
                     ref readonly var layer = ref content.GetLayer(command);
                     if (layer.Style.HasSharpEdges)
                     {
-                        if (!TryAdd(content.GetContent(layer), transform, inner, surface, reach, view, depth + 1, ref visits, ref area, ref hasMore, cancellation))
+                        if (!TryAdd(content.GetContent(layer), transform, inner, surface, reach, view, depth + 1, ref visits, ref area, ref hasMore, cancellation, blurQuality))
                         {
                             return false;
                         }
                         break;
                     }
-                    SizeF64 blur = content.GetReach(layer, transform);
+                    SizeF64 blur = content.GetReach(layer, transform, blurQuality);
                     var outer = RectF64.Intersect(inner, content.GetBoundsInPixels(layer, transform).Inflate(1));
                     if (content.TryGetBackdropOfLayer(layer, out var backdrop))
                     {
-                        AddBackdrop(RectF64.Intersect(outer, content.GetPixelsWithBackdrop(layer, backdrop, transform)),
-                            HasBlurredBackdropInFilter(content, backdrop) ? everything : content.GetReachBelow(layer, backdrop, transform), GetReadable(content, backdrop, transform), ref area, ref hasMore);
+                        AddBackdrop(RectF64.Intersect(outer, content.GetPixelsWithBackdrop(layer, backdrop, transform, blurQuality)),
+                            HasBlurredBackdropInFilter(content, backdrop) ? everything : content.GetReachBelow(layer, backdrop, transform, blurQuality), GetReadable(content, backdrop, transform), ref area, ref hasMore);
                     }
 
                     // A region cuts the finished layer, but not what a backdrop in it can read. In an open layer, that is also what is below.
@@ -117,7 +118,7 @@ internal static class BackdropArea
                         AddBackdrop(outer, everything, whole, ref area, ref hasMore);
                     }
                     var pixels = Inflate(whole, blur);
-                    if (!TryAdd(content.GetContent(layer), transform, pixels, layer.Style.IsOpen ? surface : pixels, reach + blur, view, depth + 1, ref visits, ref area, ref hasMore, cancellation))
+                    if (!TryAdd(content.GetContent(layer), transform, pixels, layer.Style.IsOpen ? surface : pixels, reach + blur, view, depth + 1, ref visits, ref area, ref hasMore, cancellation, blurQuality))
                     {
                         return false;
                     }
@@ -140,7 +141,7 @@ internal static class BackdropArea
                             {
                                 var childInner = spaceContent.GetVisible(childCmd, transform, inner);
                                 var flatPixels = RectF64.Intersect(childInner, planeLayer.GetContentInPixels(flat2D).Inflate(1));
-                                if (!TryAdd(spaceContent.GetContent(planeLayer), flat2D, flatPixels, flatPixels, reach, view, depth + 1, ref visits, ref area, ref hasMore, cancellation))
+                                if (!TryAdd(spaceContent.GetContent(planeLayer), flat2D, flatPixels, flatPixels, reach, view, depth + 1, ref visits, ref area, ref hasMore, cancellation, blurQuality))
                                 {
                                     return false;
                                 }
@@ -150,7 +151,7 @@ internal static class BackdropArea
                         {
                             var childContent = content.GetSpaceChildContent(space, child);
                             var childPixels = RectF64.Intersect(inner, child.Effects.GetPixels(child.ClipReach.GetPixels(child.Bounds, transform)).Inflate(1));
-                            if (!TryAdd(childContent, transform, childPixels, childPixels, reach, view, depth + 1, ref visits, ref area, ref hasMore, cancellation))
+                            if (!TryAdd(childContent, transform, childPixels, childPixels, reach, view, depth + 1, ref visits, ref area, ref hasMore, cancellation, blurQuality))
                             {
                                 return false;
                             }
@@ -160,7 +161,7 @@ internal static class BackdropArea
                 }
                 default:
                     var changed = RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner);
-                    SizeF64 reachBelow = HasBlurredBackdropInFilter(content, command) ? everything : content.GetReachOfBackdrop(command, transform);
+                    SizeF64 reachBelow = HasBlurredBackdropInFilter(content, command) ? everything : content.GetReachOfBackdrop(command, transform, blurQuality);
                     AddBackdrop(changed, reachBelow, GetReadable(content, command, transform), ref area, ref hasMore);
                     break;
             }

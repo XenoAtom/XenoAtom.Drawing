@@ -20,11 +20,11 @@ public sealed class PropertyTests
         Check<ImagePattern>("Image", "Source", "TileX", "TileY", "Transform", "Filter", "MaxHeadroom");
         Check<ImageOptions>("Source", "ReadsBesideSource", "NineSliceCenter", "NineSlicePixelsPerUnit", "Filter", "Opacity", "TintColor", "MaxHeadroom");
         Check<Stroke>("Width", "Join", "MiterLimit", "Cap", "Dashes", "DashOffset");
-        Check<LayerOptions>("Opacity", "BlendMode", "BlendSpace", "IsSeamless", "IsCutOnce", "IsOpenToBackdrops", "Blur", "ColorMatrix",
+        Check<LayerOptions>("Opacity", "BlendMode", "BlendSpace", "IsSeamless", "IsCutOnce", "IsOpenToBackdrops", "Blur", "BlurQuality", "ColorMatrix",
             "IsLuminanceMask", "TintColor", "Filter", "BackdropFilter", "BackdropArea");
         Check<PlaneOptions>("IsBackHidden", "Scale");
         Check<Shadow>("Color", "Offset", "Blur", "Spread", "IsInner");
-        Check<Backdrop>("Blur", "ColorMatrix");
+        Check<Backdrop>("Blur", "BlurQuality", "ColorMatrix");
         Check<GlyphOptions>("IsGray", "IsExact");
         CheckType(typeof(PictureReader), "Kind", "CanSkip", "MarkId", "Transform", "Paint", "Stroke", "Rect", "RoundedRect", "From", "To", "Path", "FillRule",
             "IsClipOut", "ClipShapeCount", "Picture", "MaxWork", "Glyphs", "GlyphOptions", "Image", "Destination", "ImageOptions", "Shadow", "Backdrop",
@@ -33,14 +33,14 @@ public sealed class PropertyTests
         Check<LayerFilter>("Source", "BlendSpace", "Region");
         Check<ArithmeticFilter>("K1", "K2", "K3", "K4", "Below", "Input");
         Check<BlendFilter>("Mode", "Below", "Input");
-        Check<BlurFilter>("Blur", "Input", "Edges");
+        Check<BlurFilter>("Blur", "Quality", "Input", "Edges");
         Check<ColorCurveFilter>("Input", "Red", "Green", "Blue", "Alpha");
         Check<ColorMatrixFilter>("Matrix", "Input");
         Check<ConvolutionFilter>("Columns", "Rows", "Kernel", "Divisor", "Bias", "Target", "Edges", "PreservesAlpha", "Input", "MaxSide");
         Check<CropFilter>("Input");
         Check<DiffuseLightFilter>("Light", "Color", "SurfaceScale", "Strength", "Input");
         Check<DisplacementFilter>("Map", "Scale", "ChannelX", "ChannelY", "Input");
-        Check<DropShadowFilter>("Offset", "Blur", "Color", "Input");
+        Check<DropShadowFilter>("Offset", "Blur", "Quality", "Color", "Input");
         Check<FloodFilter>("Color");
         Check<MergeFilter>("Inputs");
         Check<MorphologyFilter>("Radius", "IsDilation", "Input");

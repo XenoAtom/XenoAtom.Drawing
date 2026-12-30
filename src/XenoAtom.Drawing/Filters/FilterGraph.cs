@@ -97,8 +97,9 @@ internal enum FilterExtent
 /// <param name="RegionNumber">The index of the first one of its region, or -1 if it has none.</param>
 /// <param name="Edges">What a step with neighbors sees beside the area of its input.</param>
 /// <param name="IsShared">Whether it is read more than once.</param>
+/// <param name="Quality">How a blur step balances speed against exactness, or null to inherit from <see cref="RenderOptions.BlurQuality"/>.</param>
 internal readonly record struct FilterNode(
-    LayerFilter Step, FilterNodeKind Kind, BlendSpace? Space, int FirstInput, int InputCount, int FirstNumber, int RegionNumber, ImageTile Edges, bool IsShared)
+    LayerFilter Step, FilterNodeKind Kind, BlendSpace? Space, int FirstInput, int InputCount, int FirstNumber, int RegionNumber, ImageTile Edges, bool IsShared, BlurQuality? Quality = null)
 {
     /// <summary>Gets whether its result ends at a rectangle.</summary>
     public bool HasRegion => RegionNumber >= 0;
@@ -133,8 +134,9 @@ internal sealed class FilterGraph
             var step = steps[i];
             var edges = step.EdgesOfInput is >= ImageTile.Clamp and <= ImageTile.Mirror and var tile ? tile : ImageTile.None;
             BlendSpace? space = step.BlendSpace is { } value ? value.Normalize() : null;
+            BlurQuality? quality = step.BlurQuality is { } q ? q.Normalize() : null;
             var end = count + step.NumberCount;
-            _nodes[i] = new(step, step.Kind, space, input, step.InputCount, count, step.Region is null ? -1 : end, edges, false);
+            _nodes[i] = new(step, step.Kind, space, input, step.InputCount, count, step.Region is null ? -1 : end, edges, false, quality);
             count = step.Region is null ? end : end + numbersOfRegion;
             _indices.Add(new(step), i);
             for (var j = 0; j < step.InputCount; j++)

@@ -61,7 +61,7 @@ One renderer can serve several windows in turn. They share its caches. Size them
 
 ## What layers cost
 
-A GPU layer needs room for its pixels. A blur needs several more steps. Keep the layer around the part that needs the effect. For example, blur the shadow of a button on its own.
+A GPU layer needs room for its pixels. A blur needs several more steps. Keep the layer around the part that needs the effect. For example, blur the shadow of a button on its own. For large or animated blurs where speed matters more than exact Gaussian tails, set [`RenderOptions.BlurQuality`](effects.md#blur) to `BlurQuality.Fast`.
 
 Some blend modes and backdrops need a copy of the pixels below them. Cards side by side can share this step. Stacked cards that read each other need a step each.
 

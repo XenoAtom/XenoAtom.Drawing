@@ -45,9 +45,21 @@ public sealed class BlurFilter(SizeF64 blur) : LayerFilter
     /// </remarks>
     public ImageTile Edges { get; init; } = ImageTile.None;
 
+    /// <summary>
+    /// Gets how the blur balances speed against exactness, or <see langword="null"/> to use <see cref="RenderOptions.BlurQuality"/>, which is the default.
+    /// A value that does not exist counts as <see cref="Drawing.BlurQuality.Exact"/>.
+    /// </summary>
+    public BlurQuality? Quality
+    {
+        get;
+        init => field = value?.Normalize();
+    }
+
     internal override FilterNodeKind Kind => FilterNodeKind.Blur;
 
     internal override ImageTile EdgesOfInput => Edges;
+
+    internal override BlurQuality? BlurQuality => Quality;
 
     internal override int NumberCount => 2;
 
