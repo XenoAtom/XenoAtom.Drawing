@@ -16,17 +16,14 @@ internal sealed unsafe class BlurBatchWork(CellLimits limits, int costPerHelper)
     private readonly CellLimits _workerLimits = limits.GetInner();
     private Worker[] _workers = [];
     private CellFrame? _frame;
+
+    // Like CellRows._target, a ref struct on the caller's stack. DoAll joins every claimed chunk, even on failure.
     private void* _rootContent;
 
-    /// <summary>Draws all pending blurred layers in <paramref name="frame"/> and returns when all are complete.</summary>
-    public void Draw(CellFrame frame, in PictureContent rootContent, out RenderLimitKinds omittedBy, out RenderLimitKinds reducedBy)
+    /// <summary>Draws the pending layers. Returns false if one needs the ordinary walk in drawing order.</summary>
+    public bool TryDraw(CellFrame frame, in PictureContent rootContent, CellShared shared)
     {
         var count = frame.PendingBlurs.Length;
-        if (count == 0)
-        {
-            (omittedBy, reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
-            return;
-        }
         var totalCost = 0L;
         foreach (ref readonly var item in frame.PendingBlurs)
         {
@@ -38,9 +35,10 @@ internal sealed unsafe class BlurBatchWork(CellLimits limits, int costPerHelper)
         {
             ObjectArray.Add(ref _workers, new(_workerLimits));
         }
-        for (var i = 0; i <= helperCount; i++)
+        // A late helper from a larger batch can participate, even after an interrupted frame.
+        foreach (var worker in _workers)
         {
-            _workers[i].ResetResults();
+            worker.ResetResults();
         }
         _frame = frame;
         _rootContent = Unsafe.AsPointer(ref Unsafe.AsRef(in rootContent));
@@ -53,13 +51,25 @@ internal sealed unsafe class BlurBatchWork(CellLimits limits, int costPerHelper)
             _frame = null;
             _rootContent = null;
         }
-        (omittedBy, reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
-        for (var i = 0; i < _workers.Length; i++)
+        var complete = true;
+        foreach (var worker in _workers)
         {
-            omittedBy |= _workers[i].OmittedBy;
-            reducedBy |= _workers[i].ReducedBy;
-            _workers[i].ResetResults();
+            complete &= !worker.NeedsWalk;
+            shared.Surfaces.CountScratchPixels(worker.ScratchPixels);
+            shared.Counters?.AddShapes(worker.DrawCalls, worker.NewShapes);
         }
+        return complete;
+    }
+
+    /// <summary>Gets about how many bytes the workers needed since the last call.</summary>
+    public long TakeListSize()
+    {
+        var size = 0L;
+        foreach (var worker in _workers)
+        {
+            size += worker.TakeListSize();
+        }
+        return size;
     }
 
     protected override void Work(int chunk, int worker)
@@ -67,10 +77,9 @@ internal sealed unsafe class BlurBatchWork(CellLimits limits, int costPerHelper)
         var frame = _frame!;
         ref readonly var item = ref frame.PendingBlurs[chunk];
         var steps = frame.PendingSteps.Slice(item.FirstStep, item.StepCount);
-        var target = frame.Blurs[item.BlurIndex].Surface!;
         var owner = item.Owner is null ? Unsafe.AsRef<PictureContent>(_rootContent) : item.Owner.Content;
         var layerContent = owner.GetClosedContent(owner.GetLayer(item.LayerIndex));
-        _workers[worker].Draw(in layerContent, in item, steps, target, Cancellation);
+        _workers[worker].Draw(layerContent, item, steps, Cancellation);
     }
 
     private sealed class Worker
@@ -82,6 +91,8 @@ internal sealed unsafe class BlurBatchWork(CellLimits limits, int costPerHelper)
         private readonly LightSurface _scratchB = new();
         private Vector4[] _bufferA = [];
         private Vector4[] _bufferB = [];
+        private int _largestA;
+        private int _largestB;
 
         public Worker(CellLimits limits)
         {
@@ -89,47 +100,51 @@ internal sealed unsafe class BlurBatchWork(CellLimits limits, int costPerHelper)
             _renderer = new(limits, _shared);
         }
 
-        public RenderLimitKinds OmittedBy;
-        public RenderLimitKinds ReducedBy;
+        public bool NeedsWalk;
+        public long ScratchPixels;
+        public int DrawCalls;
+        public int NewShapes;
 
-        public void ResetResults() => (OmittedBy, ReducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
+        public void ResetResults() => (NeedsWalk, ScratchPixels, DrawCalls, NewShapes) = (false, 0, 0, 0);
 
-        public void Draw(in PictureContent content, in PendingBlur item, ReadOnlySpan<FilterStep> steps, LightSurface target, FrameCancellation? cancellation)
+        public long TakeListSize()
         {
-            ref readonly var first = ref steps[steps.Length - 1];
-            Prepare(ref _bufferA, _scratchA, first.Pixels);
+            var size = _shared.TakeListSize() + (_largestA + _largestB) * LightSurface.BytesPerPixel;
+            (_largestA, _largestB) = (0, 0);
+            return size;
+        }
+
+        public void Draw(in PictureContent content, in PendingBlur item, ReadOnlySpan<FilterStep> steps, FrameCancellation? cancellation)
+        {
+            if (NeedsWalk)
+            {
+                return;
+            }
+            var pixels = steps[^1].Pixels.Offset(item.Options.Way);
             _shared.SetCancellation(cancellation);
             try
             {
                 _shared.BeginPicture();
                 _renderer.Result = default;
-                _renderer.Frame.Clear();
-                var hasContent = !item.Options.Cut.IsEmpty
-                    && _renderer.Draw(content, item.Options, _scratchA.Pixels.Offset(item.Options.Way), new(_scratchA, item.Options.Way));
-                OmittedBy |= _renderer.Result.OmittedBy;
-                ReducedBy |= _renderer.Result.ReducedBy;
-                _renderer.Frame.Clear();
-                if (!hasContent)
+                if (!_renderer.TryBuild(content, item.Options, CellFrame.GetCells(pixels, item.Options.Visible))
+                    || _renderer.Frame.Items.Count == 0 || _renderer.Result != default)
                 {
-                    for (var y = target.Pixels.Top; y < target.Pixels.Bottom; y++)
-                    {
-                        target.GetRow(y).Clear();
-                    }
+                    NeedsWalk = true;
                     return;
                 }
+                DrawCalls += _renderer.Frame.Items.Count;
+                NewShapes += _renderer.Frame.Batch.Count;
+                Prepare(ref _bufferA, _scratchA, steps[^1].Pixels);
+                _renderer.DrawRows(new(_scratchA, item.Options.Way));
                 var current = _scratchA;
                 for (var i = steps.Length - 2; i >= 0; i--)
                 {
                     cancellation?.Check();
                     ref readonly var step = ref steps[i];
-                    if (step.Kind == FilterStepKind.Copy)
-                    {
-                        continue;
-                    }
                     LightSurface next;
                     if (i == 0)
                     {
-                        next = target;
+                        next = item.Target;
                     }
                     else if (ReferenceEquals(current, _scratchA))
                     {
@@ -148,12 +163,16 @@ internal sealed unsafe class BlurBatchWork(CellLimits limits, int costPerHelper)
             finally
             {
                 _shared.SetCancellation(null);
+                _renderer.Frame.Clear();
             }
         }
 
-        private static void Prepare(ref Vector4[] buffer, LightSurface surface, Rect32 pixels)
+        private void Prepare(ref Vector4[] buffer, LightSurface surface, Rect32 pixels)
         {
             var needed = pixels.Width * pixels.Height;
+            ScratchPixels += LightSurfaces.GetCount(pixels);
+            ref var largest = ref (ReferenceEquals(surface, _scratchA) ? ref _largestA : ref _largestB);
+            largest = Math.Max(largest, needed);
             if (buffer.Length < needed)
             {
                 buffer = GC.AllocateUninitializedArray<Vector4>(needed);

@@ -106,6 +106,7 @@ public sealed partial class BitmapRenderer
     /// </para>
     /// <para>
     /// For each thread that has helped, the renderer keeps about 200 KB, and 4 KB for each level of layers in each other, or 64 KB if the layer is seamless.
+    /// A thread that draws small blurred layers in parallel can also keep two scratch pictures of up to 1 MB each.
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The number is less than 1.</exception>

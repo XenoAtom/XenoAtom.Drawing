@@ -23,6 +23,7 @@ internal sealed partial class CellFrame
     private const int MaxDeferredCommands = 16;
 
     private UnsafeList<FilterStep> _steps = new();
+    private bool _canDeferBlurs;
     private UnsafeList<PendingBlur> _pendingBlurs = new();
     private UnsafeList<FilterStep> _pendingSteps = new();
     private FilterPlan? _plan;
@@ -145,31 +146,22 @@ internal sealed partial class CellFrame
         var isDeferred = false;
         if (isVisible && !isWaiting)
         {
-            if (CanDeferBlur(content, layer, first))
+            if (CanDeferBlur(content, layer, first) && _shared.Surfaces.TryRent(_steps[0].Pixels) is { } target)
             {
-                var target = _shared.Surfaces.TryRent(_steps[0].Pixels);
-                hasRoom = target is not null;
-                LacksMemory |= !hasRoom;
-                if (target is not null)
+                isDeferred = true;
+                picture = new(_steps[0], target);
+                _pendingBlurs.Add(new()
                 {
-                    isDeferred = true;
-                    picture = new(_steps[0], target);
-                    var firstStepIndex = _pendingSteps.Count;
-                    foreach (ref readonly var step in _steps.AsSpan())
-                    {
-                        _pendingSteps.Add(step);
-                    }
-                    _pendingBlurs.Add(new()
-                    {
-                        Owner = content.Owner,
-                        LayerIndex = layer.Index,
-                        Options = options,
-                        FirstStep = firstStepIndex,
-                        StepCount = _steps.Count,
-                        BlurIndex = Blurs.Count,
-                    });
-                    CommandsLeft -= content.Commands.Length;
-                }
+                    Owner = content.Owner,
+                    LayerIndex = layer.Index,
+                    Options = options,
+                    FirstStep = _pendingSteps.Count,
+                    StepCount = _steps.Count,
+                    Target = target,
+                });
+                PictureLayers.Append(ref _pendingSteps, _steps.AsSpan());
+                // Only shapes, with no clips or inner layers. TryTakePixels already counted this blur.
+                CommandsLeft -= content.Commands.Length;
             }
             else
             {
@@ -444,16 +436,12 @@ internal sealed partial class CellFrame
     private bool CanDeferBlur(in PictureContent content, in CellLayer layer, in FilterStep first)
     {
         // Only defer when a frame already has another blurred layer, so single-blur frames stay on the normal LightSurfaces path.
-        if (_shared.MaxHelpers <= 0 || Blurs.Count == 0 || layer.Index < 0 || layer.Steps.HasGraph || layer.IsSeamless || layer.BlendMode.ReachesOut() || _steps.Count < 2)
+        if (!_canDeferBlurs || Blurs.Count == 0 || layer.Index < 0 || layer.Steps.HasGraph || layer.IsSeamless || layer.BlendMode.ReachesOut() || _steps.Count < 2)
         {
             return false;
         }
-        var pixels = (long)first.Pixels.Width * first.Pixels.Height;
-        if (pixels > MaxDeferredBlurPixels || pixels > _shared.Surfaces.MaxPixelsOfOne)
-        {
-            return false;
-        }
-        if (content.Effects != PictureEffects.None || content.Commands.Length is 0 or > MaxDeferredCommands || CommandsLeft <= content.Commands.Length + 16)
+        // Even a clip that no command uses counts against the frame's limit.
+        if (content.Effects != PictureEffects.None || !content.Clips.IsEmpty || content.Commands.Length is 0 or > MaxDeferredCommands || CommandsLeft < content.Commands.Length)
         {
             return false;
         }
@@ -465,9 +453,17 @@ internal sealed partial class CellFrame
                 return false;
             }
         }
-        var lastCount = LightSurfaces.GetCount(_steps[0].Pixels);
-        var firstCount = LightSurfaces.GetCount(first.Pixels);
-        return _shared.Surfaces.UsedPixels + lastCount + firstCount <= _shared.Surfaces.MaxUsedPixels;
+        // The worker has private scratch, but each pair of passes must still fit as it would on one thread.
+        foreach (ref readonly var step in _steps.AsSpan())
+        {
+            if (step.Pixels.IsEmpty || (long)step.Pixels.Width * step.Pixels.Height > MaxDeferredBlurPixels)
+            {
+                return false;
+            }
+        }
+        Cancellation?.Check();
+        var (most, _) = CountPictures(hasGraph: false, first.Pixels);
+        return _shared.Surfaces.UsedPixels + most <= _shared.Surfaces.MaxUsedPixels;
     }
 
     private void ClearBlurs()
@@ -497,5 +493,5 @@ internal struct PendingBlur
     public CellFrameOptions Options;
     public int FirstStep;
     public int StepCount;
-    public int BlurIndex;
+    public LightSurface Target;
 }

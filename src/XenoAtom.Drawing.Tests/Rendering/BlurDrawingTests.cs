@@ -619,6 +619,171 @@ public sealed class BlurDrawingTests
     }
 
     [TestMethod]
+    public void SmallBlurs_CountTheLargestPairOfPasses()
+    {
+        using (_recorder.Layer(new LayerOptions { Blur = 2 }))
+        {
+            _recorder.FillRect(new(8, 8, 24, 24), Colors.Red);
+        }
+        using (_recorder.Layer(new LayerOptions { Blur = 2 }))
+        {
+            _recorder.FillRect(new(40, 40, 104, 104), Colors.Blue);
+        }
+        // The source and result fit together, but the wider horizontal pass and the result do not.
+        var limits = CellLimits.Default with { Divisions = 0, SurfacePixels = 2 * 4096 + 72 * 72 };
+        var expected = Render(new BitmapRenderer(limits) { MaxThreads = 1 }, default);
+        Assert.AreEqual(RenderLimitKinds.LayerPixels, _result.OmittedBy);
+        var actual = Render(new BitmapRenderer(limits) { MaxThreads = 4 }, default);
+        Assert.AreEqual(RenderLimitKinds.LayerPixels, _result.OmittedBy);
+        CheckEqual(expected, actual, "Intermediate surface");
+    }
+
+    [TestMethod]
+    [DataRow(16)]
+    [DataRow(32)]
+    public void SmallBlurs_GiveBackThePictureOfAnEmptyPart(int side)
+    {
+        using (_recorder.Layer(new LayerOptions { Blur = 2 }))
+        {
+            _recorder.FillRect(new(98, 98, 104, 104), Colors.Red);
+        }
+        using (_recorder.Layer(new LayerOptions { Blur = 2 }))
+        {
+            _recorder.FillRect(new(8, 8, 24, 24), Colors.Blue);
+            _recorder.FillRect(new(160, 160, 180, 180), Colors.Blue);
+        }
+        using (_recorder.Layer(new LayerOptions { Blur = 2 }))
+        {
+            _recorder.FillRect(new(104, 104, 110, 110), Colors.Teal);
+        }
+        // The area is inside the middle layer's bounds, but neither shape reaches it.
+        var options = new RenderOptions { Area = Rect32.FromSize(96, 96, side, side), Background = Colors.White };
+        var limits = CellLimits.Default with { SurfacePixels = 3 * 4096 };
+        var expected = Render(new BitmapRenderer(limits) { MaxThreads = 1 }, options);
+        Assert.AreEqual(default, _result);
+        var renderer = new BitmapRenderer(limits) { MaxThreads = 4 };
+        var actual = Render(renderer, options);
+        Assert.AreEqual(default, _result);
+        Assert.AreEqual(limits.Divisions, renderer.DivisionsLeft);
+        CheckEqual(expected, actual, "Empty part");
+    }
+
+    [TestMethod]
+    public void SmallBlurs_ChargeClipsEvenWhenNoCommandUsesThem()
+    {
+        var view = new Rect32(0, 0, 64, 64);
+        using (_recorder.Layer(new LayerOptions { Blur = 2 }))
+        {
+            _recorder.FillRect(new(4, 4, 12, 12), Colors.Red);
+        }
+        using (_recorder.Layer(new LayerOptions { Blur = 2 }))
+        {
+            _recorder.Clip(new RectF64(0, 0, 10, 10)).Dispose();
+            _recorder.FillRect(new(20, 20, 28, 28), Colors.Blue);
+        }
+        using (_recorder.Layer(new LayerOptions { Blur = 2 }))
+        using (_recorder.Clip(new RectF64(32, 32, 48, 48)))
+        {
+            _recorder.FillRect(view, Colors.Teal);
+        }
+        var options = CellFrameOptions.Create(Matrix3x2F64.Identity, view, BlendSpace.Linear, true, 8, default);
+        options.MaxClips = 1;
+        var shared = new CellShared(CellLimits.Default) { MaxHelpers = 3 };
+        var frame = new CellFrame(CellLimits.Default, shared);
+        Assert.IsTrue(frame.TryBuild(_recorder.Content, options, view, isLimited: true));
+        Assert.AreEqual(RenderLimitKinds.Shapes, frame.Result.OmittedBy);
+        Assert.AreEqual(2, frame.Blurs.Count);
+    }
+
+    [TestMethod]
+    [DataRow(4, 1024, RenderLimitKinds.Shapes)]
+    [DataRow(6, 512, RenderLimitKinds.LayerPixels)]
+    [DataRow(6, 768, RenderLimitKinds.None)]
+    public void SmallBlurs_SpendTheRemainingFrameBudget(int commands, int pixels, RenderLimitKinds omitted)
+    {
+        var view = new Rect32(0, 0, 96, 64);
+        for (var i = 0; i < 3; i++)
+        {
+            using var layer = _recorder.Layer(new LayerOptions { Blur = 2 });
+            var area = RectF64.FromSize(8 + 24 * i, 8, 16, 16);
+            if (i == 2)
+            {
+                _recorder.FillRect(area, new LinearGradient(default, new(96, 64), Colors.Red, Colors.Blue));
+            }
+            else
+            {
+                _recorder.FillRect(area, Colors.Teal);
+            }
+        }
+        var options = CellFrameOptions.Create(Matrix3x2F64.Identity, view, BlendSpace.Linear, true, 8, default);
+        (options.MaxCommands, options.MaxBlurredPixels) = (commands, pixels);
+        var shared = new CellShared(CellLimits.Default) { MaxHelpers = 3 };
+        var frame = new CellFrame(CellLimits.Default, shared);
+        Assert.IsTrue(frame.TryBuild(_recorder.Content, options, view, isLimited: true));
+        Assert.AreEqual(omitted, frame.Result.OmittedBy);
+        Assert.AreEqual(omitted == RenderLimitKinds.None ? 3 : 2, frame.Blurs.Count);
+        Assert.AreEqual(1, frame.PendingBlurs.Length); // The gradient has slow changes and is drawn immediately.
+    }
+
+    [TestMethod]
+    public void SmallBlurs_CountWorkerDrawsAndPixels()
+    {
+        for (var i = 0; i < 8; i++)
+        {
+            using var layer = _recorder.Layer(new LayerOptions { Blur = 2 });
+            _recorder.Fill(new PathBuilder().AddPolygon(new(4, 4), new(24, 4), new(24, 24)), Colors.Red, Matrix3x2F64.CreateTranslation(30 * i, 0));
+        }
+        var single = new BitmapRenderer { MaxThreads = 1, CollectsStatistics = true };
+        var multi = new BitmapRenderer(CellLimits.Default, costPerHelper: 1) { MaxThreads = 4, CollectsStatistics = true };
+        var expected = Render(single, default);
+        CheckEqual(expected, Render(multi, default), "Statistics");
+        Assert.AreEqual(single.LastStatistics!.Value.DrawCalls, multi.LastStatistics!.Value.DrawCalls);
+        Assert.AreEqual(single.LastStatistics.Value.NewShapes, multi.LastStatistics.Value.NewShapes);
+        Assert.AreEqual(single.PixelsOfPictures, multi.PixelsOfPictures);
+    }
+
+    [TestMethod]
+    public void SmallBlurs_UseEachLayersOwnPictureAndTransform()
+    {
+        var child = new PictureRecorder();
+        using (child.Layer(new LayerOptions { Blur = 5, ColorMatrix = ColorMatrix.CreateSaturation(0.5f), BlendSpace = BlendSpace.EncodedSrgb }))
+        {
+            child.FillEllipse(new(3, 5, 28, 27), Colors.Teal);
+            child.FillRect(new(11, 12, 35, 29), Colors.Red.WithAlpha(0.5f));
+        }
+        var picture = child.Finish();
+        for (var i = 0; i < 10; i++)
+        {
+            using (_recorder.Layer(new LayerOptions { Blur = 8, TintColor = Colors.Blue }))
+            {
+                _recorder.FillRect(RectF64.FromSize(8 + 22 * i, 20, 14, 14), Colors.Red);
+            }
+            _recorder.Draw(picture, Matrix3x2F64.CreateTranslation(22 * i, 40));
+        }
+        var options = new RenderOptions
+        {
+            Area = new Rect32(28, 13, 230, 120), Background = Colors.White,
+            Transform = Matrix3x2F64.CreateScale(1.1, 0.9) * Matrix3x2F64.CreateRotation(0.2),
+        };
+        var expected = Render(new BitmapRenderer { MaxThreads = 1 }, options);
+        var renderer = new BitmapRenderer(CellLimits.Default, costPerHelper: 1) { MaxThreads = 4 };
+        CheckEqual(expected, Render(renderer, options), "Recorder");
+        Assert.AreEqual(default, _result);
+        renderer.Trim();
+        Assert.AreEqual(4, renderer.MaxThreads);
+        Assert.AreEqual(0L, renderer.CachedLayerBytes);
+        CheckEqual(expected, Render(renderer, options), "After trim");
+        var parent = _recorder.Finish();
+        foreach (var threads in new[] { 2, 1, 4 })
+        {
+            renderer.MaxThreads = threads;
+            var actual = new byte[expected.Length];
+            Assert.AreEqual(default, renderer.Render(new BitmapSpan(s_size, Rgba, BitmapAlpha.Straight, actual), parent, options));
+            CheckEqual(expected, actual, $"Picture, {threads} threads");
+        }
+    }
+
+    [TestMethod]
     public void OneRowShortOfTheBudget_AllocatesOnlyOnePixelArrayPerFrame()
     {
         const int pixels = 2 * 4096;

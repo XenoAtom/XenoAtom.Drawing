@@ -68,6 +68,9 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
         set => Rows.MaxHelpers = _blurRows.MaxHelpers = _blurBatch.MaxHelpers = Reducer.MaxHelpers = GainMaps.MaxHelpers = value;
     }
 
+    /// <summary>The limits from which the batch workers get their inner limits.</summary>
+    public CellLimits Limits => limits;
+
     /// <summary>Gets what draws the cells.</summary>
     public CellRows Rows { get; } = new(costPerHelper);
 
@@ -123,7 +126,7 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     /// <summary>Gets about how many bytes the lists have needed since the last call: the ones of a frame, and the ones of the threads that draw it.</summary>
     public long TakeListSize()
     {
-        var size = _listSize + Rows.TakeListSize() + _blurRows.TakeListSize();
+        var size = _listSize + Rows.TakeListSize() + _blurRows.TakeListSize() + _blurBatch.TakeListSize();
         _listSize = 0;
         return size;
     }
@@ -222,8 +225,8 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     }
 
     /// <summary>Draws all pending independent small blurred layers in parallel.</summary>
-    public void DrawPendingBlurs(CellFrame frame, in PictureContent rootContent, out RenderLimitKinds omittedBy, out RenderLimitKinds reducedBy)
-        => _blurBatch.Draw(frame, in rootContent, out omittedBy, out reducedBy);
+    public bool TryDrawPendingBlurs(CellFrame frame, in PictureContent rootContent)
+        => _blurBatch.TryDraw(frame, rootContent, this);
 
     /// <summary>Draws the steps of a blur.</summary>
     /// <param name="steps">The steps, from the last one to the content.</param>

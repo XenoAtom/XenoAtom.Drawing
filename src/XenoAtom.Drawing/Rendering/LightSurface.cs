@@ -98,6 +98,9 @@ internal sealed class LightSurfaces(int maxPixels, long? budget = null)
     /// <summary>Gets for how many pixels the frame has got surfaces, also the ones that came back.</summary>
     public long RentedPixels { get; private set; }
 
+    /// <summary>Counts the passes drawn in private worker buffers instead of rented surfaces.</summary>
+    public void CountScratchPixels(long pixels) => RentedPixels += pixels;
+
     /// <summary>Begins a frame.</summary>
     /// <param name="extent">How much of its target it draws.</param>
     public void Begin(FrameExtent extent = FrameExtent.Complete)

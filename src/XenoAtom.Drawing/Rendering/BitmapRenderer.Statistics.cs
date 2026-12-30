@@ -105,6 +105,13 @@ internal sealed class CellCounters(CacheRemovals removals)
         _counts.NewShapes += frame.Batch.Count + frame.ClipBatch.Count;
     }
 
+    /// <summary>Adds the shapes drawn in independent blurred layers, which have neither clips nor layers of their own.</summary>
+    public void AddShapes(int calls, int shapes)
+    {
+        _counts.DrawCalls += calls;
+        _counts.NewShapes += shapes;
+    }
+
     /// <summary>Says that all is drawn, before the caches get smaller.</summary>
     public void Complete(long madeGlyphs) => (_isComplete, _madeGlyphs) = (true, madeGlyphs - _madeGlyphs);
 

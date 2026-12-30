@@ -341,12 +341,23 @@ internal sealed partial class CellFrame
             return false;
         }
         var pixels = GetPixelsToBuild(content, view);
+        // The batch has the inner limits of the root renderer, not the smaller ones of another nested frame.
+        _canDeferBlurs = _shared.MaxHelpers > 0 && _shared.Limits == _limits;
+        var divisions = (_shared.DivisionsLeft, _shared.LargeDivisionsLeft);
         AddAll(content, pixels, !isDrawn);
         if (isDrawn && _keepsGlyphs && Glyphs.IsFull)
         {
             // It has begun with the glyphs of other frames, and some can be below a cover. What is left out must not depend on them.
             _shared.GlyphRestartsLeft--;
             _keepsGlyphs = false;
+            AddAll(content, pixels, isLeftOut: false);
+        }
+        if (_pendingBlurs.Count > 0 && !_shared.TryDrawPendingBlurs(this, content))
+        {
+            // An empty layer must give back its place before the next one. A split needs the frame's division budget.
+            // Walk once more in drawing order before deciding to split. Other layers must not pay twice for their divisions.
+            _canDeferBlurs = false;
+            (_shared.DivisionsLeft, _shared.LargeDivisionsLeft) = divisions;
             AddAll(content, pixels, isLeftOut: false);
         }
         _backdropWalk = BackdropWalk.None; // No later walk needs what this frame has found
@@ -372,17 +383,7 @@ internal sealed partial class CellFrame
         _batch.Run(_limits.Edges);
         _itemLimits |= _batch.HasTooManyLines || _clipBatch.HasTooManyLines || Glyphs.HasTooManyLines ? RenderLimitKinds.Paths : RenderLimitKinds.None;
         _reducedBy |= _batch.HasTooManyDashes ? RenderLimitKinds.Paths : RenderLimitKinds.None;
-        if (!TryAddRows(isLimited))
-        {
-            return false;
-        }
-        if (_pendingBlurs.Count > 0)
-        {
-            _shared.DrawPendingBlurs(this, in content, out var omitted, out var reduced);
-            _itemLimits |= omitted;
-            _reducedBy |= reduced;
-        }
-        return true;
+        return TryAddRows(isLimited);
     }
 
     private void AddAll(in PictureContent content, Rect32 view, bool isLeftOut)
@@ -446,6 +447,7 @@ internal sealed partial class CellFrame
         + (long)Unsafe.SizeOf<CellShape>() * ClipShapes.Count + (long)Unsafe.SizeOf<CellTileClip>() * TileClips.Count
         + (long)Unsafe.SizeOf<GpuPaint>() * _paints.Paints.Length + (long)Unsafe.SizeOf<GpuGradientStop>() * _paints.Stops.Count
         + (long)Unsafe.SizeOf<CellBackdrop>() * (Backdrops.Count + _allBackdrops.Count) + (long)Unsafe.SizeOf<WaitingLayer>() * _waitingLayers.Count
+        + (long)Unsafe.SizeOf<PendingBlur>() * _pendingBlurs.Count + (long)Unsafe.SizeOf<FilterStep>() * _pendingSteps.Count
         + (long)Unsafe.SizeOf<(Rect32, RectF64)>() * _allPixelsOfPictures.Count + (_plan?.ListSize ?? 0);
 
     private void ClearItems()

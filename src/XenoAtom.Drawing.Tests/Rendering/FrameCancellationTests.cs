@@ -459,6 +459,65 @@ public sealed class FrameCancellationTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void InterruptedBlurBatchReleasesItsPicturesAndCanRunAgain(bool fault)
+    {
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 6; i++)
+        {
+            using var layer = recorder.Layer(new LayerOptions { Blur = 2 });
+            recorder.FillRect(RectF64.FromSize(6 + i * 14, 8, 12, 12), Colors.Blue);
+        }
+        var view = new Rect32(Point32.Zero, s_size);
+        var shared = new CellShared(CellLimits.Default, costPerHelper: 1) { MaxHelpers = 3 };
+        var renderer = new CellRenderer(CellLimits.Default, shared);
+        var options = CellFrameOptions.Create(Matrix3x2F64.Identity, view, BlendSpace.Linear, true, 8, default);
+        using var source = new CancellationTokenSource();
+        using (shared.BeginCancellation(source.Token))
+        {
+            shared.Begin(recorder.Content, view, view, default);
+            var checks = 0;
+            shared.OnCancellationCheck = () =>
+            {
+                // All five layers have been queued. Stop inside the batch, not while collecting the commands.
+                if (renderer.Frame.PendingBlurs.Length == 5 && Interlocked.Increment(ref checks) == 6)
+                {
+                    if (fault)
+                    {
+                        throw new InvalidOperationException("Worker fault");
+                    }
+                    source.Cancel();
+                }
+            };
+            void Build() => renderer.TryBuild(recorder.Content, options, view);
+            if (fault)
+            {
+                Assert.AreEqual("Worker fault", Assert.ThrowsExactly<InvalidOperationException>(Build).Message);
+            }
+            else
+            {
+                Assert.AreEqual(source.Token, Assert.ThrowsExactly<OperationCanceledException>(Build).CancellationToken);
+            }
+            shared.OnCancellationCheck = null;
+            renderer.Frame.Clear();
+            Assert.AreEqual(0L, shared.Surfaces.UsedPixels);
+            Assert.AreEqual(0, renderer.Frame.PendingBlurs.Length);
+            shared.EndFrame();
+        }
+        shared.MaxHelpers = 1;
+        shared.Begin(recorder.Content, view, view, default);
+        var actual = new byte[Stride * Height];
+        renderer.Draw(recorder.Content, options, view, new(Span(actual), view, BlendSpace.Linear, null));
+        renderer.Frame.Clear();
+        shared.EndFrame();
+        var expected = new byte[actual.Length];
+        var single = new BitmapRenderer { MaxThreads = 1 };
+        Assert.AreEqual(default, single.Render(Span(expected), recorder));
+        CollectionAssert.AreEqual(expected, actual);
+    }
+
+    [TestMethod]
     public void InterruptedSplitGroupDropsItsPendingPlanes()
     {
         var picture = ExpensivePictures.Find("spaces")!.Create(1, s_size);
