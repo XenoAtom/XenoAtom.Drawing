@@ -201,6 +201,7 @@ internal sealed partial class CellFrame
     private void AddBackdropItem(BlendMode mode, bool hasPattern, bool isOfLayer, in CellFilter filter, Rect32 pixels, Rect32 needed, int clip)
     {
         HasBackdrops = true;
+        DrawnLayerCount++;
         AddWholePixels(new() { Kind = CellItemKind.Backdrop, Color = new(0, 0, 0, 1), BlendMode = mode, HasPattern = hasPattern, IsSeamless = isOfLayer && _isSeamless }, pixels, pixels, filter, clip);
         ref var added = ref Items.UnsafeGetRefAt(Items.Count - 1);
         added.Pixels = Rect32.Intersect(added.Pixels, needed);

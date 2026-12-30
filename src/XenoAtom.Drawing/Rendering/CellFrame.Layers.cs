@@ -58,6 +58,9 @@ internal sealed partial class CellFrame
     /// <summary>What changes the finished layers, and what is below a <see cref="Backdrop"/>.</summary>
     public UnsafeList<CellFilter> Filters = new();
 
+    /// <summary>Gets how many layers and backdrops have pixels of their own, without the ones that an opaque rectangle has removed.</summary>
+    public int DrawnLayerCount { get; private set; }
+
     /// <summary>Gets how many layers are in each other.</summary>
     public int LayerDepth { get; private set; }
 
@@ -199,6 +202,7 @@ internal sealed partial class CellFrame
         // A mode in it can remove a part of an opaque shape. It must also not see what is below the layer.
         var isOpaque = mode == BlendMode.SourceOver && layer.Opacity >= 1 && layer.Filter == default && (hasSteps || (content.Effects & PictureEffects.Blends) == 0);
         var hasPattern = hasSlowChanges && HasPattern(mode);
+        DrawnLayerCount += isOneShape ? 0 : 1;
         AddWholePixels(new()
         {
             Kind = CellItemKind.LayerEnd,

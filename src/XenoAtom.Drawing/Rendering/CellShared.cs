@@ -23,6 +23,9 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     private LiveImages? _images;
     private FrameCancellation? _scope;
 
+    /// <summary>Gets or sets what counts the parts of the frame, or null if nobody asks.</summary>
+    public CellCounters? Counters { get; set; }
+
     public Action? OnCancellationCheck { get; set; }
     public FrameCancellation? Cancellation => Rows.Cancellation;
 

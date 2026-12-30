@@ -23,6 +23,12 @@ internal sealed class GlyphPaintings(long maxSize = 64L << 20)
     /// <summary>Gets about how many bytes the pictures have.</summary>
     public long Size { get; private set; }
 
+    /// <summary>Gets how many pictures there are.</summary>
+    public int Count { get; private set; }
+
+    /// <summary>Gets how many pictures were thrown out since this was created.</summary>
+    public long RemovedCount { get; private set; }
+
     /// <summary>Says that a frame begins. This can forget what the last one did not draw.</summary>
     public void BeginFrame()
     {
@@ -66,6 +72,7 @@ internal sealed class GlyphPaintings(long maxSize = 64L << 20)
             _painter.TryRecord(source, key.Glyph, key.Color, out var picture);
             Size += _painter.Size;
             painting = ref paintings.Items.GetValueRefOrAddDefault(key, out _);
+            Count++;
             (painting.Picture, painting.HasTextColor, painting.Size) = (picture, _painter.HasTextColor, _painter.Size);
         }
         if (painting.LastFrame != _frame)
@@ -82,13 +89,16 @@ internal sealed class GlyphPaintings(long maxSize = 64L << 20)
         if (Size > bytes)
         {
             _sources.Clear();
-            Size = _sizeInUse = 0;
+            RemovedCount += Count;
+            Size = _sizeInUse = Count = 0;
         }
     }
 
     private void RemoveOld()
     {
-        Size = 0;
+        // The garbage collector can have taken sources, so the ones that stay are counted
+        var count = Count;
+        Size = Count = 0;
         foreach (var (_, paintings) in _sources)
         {
             _oldKeys.Clear();
@@ -101,6 +111,7 @@ internal sealed class GlyphPaintings(long maxSize = 64L << 20)
                 else
                 {
                     Size += painting.Size;
+                    Count++;
                 }
             }
             foreach (var key in _oldKeys.AsSpan())
@@ -108,6 +119,7 @@ internal sealed class GlyphPaintings(long maxSize = 64L << 20)
                 paintings.Items.Remove(key);
             }
         }
+        RemovedCount += count - Count;
     }
 
     private sealed class SourcePaintings

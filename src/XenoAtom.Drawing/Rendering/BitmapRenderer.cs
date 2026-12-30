@@ -128,6 +128,7 @@ public sealed partial class BitmapRenderer
     public void Trim()
     {
         // A thread that comes too late to help can still have the old objects, so they are not changed.
+        _removals = Removals + new CacheRemovals(_shared.Images.EntryCount, _shared.Paintings.Count + GlyphCounts.Kept, CachedLayerBytes > 0 ? 1 : 0);
         var shared = CreateShared(_shared.MaxHelpers);
         (_renderer, _shared, _listUse) = (new(_limits, shared), shared, default);
     }
@@ -273,8 +274,11 @@ public sealed partial class BitmapRenderer
         var all = new Rect32(Point32.Zero, target.Size);
         var area = options.Area.Intersect(all);
         var headroom = OutputPlan.GetEffectiveHeadroom(target.Format, options.Output);
+        BeginCounting(area, all.Size);
         if (area.IsEmpty)
         {
+            _ = Complete(content);
+            EndCounting();
             return default;
         }
         var extent = options.GetExtent(area, all.Size);
@@ -287,7 +291,7 @@ public sealed partial class BitmapRenderer
             {
                 using var writer = target.LockWrite(pixels);
                 Draw(content, all, area, writer.Target, options, output, headroom);
-                return _renderer.Result.Add(content.Effects);
+                return Complete(content);
             }
 
             // The frame is built before the bitmap is locked, so that other threads wait only for the pixels.
@@ -297,7 +301,7 @@ public sealed partial class BitmapRenderer
             {
                 using var writer = target.LockWrite(pixels);
                 _renderer.DrawHalves(content, frameOptions, view, GetCells(writer.Target, pixels, options, output));
-                return _renderer.Result.Add(content.Effects);
+                return Complete(content);
             }
             var changes = options.Background is null ? _renderer.Frame.Bounds : pixels;
             if (!changes.IsEmpty)
@@ -305,7 +309,7 @@ public sealed partial class BitmapRenderer
                 using var writer = target.LockWrite(changes);
                 _renderer.DrawRows(GetCells(writer.Target, pixels, options, output));
             }
-            return _renderer.Result.Add(content.Effects);
+            return Complete(content);
         }
         finally
         {
@@ -318,8 +322,11 @@ public sealed partial class BitmapRenderer
         var all = new Rect32(Point32.Zero, target.Size);
         var area = options.Area.Intersect(all);
         var headroom = OutputPlan.GetEffectiveHeadroom(target.Format, options.Output);
+        BeginCounting(area, all.Size);
         if (area.IsEmpty)
         {
+            _ = Complete(content);
+            EndCounting();
             return default;
         }
         var extent = options.GetExtent(area, all.Size);
@@ -328,7 +335,7 @@ public sealed partial class BitmapRenderer
             _shared.Begin(content, all, BackdropArea.GetAreaToDraw(content, options.Transform, area, all, _shared.Cancellation), options, extent, slots, headroom);
             DrawPictureImages(options, headroom);
             Draw(content, all, area, target, options, output, headroom);
-            return _renderer.Result.Add(content.Effects);
+            return Complete(content);
         }
         finally
         {
@@ -355,7 +362,7 @@ public sealed partial class BitmapRenderer
     }
 
     private CellShared CreateShared(int helpers)
-        => new(_limits, _costPerHelper, _budgets.Layers) { MaxHelpers = helpers, ImageBudget = _budgets.Images };
+        => new(_limits, _costPerHelper, _budgets.Layers) { MaxHelpers = helpers, ImageBudget = _budgets.Images, Counters = _counters };
 
     /// <summary>Gets the bytes of image pixels kept by the renderer, including smaller levels.</summary>
     internal long CachedImageBytes => _shared.Images.Bytes;
@@ -383,6 +390,12 @@ public sealed partial class BitmapRenderer
         _renderer.Result = default;
         _shared.EndFrame();
         _shared.Limiter.Clear();
+        TrimCaches(extent);
+        EndCounting();
+    }
+
+    private void TrimCaches(FrameExtent extent)
+    {
         if (_listUse.EndFrame(_shared.TakeListSize(), extent))
         {
             Trim();

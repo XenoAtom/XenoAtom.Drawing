@@ -84,6 +84,9 @@ internal sealed class LightSurfaces(int maxPixels, long? budget = null)
     /// <summary>Gets for how many pixels all surfaces have memory, including those in use.</summary>
     public long Capacity => _colors.Length;
 
+    /// <summary>Gets how often the memory was thrown out, or replaced by less.</summary>
+    public long RemovedCount { get; private set; }
+
     /// <summary>
     /// Gets or sets how many pixels can be in use, until the next frame begins. A picture with a limit leaves some of them for others: see <see cref="PictureReserve"/>.
     /// </summary>
@@ -290,6 +293,7 @@ internal sealed class LightSurfaces(int maxPixels, long? budget = null)
 
     private void Shrink(int pixels)
     {
+        RemovedCount += Capacity > 0 ? 1 : 0;
         _colors = pixels == 0 ? [] : GC.AllocateUninitializedArray<Vector4>(pixels);
         ResetFreeSpace(0, pixels);
         (_quietFrames, _quietPeak) = (0, 0);

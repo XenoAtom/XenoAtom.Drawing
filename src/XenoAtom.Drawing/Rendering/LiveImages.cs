@@ -59,6 +59,23 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     /// <summary>Gets the number of copies.</summary>
     public int Count => _images.Count;
 
+    /// <summary>Gets the number of copies, picture images and images with their light changed for the display.</summary>
+    public int EntryCount
+    {
+        get
+        {
+            var count = _images.Count + _pictures.Count;
+            foreach (var _ in _gainMaps)
+            {
+                count++;
+            }
+            return count;
+        }
+    }
+
+    /// <summary>Gets how many of them were thrown out since this was created.</summary>
+    public long RemovedCount { get; private set; }
+
     /// <summary>Gets what the slots show in this frame.</summary>
     public FrameSlots Slots { get; private set; }
 
@@ -287,6 +304,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         {
             _images.Remove(id);
         }
+        RemovedCount += _oldImages.Count;
         _oldImages.Clear();
         foreach (var version in _gainMaps)
         {
@@ -299,6 +317,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         {
             _gainMaps.Remove(version);
         }
+        RemovedCount += _oldGainMaps.Count;
         _oldGainMaps.Clear();
         return bytes;
 
@@ -348,6 +367,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     {
         BytesOfPictures -= _pictures[id].Pixels.Bytes.Length;
         _pictures.Remove(id);
+        RemovedCount++;
     }
 
     private sealed class KeptGainMap(ImagePyramid levels)

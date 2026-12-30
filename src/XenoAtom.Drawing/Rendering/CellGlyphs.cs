@@ -118,6 +118,15 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
         set => _batch.MaxHelpers = value;
     }
 
+    /// <summary>Gets for how many glyphs it knows what they are.</summary>
+    public int Count => _glyphs.Count;
+
+    /// <summary>Gets how many images it has made since it was created.</summary>
+    public long MadeCount { get; private set; }
+
+    /// <summary>Gets how many glyphs it has forgotten since it was created.</summary>
+    public long RemovedCount { get; private set; }
+
     /// <summary>Gets the number of images whose bytes are not there yet.</summary>
     public int WaitingCount => _waiting.Count;
 
@@ -145,6 +154,7 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
     {
         if (RetainedBytes > bytes)
         {
+            RemovedCount += _glyphs.Count;
             (_strikes, _indices, _glyphs, _bytes) = (new(), new(), new(), new());
         }
     }
@@ -156,6 +166,7 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
     /// <summary>Forgets everything.</summary>
     public void Clear()
     {
+        RemovedCount += _glyphs.Count;
         _strikes.Clear();
         _indices.Clear();
         _glyphs.Clear();
@@ -294,6 +305,7 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
             Complete();
         }
 
+        MadeCount++;
         image.FirstByte = _bytes.Count;
         var count = _bytes.Count + sizeOfPart * image.PartCount;
         if (count > _bytes.Capacity)

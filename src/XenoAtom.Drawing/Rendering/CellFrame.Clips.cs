@@ -87,6 +87,9 @@ internal sealed partial class CellFrame
     private UnsafeList<int> _clipIndices = new();
     private int _clipsLeft;
 
+    /// <summary>Gets how many clips of pictures hide something, without the ones around layers.</summary>
+    public int UsedClipCount { get; private set; }
+
     /// <summary>The clips. The first one hides nothing, and what has it needs no clip.</summary>
     public UnsafeList<CellClip> Clips = new();
 
@@ -108,7 +111,7 @@ internal sealed partial class CellFrame
 
     private void ClearClips()
     {
-        _clipLimits = RenderLimitKinds.None;
+        (_clipLimits, UsedClipCount) = (RenderLimitKinds.None, 0);
         Clips.Clear();
         ClipShapes.Clear();
         TileClips.Clear();
@@ -135,7 +138,10 @@ internal sealed partial class CellFrame
                 return false;
             }
             _clipsLeft -= count;
-            _clipIndices.Add(AddClip(content, clip, matrix, GetClip(clip.Parent, firstClip, outerClip)));
+            var parent = GetClip(clip.Parent, firstClip, outerClip);
+            var index = AddClip(content, clip, matrix, parent);
+            _clipIndices.Add(index);
+            UsedClipCount += index != parent && index != Nothing ? 1 : 0;
         }
         return true;
     }

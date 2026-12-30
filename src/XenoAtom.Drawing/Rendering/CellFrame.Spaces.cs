@@ -342,6 +342,7 @@ internal sealed partial class CellFrame
         }
 
         var hasPattern = (group.Effects & PictureEffects.HasSlowChanges) != 0 && HasPattern(BlendMode.SourceOver);
+        DrawnLayerCount++;
         AddWholePixels(new()
         {
             Kind = CellItemKind.LayerEnd,

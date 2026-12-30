@@ -265,6 +265,9 @@ internal sealed partial class CellFrame
     /// <summary>Gets how far the pixels are from the ones in which a blur begins, as <see cref="CellFrameOptions.Way"/>.</summary>
     public Size32 Way => _options.Way;
 
+    /// <summary>Gets whether the last build only counted the commands of a layer that has no place or is not seen.</summary>
+    public bool IsOnlyWalked => _options.IsLeftOut;
+
     /// <summary>Gets the paints that are not one color.</summary>
     public PaintTable Paints => _paints;
 
@@ -438,7 +441,7 @@ internal sealed partial class CellFrame
     private void ClearItems()
     {
         (_itemLimits, _reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
-        (_rowItemCount, _countedItems, _sureItems) = (0, 0, 0);
+        (_rowItemCount, _countedItems, _sureItems, DrawnLayerCount) = (0, 0, 0, 0);
         Items.Clear();
         Shapes.Clear();
         Rects.Clear();

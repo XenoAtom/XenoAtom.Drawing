@@ -148,6 +148,7 @@ internal sealed class CellRenderer
             return false;
         }
         Result = Result.Add(Frame.Result); // Not before: a part that is divided and drawn again has everything
+        _shared.Counters?.Add(Frame);
         return true;
     }
 
