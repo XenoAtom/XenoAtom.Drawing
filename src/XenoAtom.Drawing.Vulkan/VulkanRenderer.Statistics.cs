@@ -97,7 +97,7 @@ public sealed partial class VulkanRenderer
     /// </para>
     /// <para>
     /// A frame can have no time. This is so if its commands are never submitted, if nothing is drawn because its area is empty, or if 16 earlier frames have command buffers that
-    /// were not begun again or reset. A frame without a time also counts among these 16 for 8 more frames, because its time can still come. If the same commands are submitted several times, the time is the one of a single submission.
+    /// were not begun again or reset. After that, a frame without a time still counts among these 16 for 8 more measured frames, because its time can come late. If the same commands are submitted several times, the time is the one of a single submission.
     /// </para>
     /// <para>
     /// A time contains the commands that the renderer records into the command buffer of the caller, which can also convert a video or draw a picture image. It does
@@ -111,7 +111,7 @@ public sealed partial class VulkanRenderer
     public int ReadGpuTimes(Span<GpuFrameTime> times)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
-        return _gpuTimer?.Read(times, FrameNumber) ?? 0;
+        return _gpuTimer?.Read(times) ?? 0;
     }
 
     /// <summary>Gets what measures the frames, or <see langword="null"/> if nobody has asked for it yet.</summary>

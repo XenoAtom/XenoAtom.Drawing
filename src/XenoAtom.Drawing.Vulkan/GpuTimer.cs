@@ -22,7 +22,7 @@ internal sealed class GpuTimer : IDisposable
     /// <summary>How many frames can wait for their times, or keep their recording.</summary>
     internal const int MaxFrames = 16;
 
-    /// <summary>For how many frames after the release of its recording a slot still waits for times that are late.</summary>
+    /// <summary>For how many measured frames after the release of its recording a slot still waits for times that are late.</summary>
     internal const int MaxLateFrames = 8;
 
     /// <summary>How many times are kept for the caller.</summary>
@@ -35,6 +35,7 @@ internal sealed class GpuTimer : IDisposable
     private int _timeCount;
     private int _oldest; // The slot that was used least recently
     private int _current = -1;
+    private long _frameCount; // Only those that are measured
 
     /// <summary>Creates the queries.</summary>
     /// <exception cref="GraphicsException">The driver has no timestamps, or no memory.</exception>
@@ -46,7 +47,8 @@ internal sealed class GpuTimer : IDisposable
     /// <summary>Records the time at which a frame begins, unless too many others wait.</summary>
     public void Begin(CommandBuffer commands, long frameNumber)
     {
-        Collect(frameNumber - 1);
+        Collect();
+        _frameCount++;
         _current = -1;
         for (var i = 0; i < MaxFrames; i++)
         {
@@ -75,12 +77,10 @@ internal sealed class GpuTimer : IDisposable
     }
 
     /// <summary>Moves the oldest times to a caller.</summary>
-    /// <param name="times">Gets the times.</param>
-    /// <param name="lastFrame">The number of the last frame, also if it was not measured.</param>
     /// <returns>How many.</returns>
-    public int Read(Span<GpuFrameTime> times, long lastFrame)
+    public int Read(Span<GpuFrameTime> times)
     {
-        Collect(lastFrame);
+        Collect();
         var count = Math.Min(times.Length, _timeCount);
         for (var i = 0; i < count; i++)
         {
@@ -91,14 +91,14 @@ internal sealed class GpuTimer : IDisposable
     }
 
     /// <summary>Gets how many slots no other frame can use now, for tests.</summary>
-    internal int GetUsedSlots(long lastFrame)
+    internal int GetUsedSlots()
     {
-        Collect(lastFrame);
+        Collect();
         return _slots.Count(static slot => slot.State != SlotState.Free);
     }
 
-    // Finds the times that are there, after this frame.
-    private void Collect(long lastFrame)
+    // Finds the times that are there.
+    private void Collect()
     {
         for (var i = 0; i < MaxFrames; i++)
         {
@@ -118,9 +118,8 @@ internal sealed class GpuTimer : IDisposable
             // The end is read first: once it is there, the start before it is too. The other way round, the GPU could draw the whole frame between the two
             // questions, and the start would be the one of an earlier frame. Vulkan does not promise in which order two queries become visible, so an old start
             // is also refused.
-            var hasEnd = TryGetTimestamp(i, 1, out var end);
-            var hasStart = TryGetTimestamp(i, 0, out var start);
-            var isNew = hasEnd && hasStart && end != slot.LastEnd && start != slot.LastStart;
+            TimeSpan start = default;
+            var isNew = TryGetTimestamp(i, 1, out var end) && end != slot.LastEnd && TryGetTimestamp(i, 0, out start) && start != slot.LastStart;
             if (slot.State == SlotState.Waiting && isNew && end >= start)
             {
                 Add(new(slot.FrameNumber, end - start));
@@ -131,12 +130,12 @@ internal sealed class GpuTimer : IDisposable
                 // Without new times, the commands were never submitted, or the driver shows the times late, as MoltenVK does. Nobody can tell which, so the
                 // slot waits for some frames. If it was used at once, a late time would be lost, or count for the next frame. Only a frame that has ended with an
                 // exception never gets an end, and its start alone gives no time.
-                slot.ReleasedAt ??= lastFrame;
-                if (isNew || slot.State == SlotState.Begun || lastFrame - slot.ReleasedAt >= MaxLateFrames)
+                slot.ReleasedAt ??= _frameCount;
+                if (isNew || slot.State == SlotState.Begun || _frameCount - slot.ReleasedAt >= MaxLateFrames)
                 {
                     (slot.State, slot.Recording) = (SlotState.Free, default);
-                    slot.LastStart = hasStart ? start : slot.LastStart;
-                    slot.LastEnd = hasEnd ? end : slot.LastEnd;
+                    slot.LastStart = TryGetTimestamp(i, 0, out start) ? start : slot.LastStart;
+                    slot.LastEnd = TryGetTimestamp(i, 1, out end) ? end : slot.LastEnd;
                 }
             }
         }
@@ -190,7 +189,7 @@ internal sealed class GpuTimer : IDisposable
         public long FrameNumber;
         public RecordingToken Recording;
 
-        /// <summary>The number of the last frame before the recording was first seen as released.</summary>
+        /// <summary>How many frames were measured when the recording was first seen as released.</summary>
         public long? ReleasedAt;
 
         /// <summary>The start that the query had before this frame.</summary>

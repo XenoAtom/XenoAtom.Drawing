@@ -310,6 +310,7 @@ public sealed class RenderStatisticsTests
     [TestMethod]
     [DataRow(false, 0)]
     [DataRow(true, 0)]
+    [DataRow(false, 2 * GpuTimer.MaxLateFrames)]
     [DataRow(true, 2 * GpuTimer.MaxLateFrames)]
     public void ALateTime_IsNotTheOneOfTheNextFrame(bool readsBefore, int otherFrames)
     {
@@ -322,9 +323,7 @@ public sealed class RenderStatisticsTests
         {
             target.Record(target.Commands, commands => renderer.Render(commands, target.Framebuffer, picture, s_options));
             var late = renderer.FrameNumber;
-            renderer.MeasuresGpuTime = false;
-            Record(otherFrames);
-            renderer.MeasuresGpuTime = true;
+            RecordWithoutMeasuring();
 
             // The commands are complete, but their time is late. The next frames need the slot, and nobody submits them.
             renderer.GpuTimer!.IsLate = static _ => true;
@@ -334,12 +333,21 @@ public sealed class RenderStatisticsTests
             {
                 Assert.AreEqual(0, renderer.ReadGpuTimes(times));
             }
+            RecordWithoutMeasuring();
             Record(GpuTimer.MaxLateFrames);
             renderer.GpuTimer.IsLate = null;
             Assert.AreEqual(1, ReadGpuTimes(renderer, times, 1));
             Assert.AreEqual(late, times[0].FrameNumber);
             Assert.AreEqual(0, renderer.ReadGpuTimes(times));
         });
+
+        // These are no reason to give up a time
+        void RecordWithoutMeasuring()
+        {
+            renderer.MeasuresGpuTime = false;
+            Record(otherFrames);
+            renderer.MeasuresGpuTime = true;
+        }
 
         void Record(int count)
         {
@@ -527,7 +535,7 @@ public sealed class RenderStatisticsTests
     {
         var watch = Stopwatch.StartNew();
         int count;
-        while ((count = renderer.GpuTimer!.GetUsedSlots(renderer.FrameNumber)) > expectedCount && watch.Elapsed < TimeSpan.FromSeconds(5))
+        while ((count = renderer.GpuTimer!.GetUsedSlots()) > expectedCount && watch.Elapsed < TimeSpan.FromSeconds(5))
         {
             Thread.Sleep(1);
         }
