@@ -13,7 +13,7 @@ public sealed class FontFaceTests
     [TestMethod]
     [DataRow(TestFonts.NotoSans, "Noto Sans", "Regular", "Noto Sans Regular", "NotoSans-Regular", 1000, 456)]
     [DataRow(TestFonts.Inter, "Inter", "Regular", "Inter Regular", "Inter-Regular", 2048, 129)]
-    [DataRow(TestFonts.Hebrew, "Noto Sans Hebrew", "Thin", "Noto Sans Hebrew Thin", "NotoSansHebrew-Thin", 1000, 73)]
+    [DataRow(TestFonts.Hebrew, "Noto Sans Hebrew", "Thin", "Noto Sans Hebrew Thin", "NotoSansHebrew-Thin", 1000, 75)]
     [DataRow(TestFonts.Japanese, "Noto Sans JP", "Thin", "Noto Sans JP Thin", "NotoSansJP-Thin", 1000, 566)]
     [DataRow(TestFonts.EmojiLayers, "Noto Color Emoji", "Regular", "Noto Color Emoji", "NotoColorEmoji", 1024, 256)]
     [DataRow(TestFonts.EmojiBitmaps, "Noto Color Emoji", "Regular", "Noto Color Emoji", "NotoColorEmoji", 2048, 74)]

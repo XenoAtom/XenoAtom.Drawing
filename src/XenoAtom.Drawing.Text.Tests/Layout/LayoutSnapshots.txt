@@ -23,9 +23,9 @@ line 0..22, content to 21: x 0, y 0, width 167.9, height 21.79, baseline 17.1
   < ")" x 62.45, width 4.8, Noto Sans 16: 9@0
   > "12" x 67.25, width 18.3, Noto Sans 16: 18@0 19@9.15
   < " (" x 85.55, width 8.96, Noto Sans 16: 10@0 1@4.8
-  < "\u05E2\u05D5\u05DC\u05DD" x 94.51, width 33.6, Noto Sans Hebrew 16: 8@0 23@10.94 50@19.3 3@24.11
+  < "\u05E2\u05D5\u05DC\u05DD" x 94.51, width 33.6, Noto Sans Hebrew 16: 8@0 25@10.94 52@19.3 3@24.11
   < " " x 128.11, width 4.16, Noto Sans 16: 1@0
-  < "\u05E9\u05DC\u05D5\u05DD" x 132.27, width 35.63, Noto Sans Hebrew 16: 8@0 50@10.78 23@15.6 37@23.95
+  < "\u05E9\u05DC\u05D5\u05DD" x 132.27, width 35.63, Noto Sans Hebrew 16: 8@0 52@10.78 25@15.6 39@23.95
   > " " x 167.9, width 4.16
 line 22..33, content to 33: x 0, y 21.79, width 72.54, height 27.25, baseline 38.9
   > "and " x 0, width 32.86, Noto Sans 16: 66@0 79@8.98 69@18.86 1@28.7
@@ -39,9 +39,9 @@ line 0..22, content to 21: x 32.1, y 0, width 167.9, height 21.79, baseline 17.1
   < ")" x 32.1, width 4.8, Noto Sans 16: 9@0
   > "12" x 36.9, width 18.3, Noto Sans 16: 18@0 19@9.15
   < " (" x 55.2, width 8.96, Noto Sans 16: 10@0 1@4.8
-  < "\u05E2\u05D5\u05DC\u05DD" x 64.16, width 33.6, Noto Sans Hebrew 16: 8@0 23@10.94 50@19.3 3@24.11
+  < "\u05E2\u05D5\u05DC\u05DD" x 64.16, width 33.6, Noto Sans Hebrew 16: 8@0 25@10.94 52@19.3 3@24.11
   < " " x 97.76, width 4.16, Noto Sans 16: 1@0
-  < "\u05E9\u05DC\u05D5\u05DD" x 101.92, width 35.63, Noto Sans Hebrew 16: 8@0 50@10.78 23@15.6 37@23.95
+  < "\u05E9\u05DC\u05D5\u05DD" x 101.92, width 35.63, Noto Sans Hebrew 16: 8@0 52@10.78 25@15.6 39@23.95
   < " " x 137.55, width 4.16, Noto Sans 16: 1@0
   > "Hebrew" x 141.71, width 58.29, Noto Sans 16: 41@0 70@11.86 67@20.88 83@30.72 70@37.01 88@45.71
 line 22..33, content to 33: x 127.46, y 21.79, width 72.54, height 27.25, baseline 38.9, from right to left

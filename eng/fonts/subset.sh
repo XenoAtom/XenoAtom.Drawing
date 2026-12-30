@@ -48,7 +48,7 @@ subset NotoNaskhArabic "$google/notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf" \
 
 subset NotoSansHebrew "$google/notosanshebrew/NotoSansHebrew%5Bwdth%2Cwght%5D.ttf" \
   7ef36a2c3593758cdb622e1bdef4f84523e92fbc3ccc667438dd80ff54c2de88 \
-  "$common,28,29,2C-2E,30-39,5B-5D,5B0-5BC,5BE,5C1,5C2,5D0-5EA"
+  "$common,28,29,2C-2E,30-39,5B-5D,5B0-5BC,5BE,5C1,5C2,5D0-5EA,5F3,5F4"
 
 subset NotoSansDevanagari "$google/notosansdevanagari/NotoSansDevanagari%5Bwdth%2Cwght%5D.ttf" \
   14ec4af41f27482216d1c2229f417ff9b1425e1babb014e57d1d40d03229853e \
