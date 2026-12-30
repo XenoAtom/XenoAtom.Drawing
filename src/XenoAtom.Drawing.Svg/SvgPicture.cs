@@ -8,7 +8,7 @@ using System.Text;
 
 namespace XenoAtom.Drawing.Svg;
 
-/// <summary>The picture of an SVG file, as shapes that stay sharp at any scale. It never changes, and all threads can use it.</summary>
+/// <summary>The picture of an SVG file. Its shapes stay sharp at any scale. It never changes, and all threads can use it.</summary>
 /// <remarks>
 /// <para>
 /// What the reader does not know is left out, as in a browser: a file with one unknown thing still shows the rest, and <see cref="Omissions"/> says what is missing.
@@ -46,8 +46,8 @@ public sealed class SvgPicture
 
     /// <summary>Gets the size that the file wants, in pixels of CSS.</summary>
     /// <remarks>
-    /// These are the attributes <c>width</c> and <c>height</c> of the root. One that is missing comes from the <see cref="ViewBox"/>, or else is 300 or 150 as in a
-    /// browser.
+    /// These are the attributes <c>width</c> and <c>height</c> of the root. If one is missing, it follows from the other and the proportions of the
+    /// <see cref="ViewBox"/>. If both are, they are those of the <see cref="ViewBox"/>. Without one, the width is 300 and the height is 150, as in a browser.
     /// </remarks>
     public SizeF64 Size { get; }
 

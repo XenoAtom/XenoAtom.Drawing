@@ -100,9 +100,17 @@ internal sealed partial class SvgReader : IDisposable
     private SizeF64 GetSize()
     {
         var style = GetStyle(_root);
-        var whole = GetViewBox(_root) is { IsEmpty: false } box ? box.Size : s_defaultSize;
-        double Get(string name, double whole) => GetLength(_root, style, name, whole) is > 0 and var value ? value : whole;
-        return new(Get("width", whole.Width), Get("height", whole.Height));
+        var viewBox = GetViewBox(_root) is { IsEmpty: false } box ? box.Size : (SizeF64?)null;
+        var whole = viewBox ?? s_defaultSize;
+        double? Get(string name, double whole) => GetLength(_root, style, name, whole) is > 0 and var value ? value : null;
+        var (width, height) = (Get("width", whole.Width), Get("height", whole.Height));
+        if (viewBox is not null && width is null != height is null)
+        {
+            // The other one follows from the proportions
+            var size = new SizeF64(width ?? height!.Value * whole.Width / whole.Height, height ?? width!.Value * whole.Height / whole.Width);
+            return size is { Width: > 0 and < double.PositiveInfinity, Height: > 0 and < double.PositiveInfinity } ? size : whole;
+        }
+        return new(width ?? whole.Width, height ?? whole.Height);
     }
 
     /// <summary>Gets the style of an element at its place in the file.</summary>
@@ -243,6 +251,7 @@ internal sealed partial class SvgReader : IDisposable
         var imageTransform = Matrix3x2F64.Identity;
         IReadOnlyList<SvgNode> children = [];
         RectF64? textBounds = null;
+        var transform = GetTransform(style, "transform", viewport);
         switch (element.Name)
         {
             case "g" or "a" or "switch":
@@ -252,6 +261,8 @@ internal sealed partial class SvgReader : IDisposable
                 children = [CreateViewport(element, style, GetRect(element, style, viewport))];
                 break;
             case "use":
+                // Its place is a part of its own space, in which its clip, its mask and its filter are too
+                transform = GetPlace(element, style, viewport) * transform;
                 children = GetTarget(element) is { } target && ReadUse(element, target, style, viewport) is { } used ? [used] : [];
                 break;
             case "image":
@@ -268,7 +279,7 @@ internal sealed partial class SvgReader : IDisposable
         return new()
         {
             Style = style,
-            Transform = GetTransform(style, "transform", viewport),
+            Transform = transform,
             Viewport = viewport,
             Path = shape?.Path,
             Shape = shape,
@@ -305,19 +316,19 @@ internal sealed partial class SvgReader : IDisposable
         var style = GetStyle(step);
         if (step.Link is null or ['#', ..])
         {
-            return GetTarget(step) is { } target ? ReadUse(step, target, style, viewport) : null;
+            return GetTarget(step) is { } target && ReadUse(step, target, style, viewport) is { } content ? new() { Transform = GetPlace(step, style, viewport), Viewport = viewport, Children = [content] } : null;
         }
         return GetImage(step) is not { } image || rect.IsEmpty ? null : new() { Style = style, Viewport = viewport, Image = image, ImageRect = rect, ImageTransform = FitViewBox(step, image.Bounds, rect) };
     }
 
     /// <summary>Reads the content of a marker once for all points of a path.</summary>
     /// <param name="marker">The element.</param>
+    /// <param name="around">What 100 % is where the path stands.</param>
     /// <returns>A node whose space has its origin at the point of the path.</returns>
-    public SvgNode? ReadMarker(SvgElement marker)
+    public SvgNode? ReadMarker(SvgElement marker, SizeF64 around)
     {
         _context.Spend(SvgContext.StepsOfElement);
         var style = GetStyle(marker);
-        var around = GetViewBox(_root)?.Size ?? Size;
         var size = new SizeF64(GetLength(marker, style, "markerWidth", around.Width) ?? 3, GetLength(marker, style, "markerHeight", around.Height) ?? 3);
         var viewBox = GetViewBox(marker);
         if (size.IsEmpty || viewBox is { IsEmpty: true } || IsHidden(style))
@@ -398,23 +409,25 @@ internal sealed partial class SvgReader : IDisposable
     private SvgImage? ReadInnerFile(byte[] data, int line)
     {
         using var level = _context.Enter();
-        string text;
+        var (color, lineOfImage) = (_context.CurrentColor, _context.LineOfImage);
+        (_context.CurrentColor, _context.LineOfImage) = (Colors.Black, lineOfImage ?? line);
         try
         {
-            text = SvgPicture.Decode(data);
+            var text = SvgPicture.Decode(data);
+            _context.Spend(text.Length);
+            using var reader = new SvgReader(text, _context);
+            var start = _context.SpentSteps;
+            return new(null, reader.Draw(), reader.Size, _context.SpentSteps - start);
         }
-        catch (InvalidDataException)
+        catch (InvalidDataException) when (!_context.IsExhausted)
         {
             _context.Omit("an image with damaged data", line);
             return null;
         }
-        _context.Spend(text.Length);
-        using var reader = new SvgReader(text, _context);
-        var (start, color) = (_context.SpentSteps, _context.CurrentColor);
-        _context.CurrentColor = Colors.Black;
-        var picture = reader.Draw();
-        _context.CurrentColor = color;
-        return new(null, picture, reader.Size, _context.SpentSteps - start);
+        finally
+        {
+            (_context.CurrentColor, _context.LineOfImage) = (color, lineOfImage);
+        }
     }
 
     private static bool TryDecodeData(ReadOnlySpan<char> text, bool isBase64, out byte[] data)
@@ -460,10 +473,12 @@ internal sealed partial class SvgReader : IDisposable
         return image;
     }
 
+    private static Matrix3x2F64 GetPlace(SvgElement element, SvgStyle style, SizeF64 viewport)
+        => Matrix3x2F64.CreateTranslation(GetLength(element, style, "x", viewport.Width) ?? 0, GetLength(element, style, "y", viewport.Height) ?? 0);
+
+    /// <summary>Reads the element that a <c>use</c> shows, without the place of the <c>use</c>.</summary>
     private SvgNode? ReadUse(SvgElement use, SvgElement target, SvgStyle style, SizeF64 viewport)
     {
-        var place = Matrix3x2F64.CreateTranslation(GetLength(use, style, "x", viewport.Width) ?? 0, GetLength(use, style, "y", viewport.Height) ?? 0);
-        SvgNode? content;
         if (target is { IsSvg: true, Name: "symbol" or "svg" })
         {
             // The size of the `use` replaces the one of the element
@@ -475,20 +490,11 @@ internal sealed partial class SvgReader : IDisposable
             using var level = _context.Enter();
             var own = GetRect(target, targetStyle, viewport);
             var rect = new RectF64(own.TopLeft, new SizeF64(GetLength(use, style, "width", viewport.Width) ?? own.Width, GetLength(use, style, "height", viewport.Height) ?? own.Height));
-            content = new()
-            {
-                Style = targetStyle,
-                Transform = GetTransform(targetStyle, "transform", viewport),
-                Viewport = viewport,
-                Children = [CreateViewport(target, targetStyle, rect)],
-            };
+            var content = CreateViewport(target, targetStyle, rect);
             _open.Remove(target);
+            return new() { Style = targetStyle, Transform = GetTransform(targetStyle, "transform", viewport), Viewport = viewport, Children = [content] };
         }
-        else
-        {
-            content = target.IsSvg ? Read(target, style, viewport) : null;
-        }
-        return content is null ? null : new() { Transform = place, Viewport = viewport, Children = [content] };
+        return target.IsSvg ? Read(target, style, viewport) : null;
     }
 
     /// <summary>Reads what is in an element with a view of its own.</summary>

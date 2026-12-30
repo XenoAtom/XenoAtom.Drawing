@@ -265,6 +265,7 @@ internal static class SvgText
         }
         Span<double> numbers = stackalloc double[4];
         Span<bool> isPercentage = stackalloc bool[4];
+        var hasCommas = values.Contains(','); // The older way to write it, in which the parts have to be of one kind
         var count = 0;
         foreach (var range in values.SplitAny(",/ \t\r\n\f"))
         {
@@ -278,7 +279,8 @@ internal static class SvgText
                 return false;
             }
             isPercentage[count] = part.EndsWith('%');
-            if (!TryParseNumber(isPercentage[count] ? part[..^1] : part, out numbers[count]))
+            if (!(part is "none" && !hasCommas) && !(count == 0 && !isRgb && TryParseAngle(part.ToString(), allowsNumber: true, out numbers[0]))
+                && !TryParseNumber(isPercentage[count] ? part[..^1] : part, out numbers[count]))
             {
                 return false;
             }
@@ -290,14 +292,13 @@ internal static class SvgText
         }
 
         var alpha = (float)Math.Clamp(count == 3 ? 1 : isPercentage[3] ? numbers[3] / 100 : numbers[3], 0, 1);
-        if (isRgb && isPercentage[0] == isPercentage[1] && isPercentage[0] == isPercentage[2])
+        if (isRgb && (!hasCommas || (isPercentage[0] == isPercentage[1] && isPercentage[0] == isPercentage[2])))
         {
             // Browsers round to whole bytes
-            var scale = isPercentage[0] ? 2.55 : 1;
-            color = Color.FromSrgb(ToByte(numbers[0] * scale), ToByte(numbers[1] * scale), ToByte(numbers[2] * scale)).WithAlpha(alpha);
+            color = Color.FromSrgb(ToByte(numbers[0], isPercentage[0]), ToByte(numbers[1], isPercentage[1]), ToByte(numbers[2], isPercentage[2])).WithAlpha(alpha);
             return true;
         }
-        if (!isRgb && isPercentage[1] && isPercentage[2])
+        if (!isRgb && !isPercentage[0] && (!hasCommas || (isPercentage[1] && isPercentage[2])))
         {
             color = Color.FromHsl((float)numbers[0], (float)Math.Clamp(numbers[1] / 100, 0, 1), (float)Math.Clamp(numbers[2] / 100, 0, 1), alpha);
             return true;
@@ -317,5 +318,5 @@ internal static class SvgText
         return double.IsFinite(degrees);
     }
 
-    private static byte ToByte(double value) => (byte)Math.Clamp(Math.Round(value, MidpointRounding.AwayFromZero), 0, 255);
+    private static byte ToByte(double value, bool isPercentage) => (byte)Math.Clamp(Math.Round(isPercentage ? value * 2.55 : value, MidpointRounding.AwayFromZero), 0, 255);
 }

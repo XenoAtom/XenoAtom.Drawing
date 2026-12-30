@@ -244,12 +244,26 @@ public sealed class SvgLimitTests
     [DataRow("""<filter id="a" x="-1e308" width="1e308"><feGaussianBlur stdDeviation="1e308"/><feMorphology radius="1e308"/><feConvolveMatrix order="1000000000" kernelMatrix="1"/><feTurbulence baseFrequency="1e308" numOctaves="1e9"/></filter><rect width="99" height="99" filter="url(#a)"/>""")]
     [DataRow("""<svg viewBox="0 0 1e-308 1e-308" width="1e308"><circle r="1"/></svg>""")]
     [DataRow("""<marker id="a" markerWidth="1e308" markerHeight="1e308" refX="1e308"><circle r="1"/></marker><path d="M0 0L9 9" stroke-width="1e308" marker-end="url(#a)"/>""")]
+    [DataRow("""<g font-size="1.7e308"><text font-size="larger">a</text><text font-size="2em">a</text></g>""")]
     [DataRow("""<rect width="NaN" height="Infinity" x="nan" transform="scale(NaN)"/>""")]
     public void HugeNumbers_DoNoHarm(string content)
     {
         var file = SvgFile.Create(content + """<rect x="50" y="50" width="50" height="50" fill="red"/>""");
         var pixels = SvgFile.Draw(SvgPicture.Parse(file, SvgFile.Options));
         Assert.AreEqual("ff0000", pixels.GetHex(75, 75), "What comes later is still drawn");
+    }
+
+    // Each link adds steps of its own to those of its filter
+    [TestMethod]
+    [DataRow(60)]
+    [DataRow(129)]
+    [DataRow(1000)]
+    public void Filter_WithManyLinks_IsDrawnOrLeftOut(int count)
+    {
+        var links = string.Concat(Enumerable.Repeat("url(#f) ", count));
+        var svg = SvgFile.Read($"""<filter id="f"><feOffset in="SourceAlpha"/></filter><rect width="100" height="100" filter="{links}"/>""");
+        Assert.AreEqual("000000", SvgFile.Draw(svg).GetHex(50, 50));
+        Assert.AreEqual(count > 60 ? "a filter with too many steps" : "", string.Join(", ", svg.Omissions.ToArray().Select(static omission => omission.Feature)));
     }
 
     private sealed class EndlessStream : Stream

@@ -11,7 +11,7 @@ namespace XenoAtom.Drawing.Svg;
 /// <param name="element">The element, or <c>null</c> for the values around the root.</param>
 /// <param name="parent">The style of the element around it, or of the one that uses it.</param>
 /// <param name="values">What the element says itself.</param>
-internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle? parent, IReadOnlyDictionary<string, string> values)
+internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle? parent, IReadOnlyDictionary<string, SvgStyle.Declared> values)
 {
     private static readonly HashSet<string> s_inherited =
     [
@@ -34,8 +34,10 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
     private static readonly string[] s_sizes = ["xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large"];
 
     /// <summary>What an element without any property says about them.</summary>
-    public static IReadOnlyDictionary<string, string> NoValues { get; } = new Dictionary<string, string>();
+    public static IReadOnlyDictionary<string, Declared> NoValues { get; } = new Dictionary<string, Declared>();
 
+    private readonly SvgContext _context = context;
+    private readonly IReadOnlyDictionary<string, Declared> _values = values;
     private double? _fontSize;
     private Color? _currentColor;
 
@@ -44,10 +46,10 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
     public SvgStyle? Parent => parent;
 
     /// <summary>Gets the color that <c>currentColor</c> means. In the property <c>color</c> itself, it means the one of the parent.</summary>
-    public Color CurrentColor => _currentColor ??= parent is null && values.Count == 0 ? context.CurrentColor
-        : Get("color", context.CurrentColor, static (string text, SvgStyle style, out Color color) => SvgText.TryParseColor(text, style.GetParent(), out color));
+    public Color CurrentColor => _currentColor ??= parent is null && _values.Count == 0 ? _context.CurrentColor
+        : Get("color", _context.CurrentColor, static (string text, SvgStyle style, out Color color) => SvgText.TryParseColor(text, style.GetParent(), out color));
 
-    public double FontSize => _fontSize ??= Get("font-size", context.Options.MediumFontSize, static (string text, SvgStyle style, out double size) =>
+    public double FontSize => _fontSize ??= Get("font-size", _context.Options.MediumFontSize, static (string text, SvgStyle style, out double size) =>
     {
         // The steps between the names are the ones of resvg. CSS leaves them to the program
         var around = style.GetParent();
@@ -58,13 +60,13 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
             _ when Array.IndexOf(s_sizes, text) is >= 0 and var index => style.MediumFontSize * Math.Pow(1.2, index - 3),
             _ => 0,
         };
-        return size > 0 || SvgText.TryParseLength(text, around, around.FontSize, out size) && size >= 0;
+        return (size > 0 && double.IsFinite(size)) || SvgText.TryParseLength(text, around, around.FontSize, out size) && size >= 0;
     });
 
-    private double MediumFontSize => context.Options.MediumFontSize;
+    private double MediumFontSize => _context.Options.MediumFontSize;
 
     // The values around the root are those of a style with nothing in it
-    private SvgStyle GetParent() => parent ?? (values.Count == 0 && element is null ? this : new(context, null, null, NoValues));
+    private SvgStyle GetParent() => parent ?? (_values.Count == 0 && element is null ? this : new(_context, null, null, NoValues));
 
     /// <summary>Gets whether an attribute is a property too.</summary>
     public static bool IsAttribute(string name) => s_inherited.Contains(name) || s_other.Contains(name);
@@ -73,24 +75,19 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
     public static bool IsKnown(string name) => IsAttribute(name) || s_onlyStyle.Contains(name);
 
     /// <summary>Says that something of the element is not in the picture.</summary>
-    public void Omit(string feature) => context.Omit(feature, element?.Line ?? 1);
+    public void Omit(string feature) => _context.Omit(feature, element?.Line ?? 1);
 
     /// <summary>Gets whether the element says something about a property itself.</summary>
-    public bool Has(string name) => values.ContainsKey(name);
+    public bool Has(string name) => _values.ContainsKey(name);
 
     /// <summary>Gets a property: what the element says, if it is valid, or else what it inherits, or the initial value.</summary>
     public T Get<T>(string name, T initial, SvgParser<T> parser)
     {
-        var isInherited = s_inherited.Contains(name);
-        for (var style = this; TryFind(name, isInherited, ref style, out var text) && text != "initial"; style = style.Parent)
+        for (var search = new Search(this, name); search.TryGetNext(out var style, out var text);)
         {
             if (parser(text, style, out var value))
             {
                 return value;
-            }
-            if (!isInherited && text != "inherit")
-            {
-                break;
             }
         }
         return initial;
@@ -99,16 +96,11 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
     /// <summary>Gets a property that is one of several words. The first one is the initial value.</summary>
     public string GetWord(string name, params ReadOnlySpan<string> words)
     {
-        var isInherited = s_inherited.Contains(name);
-        for (var style = this; TryFind(name, isInherited, ref style, out var text) && text != "initial"; style = style.Parent)
+        for (var search = new Search(this, name); search.TryGetNext(out _, out var text);)
         {
             if (words.Contains(text))
             {
                 return text;
-            }
-            if (!isInherited && text != "inherit")
-            {
-                break;
             }
         }
         return words[0];
@@ -117,43 +109,67 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
     /// <summary>Gets a property as it is written, or <c>none</c>.</summary>
     public string GetText(string name)
     {
-        var isInherited = s_inherited.Contains(name);
-        for (var style = this; TryFind(name, isInherited, ref style, out var text) && text != "initial"; style = style.Parent)
+        for (var search = new Search(this, name); search.TryGetNext(out _, out var text);)
         {
-            if (text is not ("" or "inherit"))
+            if (text != "")
             {
                 return text;
-            }
-            if (!isInherited && text == "")
-            {
-                break;
             }
         }
         return "none";
     }
 
-    // Finds the next style that says something about a property.
-    private bool TryFind(string name, bool isInherited, [NotNullWhen(true)] ref SvgStyle? style, out string text)
-    {
-        var levels = 0;
-        for (; style is not null; style = style.Parent)
-        {
-            if (style.TryGetOwn(name) is { } own)
-            {
-                context.Spend(own.Length > 64 ? levels + own.Length : levels);
-                text = own;
-                return true;
-            }
-            if (!isInherited)
-            {
-                break;
-            }
-            levels++;
-        }
-        context.Spend(levels);
-        text = "";
-        return false;
-    }
+    /// <summary>What an element says about a property.</summary>
+    /// <param name="Text">The value.</param>
+    /// <param name="Weaker">What counts if the value is not valid, as for a browser that does not know it: what the element says elsewhere.</param>
+    public sealed record Declared(string Text, Declared? Weaker);
 
-    private string? TryGetOwn(string name) => values.GetValueOrDefault(name);
+    /// <summary>Goes through the values that a property can have, until one of them is valid: those of the element, and then those that it inherits.</summary>
+    private struct Search(SvgStyle start, string name)
+    {
+        private readonly bool _isInherited = s_inherited.Contains(name);
+        private SvgStyle? _style;
+        private Declared? _value;
+
+        public bool TryGetNext([NotNullWhen(true)] out SvgStyle? style, out string text)
+        {
+            var context = start._context;
+            _value = _value?.Weaker;
+            var goesUp = _isInherited;
+            var levels = 0;
+            while (true)
+            {
+                if (_value is null)
+                {
+                    if (_style is not null && !goesUp)
+                    {
+                        break;
+                    }
+                    _style = _style is null ? start : _style.Parent;
+                    if (_style is null)
+                    {
+                        break;
+                    }
+                    levels++;
+                    goesUp = _isInherited;
+                    _value = _style._values.GetValueOrDefault(name);
+                    continue;
+                }
+                if (_value.Text == "initial" || (_value.Text is "unset" or "revert" or "revert-layer" && !_isInherited))
+                {
+                    break;
+                }
+                if (_value.Text is not ("inherit" or "unset" or "revert" or "revert-layer"))
+                {
+                    context.Spend(_value.Text.Length > 64 ? levels + _value.Text.Length : levels);
+                    (style, text) = (_style!, _value.Text);
+                    return true;
+                }
+                (_value, goesUp) = (null, true);
+            }
+            context.Spend(levels);
+            (_value, style, text) = (null, null, "");
+            return false;
+        }
+    }
 }

@@ -30,16 +30,16 @@ internal sealed class SvgStyleSheet
     }
 
     /// <summary>Gets what an element says itself about its properties: its attributes, the rules, and its attribute <c>style</c>.</summary>
-    public IReadOnlyDictionary<string, string> GetValues(SvgElement element) => element.Values ??= FindValues(element);
+    public IReadOnlyDictionary<string, SvgStyle.Declared> GetValues(SvgElement element) => element.Values ??= FindValues(element);
 
-    private IReadOnlyDictionary<string, string> FindValues(SvgElement element)
+    private IReadOnlyDictionary<string, SvgStyle.Declared> FindValues(SvgElement element)
     {
-        Dictionary<string, string>? values = null;
+        Dictionary<string, SvgStyle.Declared>? values = null;
         foreach (var (name, value) in element.Attributes)
         {
             if (SvgStyle.IsAttribute(name))
             {
-                (values ??= [])[name] = value.Trim();
+                (values ??= [])[name] = new(value.Trim(), null);
             }
         }
 
@@ -65,7 +65,7 @@ internal sealed class SvgStyleSheet
         }
         foreach (var (name, value, _) in important ?? [])
         {
-            values![name] = value;
+            Add(name, value);
         }
         if (element.Name == "tspan")
         {
@@ -75,11 +75,17 @@ internal sealed class SvgStyleSheet
 
         void Set(Declaration declaration)
         {
-            (values ??= [])[declaration.Name] = declaration.Value;
+            Add(declaration.Name, declaration.Value);
             if (declaration.IsImportant)
             {
                 (important ??= []).Add(declaration);
             }
+        }
+
+        void Add(string name, string value)
+        {
+            values ??= [];
+            values[name] = new(value, values.GetValueOrDefault(name));
         }
     }
 
@@ -88,7 +94,7 @@ internal sealed class SvgStyleSheet
         if (element is { IsSvg: true, Name: "style" })
         {
             var type = element["type"];
-            if (string.IsNullOrEmpty(type) || type.Equals("text/css", StringComparison.OrdinalIgnoreCase))
+            if ((string.IsNullOrEmpty(type) || type.Equals("text/css", StringComparison.OrdinalIgnoreCase)) && IsForScreen(element["media"] ?? "", element.Line))
             {
                 AddRules(RemoveComments(string.Concat(element.Nodes.OfType<string>())), element.Line);
             }
@@ -100,6 +106,21 @@ internal sealed class SvgStyleSheet
                 AddSheets(child); // Not deeper than the reader of XML allows
             }
         }
+    }
+
+    // A list of media. Of the questions that CSS has for them, none is known.
+    private bool IsForScreen(string media, int line)
+    {
+        var words = media.Split(',', StringSplitOptions.TrimEntries);
+        if (media.Trim() == "" || Array.Exists(words, static word => word.Equals("all", StringComparison.OrdinalIgnoreCase) || word.Equals("screen", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+        if (Array.Exists(words, static word => word.AsSpan().ContainsAny(' ', '(')))
+        {
+            _context.Omit($"a style sheet for '{media}'", line);
+        }
+        return false;
     }
 
     private void AddRules(string text, int line)
@@ -144,7 +165,7 @@ internal sealed class SvgStyleSheet
                 var selector = selectors[range].Trim(SvgText.Spaces);
                 if (TryParseSelector(selector, out var steps))
                 {
-                    _rules.Add(new(steps, steps.Sum(static step => step.Specificity), declarations));
+                    _rules.Add(new(steps, (Count(steps, ConditionKind.Id), Count(steps, ConditionKind.Class) + Count(steps, ConditionKind.Attribute), Count(steps, ConditionKind.Type)), declarations));
                 }
                 else if (!IsState(selector))
                 {
@@ -153,6 +174,8 @@ internal sealed class SvgStyleSheet
             }
         }
     }
+
+    private static int Count(Step[] steps, ConditionKind kind) => steps.Sum(step => step.Conditions.Count(condition => condition.Kind == kind));
 
     private static ReadOnlySpan<char> SkipBlock(ReadOnlySpan<char> text)
     {
@@ -195,7 +218,7 @@ internal sealed class SvgStyleSheet
 
     private List<Declaration> ParseDeclarations(ReadOnlySpan<char> text, int line)
     {
-        const string importantWord = "!important";
+        const string importantWord = "important";
         var declarations = new List<Declaration>();
         foreach (var range in text.Split(';'))
         {
@@ -205,10 +228,10 @@ internal sealed class SvgStyleSheet
             {
                 continue;
             }
-            var name = part[..colon].Trim(SvgText.Spaces).ToString();
+            var name = part[..colon].Trim(SvgText.Spaces).ToString().ToLowerInvariant();
             var value = part[(colon + 1)..].Trim(SvgText.Spaces);
-            var isImportant = value.EndsWith(importantWord, StringComparison.OrdinalIgnoreCase);
-            value = isImportant ? value[..^importantWord.Length].TrimEnd(SvgText.Spaces) : value;
+            var isImportant = value.EndsWith(importantWord, StringComparison.OrdinalIgnoreCase) && value[..^importantWord.Length].TrimEnd(SvgText.Spaces) is [.., '!'];
+            value = isImportant ? value[..value.LastIndexOf('!')].TrimEnd(SvgText.Spaces) : value;
             if (name == "marker")
             {
                 var marker = value.ToString();
@@ -233,7 +256,14 @@ internal sealed class SvgStyleSheet
     // `font` is: words for the style, the weight and the width in any order, then the size with the height of the line, then the families.
     private static void AddFont(ReadOnlySpan<char> value, bool isImportant, List<Declaration> declarations)
     {
-        var (style, weight, width) = ("normal", "normal", "normal");
+        if (value is "initial" or "inherit" or "unset" or "revert" or "revert-layer")
+        {
+            var word = value.ToString();
+            declarations.AddRange([new("font-style", word, isImportant), new("font-variant", word, isImportant), new("font-weight", word, isImportant), new("font-stretch", word, isImportant),
+                new("font-size", word, isImportant), new("font-family", word, isImportant), new("font-kerning", word, isImportant)]);
+            return;
+        }
+        var (style, variant, weight, width) = ("normal", "normal", "normal", "normal");
         while (true)
         {
             var end = value.IndexOfAny(SvgText.Spaces);
@@ -245,7 +275,10 @@ internal sealed class SvgStyleSheet
             value = value[end..].TrimStart(SvgText.Spaces);
             switch (word)
             {
-                case "normal" or "small-caps":
+                case "normal":
+                    continue;
+                case "small-caps":
+                    variant = word;
                     continue;
                 case "italic" or "oblique":
                     style = word;
@@ -273,8 +306,8 @@ internal sealed class SvgStyleSheet
                 value = value[1..].TrimStart(SvgText.Spaces);
                 value = value[Math.Max(0, value.IndexOfAny(SvgText.Spaces))..].TrimStart(SvgText.Spaces);
             }
-            declarations.AddRange([new("font-style", style, isImportant), new("font-weight", weight, isImportant), new("font-stretch", width, isImportant), new("font-size", word, isImportant),
-                new("font-family", value.ToString(), isImportant)]);
+            declarations.AddRange([new("font-style", style, isImportant), new("font-variant", variant, isImportant), new("font-weight", weight, isImportant), new("font-stretch", width, isImportant),
+                new("font-size", word, isImportant), new("font-family", value.ToString(), isImportant), new("font-kerning", "auto", isImportant)]);
             return;
         }
     }
@@ -293,7 +326,7 @@ internal sealed class SvgStyleSheet
         {
             var isChild = text[0] == '>';
             text = isChild ? text[1..].TrimStart(SvgText.Spaces) : text;
-            var (conditions, specificity) = (new List<Condition>(), 0);
+            var conditions = new List<Condition>();
             if (text is ['*', ..])
             {
                 text = text[1..];
@@ -302,7 +335,6 @@ internal sealed class SvgStyleSheet
             else if (ReadName(ref text) is { Length: > 0 } type)
             {
                 conditions.Add(new(ConditionKind.Type, type, null));
-                specificity = 1;
             }
             while (text is ['#' or '.' or '[', ..])
             {
@@ -313,7 +345,6 @@ internal sealed class SvgStyleSheet
                 {
                     return false;
                 }
-                specificity += start == '#' ? 10000 : 100;
                 string? value = null;
                 if (start == '[')
                 {
@@ -331,7 +362,7 @@ internal sealed class SvgStyleSheet
             {
                 return false;
             }
-            list.Add(new([.. conditions], specificity, isChild));
+            list.Add(new([.. conditions], isChild));
             text = text.TrimStart(SvgText.Spaces);
         }
         steps = [.. list];
@@ -426,12 +457,15 @@ internal sealed class SvgStyleSheet
 
     /// <summary>A step of a selector.</summary>
     /// <param name="Conditions">What an element must have.</param>
-    /// <param name="Specificity">How much it counts.</param>
     /// <param name="IsChild">Whether the element is a child of the one of the step before, and not only somewhere in it.</param>
-    private sealed record Step(Condition[] Conditions, int Specificity, bool IsChild);
+    private sealed record Step(Condition[] Conditions, bool IsChild);
 
     /// <summary>A property with its value.</summary>
     private readonly record struct Declaration(string Name, string Value, bool IsImportant);
 
-    private sealed record Rule(Step[] Steps, int Specificity, List<Declaration> Declarations);
+    /// <summary>What counts for the elements of a selector.</summary>
+    /// <param name="Steps">The selector.</param>
+    /// <param name="Specificity">The numbers of its names, of its classes with its attributes, and of its types. Many of one kind are never as much as one of the kind before.</param>
+    /// <param name="Declarations">The properties.</param>
+    private sealed record Rule(Step[] Steps, (int Ids, int Classes, int Types) Specificity, List<Declaration> Declarations);
 }

@@ -52,7 +52,7 @@ internal sealed partial class SvgReader
         return pieces.ConvertAll(piece => new SvgNode { Style = piece.Style, Viewport = viewport, Path = piece.Path, Glyphs = piece.Glyphs, GlyphTransform = piece.GlyphTransform, TextBounds = all });
     }
 
-    /// <summary>Adds a part of a text whose letters follow each other, and returns where it ends.</summary>
+    /// <summary>Adds a part of a text whose letters follow each other, and returns where it would end without its anchor. The next part starts there.</summary>
     private PointF64 AddPart(List<Letter> letters, Dictionary<SvgStyle, TextFormat?> formats, PointF64 pen, List<Piece> pieces, ref RectF64? bounds)
     {
         // A piece has one style, and can be moved and turned
@@ -71,7 +71,7 @@ internal sealed partial class SvgReader
                 letterOf.AddRange(Enumerable.Repeat(end, letters[end].Value.Utf16SequenceLength));
                 end++;
             }
-            while (end < letters.Count && letters[end] is var next && next.Style == first.Style && (next.IsMark || (next is { MoveX: null, MoveY: null, Rotation: 0 } && first.Rotation == 0)));
+            while (end < letters.Count && letters[end] is var other && other.Style == first.Style && (other.IsMark || (other is { MoveX: null, MoveY: null, Rotation: 0 } && first.Rotation == 0)));
             if (GetFormat(first.Style, formats) is not { } format)
             {
                 return pen;
@@ -105,6 +105,7 @@ internal sealed partial class SvgReader
         var width = right - Math.Min(left, 0);
         var length = width + moves[^1].Width - moves[0].Width;
         var anchor = letters[0].Style.GetWord("text-anchor", "start", "middle", "end");
+        var next = pen + moves[^1] + new SizeF64(isRightToLeft ? -width : width, 0);
         pen -= new SizeF64(anchor == "middle" ? length / 2 : anchor == "end" != isRightToLeft ? length : 0, 0);
 
         var (below, above) = (new List<Line>(), new List<Line>());
@@ -143,7 +144,7 @@ internal sealed partial class SvgReader
         pieces.AddRange(below.Select(static line => line.ToPiece()));
         pieces.AddRange(glyphPieces);
         pieces.AddRange(above.Select(static line => line.ToPiece()));
-        return pen + moves[^1] + new SizeF64(isRightToLeft ? 0 : width, 0);
+        return next;
     }
 
     // Lines that go on with each other are one. Two with a common edge would show it.
@@ -370,6 +371,7 @@ internal sealed partial class SvgReader
                 {
                     if (Passes(child) && CreateStyle(child, style) is var own && !IsHidden(own))
                     {
+                        OmitEffects(own);
                         ReadLetters(child, own, viewport, letters);
                     }
                 }
@@ -419,6 +421,18 @@ internal sealed partial class SvgReader
                     break;
                 }
                 place(letters[first + i], value);
+            }
+        }
+    }
+
+    // A part of a text is no group. resvg draws it without these effects too.
+    private static void OmitEffects(SvgStyle style)
+    {
+        foreach (var name in (ReadOnlySpan<string>)["opacity", "clip-path", "mask", "filter"])
+        {
+            if (style.Has(name) && (name == "opacity" ? style.Get(name, 1.0, SvgText.TryParseShare) < 1 : style.GetText(name) != "none"))
+            {
+                style.Omit($"'{name}' of a part of a text");
             }
         }
     }

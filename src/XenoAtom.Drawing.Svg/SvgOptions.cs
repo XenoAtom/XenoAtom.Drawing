@@ -33,20 +33,22 @@ public sealed class SvgOptions
 
     /// <summary>Gets a function that gives an image which is not in the file.</summary>
     /// <value>
-    /// The function gets the link as it stands in the file, and returns <see langword="null"/> for no image. It is called once for each element with such a link. The
-    /// default is <see langword="null"/>: the reader never opens another file or an address itself, and leaves such an image out.
+    /// The function gets the link as it stands in the file, and returns <see langword="null"/> for no image. It is called when an element with such a link is drawn, and
+    /// not for one that is never drawn. The default is <see langword="null"/>: the reader never opens another file or an address itself, and leaves such an image out.
     /// </value>
     /// <remarks>
     /// The link comes from the file. So for a file that you do not trust, do not open each path or address that it names. For an image that is not there yet,
-    /// return an <see cref="ImageSlot"/>.
+    /// return an <see cref="ImageSlot"/>. An exception of the function goes through to the caller of the reader, also through <c>TryParse</c>. If several threads read
+    /// with the same options, they call the function at the same time.
     /// </remarks>
     public Func<string, ImageSource?>? LoadImage { get; init; }
 
     /// <summary>Gets how many pixels a pattern has for a unit of the picture.</summary>
     /// <value>The default is 2, which is sharp up to a scale of 200 %.</value>
     /// <remarks>
-    /// Only the tiles of a pattern that repeats are pixels, and those of a larger scale look soft. All else is sharp at any scale. If you know the largest scale at which
-    /// the picture is shown, with the one of the screen, take it. The memory of the tiles grows with its square.
+    /// The tiles of a pattern that repeats are pixels, and look soft at a larger scale. Shapes are sharp at any scale. If you know the largest scale at which the picture is
+    /// shown, with the one of the screen, take it. The memory of the tiles grows with its square. A tile has at most 8192 pixels on a side, and has fewer pixels than
+    /// this asks for if <see cref="MaxImageBytes"/> leaves no room.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The value is not positive, or not finite.</exception>
     public double PatternScale
@@ -73,11 +75,11 @@ public sealed class SvgOptions
         }
     } = 32 << 20;
 
-    /// <summary>Gets the largest number of elements.</summary>
-    /// <value>The default is 250,000. This bounds the time to about a second, and the memory to some hundred megabytes.</value>
+    /// <summary>Gets the largest amount of work for a file, in elements.</summary>
+    /// <value>The default is 250,000. The slowest files that we know take about a second with it, and some hundred megabytes.</value>
     /// <remarks>
-    /// An element counts each time it is drawn, so one <c>use</c> counts as all that it repeats. Work that takes longer than an element does counts as several ones,
-    /// such as long texts and style sheets with many rules.
+    /// This is a measure of work and not an exact count. An element counts each time it is drawn, so one <c>use</c> counts as all that it repeats. Work that takes longer
+    /// than an element does counts as several ones, such as long texts and style sheets with many rules. Each file also costs a few elements by itself.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
     public int MaxElements

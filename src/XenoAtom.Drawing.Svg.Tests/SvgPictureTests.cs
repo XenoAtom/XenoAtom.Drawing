@@ -85,6 +85,9 @@ public sealed class SvgPictureTests
     [DataRow("""<svg xmlns="http://www.w3.org/2000/svg"/><svg/>""")]
     [DataRow("""<html xmlns="http://www.w3.org/1999/xhtml"/>""")]
     [DataRow("""<svg xmlns="http://www.example.com"/>""")]
+    [DataRow("""<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg"></s:svg>""")]
+    [DataRow("<svg><title>\u0001</title></svg>")]
+    [DataRow("<svg><text>&#1;</text></svg>")]
     public void DamagedFiles_AreRefused(string text)
     {
         Assert.IsFalse(SvgPicture.TryParse(text, SvgOptions.Default, out var picture, out var error));

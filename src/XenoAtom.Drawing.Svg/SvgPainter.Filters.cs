@@ -55,6 +55,8 @@ internal sealed partial class SvgPainter
                 {
                     return false;
                 }
+                // It cuts what it gets, and can take the alpha of it
+                (stepCount, inputCount) = (stepCount + 2, inputCount + 2);
                 foreach (var element in filter.Elements)
                 {
                     _context.Spend(SvgContext.StepsOfElement + element.Nodes.Count);
@@ -96,6 +98,7 @@ internal sealed partial class SvgPainter
                     return null;
                 }
                 var amount = value.EndsWith('%') ? number / 100 : number;
+                amount = name is "brightness" or "contrast" or "saturate" ? amount : Math.Min(amount, 1);
                 return Change(name switch
                 {
                     "opacity" => ColorMatrix.CreateOpacity(amount),

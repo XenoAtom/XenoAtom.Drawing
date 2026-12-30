@@ -19,7 +19,7 @@ internal sealed class SvgContext(SvgOptions options)
     private const int MaxFeatureLength = 100;
 
     private readonly List<SvgOmission> _omissions = [];
-    private readonly HashSet<string> _features = [];
+    private readonly Dictionary<string, int> _features = []; // With the index of the omission
     private long _steps = (long)options.MaxElements * StepsOfElement;
     private long _imageBytes = options.MaxImageBytes;
     private int _depth;
@@ -28,6 +28,12 @@ internal sealed class SvgContext(SvgOptions options)
 
     /// <summary>Gets or sets what <c>currentColor</c> is at the root of the file that is read now. A file in the other one does not have the color of the options.</summary>
     public Color CurrentColor { get; set; } = options.CurrentColor;
+
+    /// <summary>Gets or sets where the image stands whose file is read now, or <c>null</c> for the file itself. The lines in an image mean nothing to anybody.</summary>
+    public int? LineOfImage { get; set; }
+
+    /// <summary>Gets whether the file has done all the work that it may do, and cannot go on.</summary>
+    public bool IsExhausted => _steps < 0;
 
     /// <summary>Gets how many bytes the images that are still to come can have.</summary>
     public long ImageBytes => _imageBytes;
@@ -44,8 +50,14 @@ internal sealed class SvgContext(SvgOptions options)
         {
             feature = feature[..MaxFeatureLength] + "…";
         }
-        if (_omissions.Count < MaxOmissionCount && _features.Add(feature))
+        line = LineOfImage ?? line;
+        if (_features.TryGetValue(feature, out var index))
         {
+            _omissions[index] = new(feature, Math.Min(line, _omissions[index].Line)); // A `use` can show the end of a file first
+        }
+        else if (_omissions.Count < MaxOmissionCount)
+        {
+            _features.Add(feature, _omissions.Count);
             _omissions.Add(new(feature, line));
         }
     }

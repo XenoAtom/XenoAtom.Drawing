@@ -38,7 +38,7 @@ internal sealed partial class SvgPainter
 
     private void DrawMarker(SvgNode node, SvgStyle style, string link, ReadOnlySpan<SvgShape.Vertex> vertices, bool isStart, in Matrix3x2F64 matrix)
     {
-        if (vertices.IsEmpty || !TryOpen(link, "marker", out var element, out var open) || reader.ReadMarker(element) is not { } content)
+        if (vertices.IsEmpty || !TryOpen(link, "marker", out var element, out var open) || reader.ReadMarker(element, node.Viewport) is not { } content)
         {
             return;
         }
@@ -71,7 +71,7 @@ internal sealed partial class SvgPainter
 
         MarkerPaint GetMarkerPaint(string name)
         {
-            var paint = GetPaint(node, style, name, out var pattern);
+            var paint = GetPaint(node, style, name, out var pattern, hasOpacity: false); // The opacity is another property, and the marker has its own
             return pattern is null && paint is null or { Source: null } ? new(paint?.Color, true) : new(null, false);
         }
     }

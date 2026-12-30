@@ -9,7 +9,7 @@ namespace XenoAtom.Drawing.Svg;
 internal sealed partial class SvgPainter
 {
     /// <summary>Gets the paint of a shape, or <c>null</c> for none and for a pattern.</summary>
-    private Paint? GetPaint(SvgNode node, SvgStyle style, string name, out SvgElement? pattern)
+    private Paint? GetPaint(SvgNode node, SvgStyle style, string name, out SvgElement? pattern, bool hasOpacity = true)
     {
         pattern = null;
         var (link, color) = style.Get(name, (null, name == "fill" ? Colors.Black : null), (string text, SvgStyle _, out (string?, Color?) value) => TryParsePaint(text, style, out value));
@@ -26,7 +26,7 @@ internal sealed partial class SvgPainter
                     return null;
             }
         }
-        return paint?.MultiplyOpacity(GetOpacity(style, name));
+        return hasOpacity ? paint?.MultiplyOpacity(GetOpacity(style, name)) : paint;
     }
 
     // The color after a link is for a link that leads to nothing.

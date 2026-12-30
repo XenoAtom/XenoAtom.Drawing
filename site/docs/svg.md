@@ -3,7 +3,7 @@ title: SVG files
 ---
 # SVG files
 
-The package `XenoAtom.Drawing.Svg` reads an SVG file into a [picture](drawing.md#pictures), which stays sharp at any size.
+The package `XenoAtom.Drawing.Svg` reads an SVG file into a [picture](drawing.md#pictures). Its shapes stay sharp at any size.
 
 ```sh
 dotnet add package XenoAtom.Drawing.Svg
@@ -91,6 +91,7 @@ foreach (SvgOmission omission in SvgPicture.Load("map.svg").Omissions)
 | Style sheets with simple selectors | Rules with `@`, such as `@media` |
 | Filters | `BackgroundImage`, `FillPaint` and `StrokePaint` in a filter |
 | `use`, `symbol`, `switch` and images | Links to other SVG files |
+| Opacity, clips, masks and filters of a whole text | The same for a part of a text |
 
 ## Files from strangers
 
@@ -99,7 +100,7 @@ The defaults of `SvgOptions` limit the time and the memory that a file can take,
 | Option | Default |
 | :--- | :--- |
 | `MaxLength` | 32 MiB of text |
-| `MaxElements` | 250,000. An element counts each time it is drawn, also through `use` |
+| `MaxElements` | The work of 250,000 elements. One counts each time it is drawn, also through `use` |
 | `MaxImageBytes` | 256 MiB of pixels |
 
 A small file can still be slow to draw, for example with many large blurs. Give its picture a limit for the work of a frame, here for a target of 800 by 600 pixels:
@@ -137,7 +138,9 @@ recorder.DrawImage(image, card);
 
 ## Large sizes
 
-All shapes and texts are sharp at any size. Only the tiles of a pattern are pixels. They have two for each unit, which is sharp up to 200 %. If you show a file at up to 300 %, with the scale of the screen, set `PatternScale` to 3.
+Shapes and texts are sharp at any size. Photos in the file and fonts made of images, such as some emoji, keep the pixels that they have.
+
+The tiles of a pattern are pixels too. They have two for each unit, which is sharp up to 200 %. If you show a file at up to 300 %, with the scale of the screen, set `PatternScale` to 3.
 
 ## Size of your program
 

@@ -1,0 +1,150 @@
+namespace XenoAtom.Drawing.Svg.Tests;
+
+/// <summary>What browsers do and the suite of resvg does not ask for. Edge and WebKit agree on each of these files.</summary>
+[TestClass]
+public sealed class SvgBrowserTests
+{
+    [TestMethod]
+    [DataRow("style='fill:red;fill:bogus'", "ff0000")]
+    [DataRow("style='fill:red;fill:rgb(1 2)'", "ff0000")]
+    [DataRow("fill='red' style='fill:bogus'", "ff0000")]
+    [DataRow("style='fill:red!important;fill:bogus!important;fill:blue'", "ff0000")]
+    [DataRow("style='FILL:red'", "ff0000")]
+    [DataRow("style='fill:red ! important;fill:blue'", "ff0000")]
+    [DataRow("style='fill:red;fill:initial'", "000000")]
+    [DataRow("style='fill:red;fill:inherit'", "0000ff")]
+    [DataRow("style='fill:red;fill:unset'", "0000ff")]
+    [DataRow("fill='red' style='display:inline;display:bogus;display:none;display:bogus'", "-")]
+    [DataRow("fill='hsl(120deg 100% 50%)'", "00ff00")]
+    [DataRow("fill='hsl(0.5turn 100 50)'", "00ffff")]
+    [DataRow("fill='rgb(100% 0 0)'", "ff0000")]
+    [DataRow("fill='rgb(none 255 0 / 100%)'", "00ff00")]
+    [DataRow("fill='rgb(100%, 0, 0)'", "0000ff")] // With commas, all are of one kind. So it is not valid, and the color is inherited
+    public void Values_AreReadAsInABrowser(string attributes, string color)
+        => Assert.AreEqual(color, SvgFile.Draw($"<g fill='#00f'><rect width='100' height='100' {attributes}/></g>").GetHex(50, 50));
+
+    [TestMethod]
+    [DataRow("opacity(200%)")]
+    [DataRow("grayscale(300%) invert(2) invert(200%) sepia(0)")]
+    public void FilterFunction_IsAtMostOne(string filter)
+        => Assert.AreEqual(128.0, SvgFile.Draw($"<rect width='100' height='100' fill='gray' fill-opacity='0.5' filter='{filter}'/>")[50, 50].A, 1.0);
+
+    [TestMethod]
+    [DataRow("media='print'", "000000")]
+    [DataRow("media='print, screen'", "ff0000")]
+    [DataRow("media=' ALL '", "ff0000")]
+    [DataRow("media=''", "ff0000")]
+    public void StyleSheet_IsForTheScreen(string attributes, string color)
+        => Assert.AreEqual(color, SvgFile.Draw($"<style {attributes}>rect {{ fill:red }}</style><rect width='100' height='100'/>").GetHex(50, 50));
+
+    [TestMethod]
+    public void StyleSheet_WithAQuestionForTheScreen_IsLeftOut()
+        => Assert.AreEqual("a style sheet for '(min-width: 1px)'", string.Join(", ", SvgFile.GetOmissions("<style media='(min-width: 1px)'>rect { fill:red }</style>")));
+
+    [TestMethod]
+    public void Selector_WithManyClasses_IsWeakerThanAnId()
+    {
+        var classes = string.Concat(Enumerable.Repeat(".c", 101));
+        var pixels = SvgFile.Draw($"<style>#a{{fill:red}}{classes}{{fill:blue}}</style><rect class='c' id='a' width='100' height='100'/>");
+        Assert.AreEqual("ff0000", pixels.GetHex(50, 50));
+    }
+
+    // The place of a `use` moves all that belongs to it, and not only what it shows
+    [TestMethod]
+    [DataRow("<clipPath id='c'><rect width='25' height='100'/></clipPath>", "clip-path='url(#c)'")]
+    [DataRow("<mask id='c' maskUnits='userSpaceOnUse' x='0' y='0' width='25' height='100'><rect width='25' height='100' fill='#fff'/></mask>", "mask='url(#c)'")]
+    [DataRow("<filter id='c' filterUnits='userSpaceOnUse' x='0' y='0' width='25' height='100'><feOffset/></filter>", "filter='url(#c)'")]
+    public void Use_MovesItsEffects(string definition, string attribute)
+    {
+        var pixels = SvgFile.Draw($"<defs><rect id='a' width='25' height='100'/>{definition}</defs><use href='#a' x='50' {attribute}/>");
+        Assert.AreEqual("- 000000 000000 -", $"{pixels.GetHex(48, 50)} {pixels.GetHex(51, 50)} {pixels.GetHex(73, 50)} {pixels.GetHex(76, 50)}");
+    }
+
+    [TestMethod]
+    [DataRow("width='80' viewBox='0 0 10 5'", 80.0, 40.0)]
+    [DataRow("height='80' viewBox='0 0 10 5'", 160.0, 80.0)]
+    [DataRow("height='-1' width='50%' viewBox='0 0 10 5'", 5.0, 2.5)]
+    [DataRow("width='80'", 80.0, 150.0)]
+    public void Size_KeepsTheProportionsOfTheViewBox(string attributes, double width, double height)
+        => Assert.AreEqual(new SizeF64(width, height), SvgPicture.Parse($"<svg xmlns='http://www.w3.org/2000/svg' {attributes}/>").Size);
+
+    [TestMethod]
+    public void Marker_HasPercentagesOfItsViewport()
+    {
+        var pixels = SvgFile.Draw("""
+            <svg width="50" height="50" viewBox="0 0 10 10">
+              <marker id="m" markerUnits="userSpaceOnUse" markerWidth="20%" markerHeight="20%"><rect width="20" height="20"/></marker>
+              <path d="M5 5H9" marker-start="url(#m)"/>
+            </svg>
+            """);
+        Assert.AreEqual("000000 -", $"{pixels.GetHex(33, 33)} {pixels.GetHex(37, 37)}");
+    }
+
+    // An anchor moves its part, and not the place where the next one starts
+    [TestMethod]
+    [DataRow("end", "", 50.0, 1.0)]
+    [DataRow("middle", "", 50.0, 1.0)]
+    [DataRow("start", "direction='rtl'", 50.0, -1.0)]
+    public void Text_GoesOnWhereItWouldWithoutAnAnchor(string anchor, string attributes, double x, double direction)
+    {
+        var font = $"font-family='Noto Sans' font-size='30' text-anchor='{anchor}' {attributes}";
+        var width = new Text.Font(Text.FontFace.Load(Testing.TestFonts.GetPath(Testing.TestFonts.NotoSans)), 30);
+        using var builder = new Text.TextLayoutBuilder(SvgFile.Fonts);
+        var next = x + direction * builder.Append("H", new Text.TextStyle(width)).Build().Width;
+        var together = SvgFile.Draw($"<text x='{x}' y='35 85' {font}>HH</text>");
+        var apart = SvgFile.Draw(FormattableString.Invariant($"<text x='{x}' y='35' {font}>H</text><text x='{next}' y='85' {font}>H</text>"));
+        Assert.AreEqual(0, together.Values.Zip(apart.Values).Count(pair => Math.Abs(pair.First.A - pair.Second.A) > 2));
+    }
+
+    [TestMethod]
+    public void Font_CanBeInitial()
+    {
+        var actual = SvgFile.Draw("<g font-size='30' font-weight='700'><text y='50' style='font:initial'>AA</text></g>");
+        var expected = SvgFile.Draw("<text y='50'>AA</text>");
+        CollectionAssert.AreEqual(expected.Values, actual.Values);
+    }
+
+    [TestMethod]
+    public void ContextStroke_IsWithoutTheOpacityOfTheLine()
+    {
+        var pixels = SvgFile.Draw("""
+            <marker id="m" markerWidth="20" markerHeight="20"><rect fill="context-stroke" width="20" height="20"/></marker>
+            <path d="M50 50H90" stroke="red" stroke-opacity="0" marker-start="url(#m)"/>
+            """);
+        Assert.AreEqual("ff0000", pixels.GetHex(60, 60));
+    }
+
+    [TestMethod]
+    [DataRow("opacity='0.5'", "'opacity' of a part of a text")]
+    [DataRow("clip-path='url(#c)'", "'clip-path' of a part of a text")]
+    [DataRow("mask='url(#c)'", "'mask' of a part of a text")]
+    [DataRow("filter='blur(2px)'", "'filter' of a part of a text")]
+    [DataRow("opacity='1' filter='none'", "")]
+    public void PartOfAText_SaysWhichEffectIsMissing(string attribute, string expected)
+        => Assert.AreEqual(expected, string.Join(", ", SvgFile.GetOmissions($"<text y='50' font-family='Noto Sans'><tspan {attribute}>ABC</tspan></text>")));
+
+    // The rest of the file is still there
+    [TestMethod]
+    [DataRow("data:image/svg+xml,bad")]
+    [DataRow("data:image/svg+xml,%3Csvg%3E")]
+    [DataRow("data:image/svg+xml,%3Chtml/%3E")]
+    public void DamagedImage_IsLeftOut(string link)
+    {
+        var svg = SvgPicture.Parse($"<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><rect width='100' height='100' fill='red'/>\n<image href='{link}' width='10' height='10'/></svg>", SvgFile.Options);
+        Assert.AreEqual("ff0000", SvgFile.Draw(svg).GetHex(5, 5));
+        Assert.AreEqual("line 2: an image with damaged data", string.Join(", ", svg.Omissions.ToArray()));
+    }
+
+    [TestMethod]
+    public void Omissions_OfAnImage_HaveTheLineOfTheImage()
+    {
+        var svg = SvgFile.Read("\n\n<image href='data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\"%3E%3Cscript/%3E%3C/svg%3E' width='10' height='10'/>");
+        Assert.AreEqual("line 3: the element 'script'", string.Join(", ", svg.Omissions.ToArray()));
+    }
+
+    [TestMethod]
+    [DataRow("<svg>\r<script/></svg>", 2)]
+    [DataRow("<svg>\r\n\r\n<script/></svg>", 3)]
+    [DataRow("<svg>\n<defs><g id='a'><script/></g></defs>\n<script/><use href='#a'/></svg>", 2)]
+    public void Omissions_HaveTheFirstLine(string text, int line) => Assert.AreEqual(line, SvgPicture.Parse(text).Omissions[0].Line);
+}

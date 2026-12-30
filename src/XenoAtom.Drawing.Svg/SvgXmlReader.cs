@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
@@ -31,12 +32,17 @@ internal sealed class SvgXmlReader(string text, SvgContext context)
     /// <summary>The most prefixes that can be known at one place.</summary>
     private const int MaxPrefixCount = 256;
 
+    // XML has no such characters, also not as a number. They show that a file is damaged, or is none of text
+    private static readonly SearchValues<char> s_forbidden = SearchValues.Create(
+        "\0\u0001\u0002\u0003\u0004\u0005\u0006\a\b\v\f\u000E\u000F\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001A\u001B\u001C\u001D\u001E\u001F\uFFFE\uFFFF");
+
     private readonly Dictionary<string, string> _names = [];
     private readonly Dictionary<string, string> _entities = [];
 
     // A default of SVG, so that a picture which was copied out of a page of HTML needs no namespace.
     private readonly List<(string Prefix, string Uri, int Depth)> _prefixes = [("", SvgNamespace, 0), ("xlink", LinkNamespace, 0), ("xml", "xml", 0)];
     private readonly List<(string Prefix, string Name, string Value)> _attributes = [];
+    private readonly List<string> _openPrefixes = [];
     private readonly StringBuilder _builder = new();
     private int _position;
     private int _entityLength;
@@ -48,6 +54,10 @@ internal sealed class SvgXmlReader(string text, SvgContext context)
     /// <exception cref="InvalidDataException">The file breaks a rule of XML, or is over a limit.</exception>
     public SvgElement Read()
     {
+        if (text.AsSpan().IndexOfAny(s_forbidden) is >= 0 and var forbidden)
+        {
+            throw Fail($"There is a character U+{(int)text[forbidden]:X4}, which no text has", forbidden);
+        }
         SvgElement? root = null, current = null;
         var depth = 0;
         while (_position < text.Length)
@@ -95,11 +105,12 @@ internal sealed class SvgXmlReader(string text, SvgContext context)
             {
                 var (prefix, name) = ReadName();
                 SkipSpaces();
-                if (current is null || !TrySkip(">") || GetKind(prefix, name, start) is var kind && (kind.Name != current.Name || kind.IsSvg != current.IsSvg))
+                if (current is null || !TrySkip(">") || GetKind(prefix, name, start) is var kind && (kind.Name != current.Name || prefix != _openPrefixes[^1]))
                 {
                     throw Fail(current is null ? "An end tag has no start tag" : $"The element '{current.Name}' of line {current.Line} does not end here", start);
                 }
                 current = current.Parent;
+                _openPrefixes.RemoveAt(_openPrefixes.Count - 1);
                 RemovePrefixes(depth--);
             }
             else
@@ -113,7 +124,7 @@ internal sealed class SvgXmlReader(string text, SvgContext context)
                 {
                     throw Fail($"More than {MaxDepth} elements are in each other", start);
                 }
-                var element = ReadElement(current, depth, start, out var isEmpty);
+                var element = ReadElement(current, depth, start, out var isEmpty, out var openPrefix);
                 root ??= element;
                 current?.Add(element);
                 if (isEmpty)
@@ -123,6 +134,7 @@ internal sealed class SvgXmlReader(string text, SvgContext context)
                 else
                 {
                     current = element;
+                    _openPrefixes.Add(openPrefix);
                 }
             }
         }
@@ -130,9 +142,9 @@ internal sealed class SvgXmlReader(string text, SvgContext context)
             : root ?? throw Fail("There is no element", text.Length);
     }
 
-    private SvgElement ReadElement(SvgElement? parent, int depth, int start, out bool isEmpty)
+    private SvgElement ReadElement(SvgElement? parent, int depth, int start, out bool isEmpty, out string prefix)
     {
-        var (prefix, name) = ReadName();
+        (prefix, var name) = ReadName();
         _attributes.Clear();
         while (true)
         {
@@ -364,7 +376,7 @@ internal sealed class SvgXmlReader(string text, SvgContext context)
     {
         var isHexadecimal = number is ['x', ..];
         if (!int.TryParse(isHexadecimal ? number[1..] : number, isHexadecimal ? NumberStyles.AllowHexSpecifier : NumberStyles.None, CultureInfo.InvariantCulture, out var value)
-            || !Rune.TryCreate(value, out var rune) || value is 0 or 0xFFFE or 0xFFFF)
+            || !Rune.TryCreate(value, out var rune) || (rune.IsBmp && s_forbidden.Contains((char)value)))
         {
             throw Fail($"There is no character '&#{number};'", place);
         }
@@ -485,12 +497,15 @@ internal sealed class SvgXmlReader(string text, SvgContext context)
     {
         if (position < _positionOfLine)
         {
-            return 1 + text.AsSpan(0, position).Count('\n');
+            return 1 + CountLines(text.AsSpan(0, position));
         }
-        _lineOfPosition += text.AsSpan(_positionOfLine, position - _positionOfLine).Count('\n');
+        _lineOfPosition += CountLines(text.AsSpan(_positionOfLine, position - _positionOfLine));
         _positionOfLine = position;
         return _lineOfPosition;
     }
+
+    // Old files of a Mac end a line with only a \r.
+    private static int CountLines(ReadOnlySpan<char> part) => part.Count('\n') + (part.Contains('\r') ? part.Count('\r') - part.Count("\r\n") : 0);
 
     private InvalidDataException Fail(string message, int position) => new($"The SVG file is damaged in line {GetLine(Math.Min(position, text.Length))}: {message}.");
 }

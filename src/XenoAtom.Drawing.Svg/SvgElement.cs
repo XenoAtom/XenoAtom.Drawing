@@ -62,7 +62,7 @@ internal sealed class SvgElement(string name, bool isSvg, SvgElement? parent, in
     public string? Link => this["href"] ?? this["xlink:href"];
 
     /// <summary>Gets or sets what the element says itself about its properties, if somebody has asked.</summary>
-    public IReadOnlyDictionary<string, string>? Values { get; set; }
+    public IReadOnlyDictionary<string, SvgStyle.Declared>? Values { get; set; }
 
     /// <summary>Gets or sets the path of the attribute <c>d</c> or <c>points</c>, if somebody has asked. A <c>use</c> can show it many times.</summary>
     public SvgShape? Shape { get; set; }
