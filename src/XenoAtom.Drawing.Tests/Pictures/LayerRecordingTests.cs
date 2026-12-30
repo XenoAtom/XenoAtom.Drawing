@@ -21,6 +21,10 @@ public sealed class LayerRecordingTests
         Assert.IsFalse(default(LayerOptions).IsCutOnce);
         Assert.AreEqual(BlendMode.SourceOver, default(LayerOptions).BlendMode);
         Assert.AreEqual(1, new LayerOptions { IsSeamless = true }.Opacity);
+        Assert.IsNull(default(LayerOptions).BlendSpace);
+        Assert.AreNotEqual(default, new LayerOptions { BlendSpace = BlendSpace.Linear });
+        Assert.AreNotEqual(new LayerOptions { BlendSpace = BlendSpace.EncodedSrgb }, new LayerOptions { BlendSpace = BlendSpace.Linear });
+        Assert.AreEqual(new LayerOptions { BlendSpace = BlendSpace.EncodedSrgb }, new LayerOptions { BlendSpace = BlendSpace.EncodedSrgb });
     }
 
     [TestMethod]
@@ -335,6 +339,71 @@ public sealed class LayerRecordingTests
         using var layer = recorder.Layer(new LayerOptions { BlendMode = mode });
         recorder.FillRect(s_rect, Colors.Red);
     }).Content));
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear, BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb, BlendSpace.EncodedSrgb)]
+    [DataRow(BlendSpace.EncodedDisplayP3, BlendSpace.EncodedDisplayP3)]
+    [DataRow((BlendSpace)77, BlendSpace.Linear)]
+    [DataRow((BlendSpace)(-1), BlendSpace.Linear)]
+    public void ASpace_IsRecorded(BlendSpace space, BlendSpace expected)
+    {
+        // The recorder does not know what is mixed around the layer. So it stays, unless it has nothing to mix.
+        var content = Record(recorder => DrawTwo(recorder, new() { BlendSpace = space })).Content;
+        Assert.AreEqual("Layer", GetKinds(content));
+        var style = content.GetLayer(content.Commands[0]).Style;
+        Assert.AreEqual(expected, style.BlendSpace);
+        foreach (var around in Enum.GetValues<BlendSpace>())
+        {
+            Assert.AreEqual(around == expected, style.HasSpaceOf(around));
+            Assert.AreEqual(around == expected, content.IsOnlyMoved(content.Commands[0], around));
+        }
+        Assert.IsFalse(content.IsOnlyMoved(content.Commands[0]));
+
+        content = Record(recorder =>
+        {
+            using var layer = recorder.Layer(new LayerOptions { BlendSpace = space, Opacity = 0.5 });
+            recorder.FillRect(s_rect, Colors.Red);
+        }).Content;
+        Assert.AreEqual("Rect", GetKinds(content));
+        Assert.AreEqual(0.5f, content.Commands[0].Color.A, 1e-6f);
+        Assert.AreEqual("", GetKinds(Record(recorder => recorder.Layer(new LayerOptions { BlendSpace = space }).Dispose()).Content));
+
+        // An empty one with a mode only clears, so its space is no difference between two pictures.
+        content = Record(recorder => recorder.Layer(new LayerOptions { BlendSpace = space, BlendMode = BlendMode.Clear }).Dispose()).Content;
+        Assert.IsNull(content.GetLayer(content.Commands[0]).Style.BlendSpace);
+    }
+
+    [TestMethod]
+    public void ALayerWithASpace_IsNotOpen()
+    {
+        foreach (var space in (BlendSpace?[])[null, BlendSpace.Linear, BlendSpace.EncodedSrgb])
+        {
+            var content = Record(recorder =>
+            {
+                using var layer = recorder.Layer(new LayerOptions { BlendSpace = space, IsOpenToBackdrops = true, IsCutOnce = true });
+                recorder.FillRect(s_rect, Colors.Red);
+                recorder.DrawBackdrop(new(s_rect, 5), new Backdrop { Blur = 4 });
+            }).Content;
+            Assert.AreEqual(space is null, content.GetLayer(content.Commands[0]).Style.IsOpen);
+        }
+    }
+
+    [TestMethod]
+    public void ALayerWithASpaceAndOnlyABackdrop_IsNotOnlyMoved()
+    {
+        var content = Record(recorder => recorder.Layer(new LayerOptions { BlendSpace = BlendSpace.Linear, BackdropFilter = new BlurFilter(4), BackdropArea = new(s_rect, 5) }).Dispose()).Content;
+        Assert.AreEqual("Layer", GetKinds(content));
+        Assert.IsFalse(content.IsOnlyMoved(content.Commands[0], BlendSpace.Linear));
+        Assert.IsFalse(content.IsOnlyMoved(content.Commands[0], BlendSpace.EncodedSrgb));
+    }
+
+    private static void DrawTwo(PictureRecorder recorder, LayerOptions options)
+    {
+        using var layer = recorder.Layer(options);
+        recorder.FillRect(s_rect, Colors.Red);
+        recorder.FillRect(s_rect, Colors.Blue.WithAlpha(0.5f));
+    }
 
     [TestMethod]
     public void AnEmptyLayer_IsRecordedIfItChangesSomething()

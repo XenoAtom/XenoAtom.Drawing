@@ -32,6 +32,7 @@ public sealed class RedrawRenderingTests
     [DataRow(RandomSceneParts.LayerBackdrops | RandomSceneParts.Layers, 10, true)]
     [DataRow(RandomSceneParts.LayerBackdrops | RandomSceneParts.Backdrops | RandomSceneParts.Layers | RandomSceneParts.Seamless, 10, true)]
     [DataRow(RandomSceneParts.All | RandomSceneParts.FilterGraphs | RandomSceneParts.LayerBackdrops, 6, false)]
+    [DataRow(RandomSceneParts.All | RandomSceneParts.LayerBackdrops | RandomSceneParts.LayerSpaces, 6, false)]
     [DataRow(RandomSceneParts.All, 6, false)]
     [DataRow(RandomSceneParts.All, 6, true)]
     public void OnlyPixelsInTheArea_Change(RandomSceneParts parts, int count, bool hasDepth)

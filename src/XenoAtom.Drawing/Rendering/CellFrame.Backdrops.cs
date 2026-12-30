@@ -182,7 +182,7 @@ internal sealed partial class CellFrame
         {
             // The frame is the content of the layer.
             Blurs.Add(PictureBelow);
-            AddBackdropItem(BlendMode.SourceOver, hasPattern: false, isOfLayer: true, new() { Blur = Blurs.Count }, pixels, pixels, clip);
+            AddBackdropItem(BlendMode.SourceOver, hasPattern: false, isOfLayer: true, new() { Blur = Blurs.Count, Conversion = _options.Mixing.GetConversionFrom(_options.BlendSpaceBelow) }, pixels, pixels, clip);
         }
     }
 
@@ -356,7 +356,7 @@ internal sealed partial class CellFrame
         {
             AddDepthOfBackdrop(backdrop.Pixels);
             backdrop.FirstPicture = _allPixelsOfPictures.Count;
-            if (!_isCounting && !TryCountPictures(GetGraph(backdrop, content), GetPlaneTarget(backdrop, content, planeTarget)))
+            if (!_isCounting && !TryCountPictures(GetGraph(backdrop, content), GetPlaneTarget(backdrop, content, planeTarget), _options.Mixing))
             {
                 return false;
             }
@@ -504,7 +504,7 @@ internal sealed partial class CellFrame
             }
             _shared.Rows.DrawBelow(this, index, backdrop.LayerCount == 0 && previous.ContinuesTarget ? new(surface, previous) : new(surface, way));
         }
-        surface = backdrop.HasGraph ? TryDrawPasses(GetGraph(backdrop, content), surface, backdrop.FirstPicture) : _shared.TryBlur(_steps.AsSpan(), surface!);
+        surface = backdrop.HasGraph ? TryDrawPasses(GetGraph(backdrop, content), surface, backdrop.FirstPicture, _options.Mixing) : _shared.TryBlur(_steps.AsSpan(), surface!);
         var last = backdrop.HasGraph ? _plan!.LastStep : _steps[0];
         (last.HalvingsX, last.HalvingsY) = (last.HalvingsX - backdrop.Halvings.X, last.HalvingsY - backdrop.Halvings.Y);
         picture = new(last, surface);

@@ -111,9 +111,9 @@ public sealed partial class PictureRecorder
             AddTransparent(transform.TransformBounds(areaBelow.Rect));
             data = data with { Numbers = _numbers.Count };
         }
-        var style = new PictureLayerStyle(options.IsSeamless, mode, _effects, filter);
+        var style = new PictureLayerStyle(options.IsSeamless, mode, _effects, filter) { BlendSpace = options.BlendSpace };
         var effects = options.IsCutOnce || options.Filter == LayerFilter.Source || options.BackdropFilter == LayerFilter.Source ? PictureEffects.IsCutOnce : PictureEffects.None;
-        effects |= options is { IsOpenToBackdrops: true, Opacity: >= 1, Filter: null, BackdropFilter: null } ? PictureEffects.IsOpen : PictureEffects.None;
+        effects |= options is { IsOpenToBackdrops: true, Opacity: >= 1, Filter: null, BackdropFilter: null, BlendSpace: null } ? PictureEffects.IsOpen : PictureEffects.None;
         var fillsEmpty = filter.Matrix > 0 && options.ColorMatrix is { FillsEmpty: true };
         var clipReach = default(ClipReach);
         var canBeEndless = fillsEmpty;
@@ -384,7 +384,7 @@ public sealed partial class PictureRecorder
             commands = [];
             clips = [];
             // Only the blend mode can still change pixels. Discarded draws have no effects to compare.
-            style = style with { Filter = default, Effects = PictureEffects.None };
+            style = style with { Filter = default, Effects = PictureEffects.None, BlendSpace = null };
             RemoveData(open.Data);
         }
 

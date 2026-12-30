@@ -29,18 +29,29 @@ public sealed partial class VulkanRenderer
         CommandBuffer commands,
         Framebuffer framebuffer,
         int targetId,
-        in RenderOptions options,
+        scoped in RenderOptions options,
         double? headroom,
         int maxSide,
-        bool isClipped)
+        ColorMixing mixing,
+        ColorMixing mixingBelow)
     {
         public readonly CommandBuffer Commands = commands;
         public readonly Framebuffer Framebuffer = framebuffer;
-        public readonly int TargetId = targetId;
+        public readonly int Target = targetId;
+
+        /// <summary>What the keys of its planes have.</summary>
+        public readonly int TargetId = PreparedPlaneKey.GetTargetId(targetId, mixing);
         public readonly RenderOptions Options = options;
         public readonly double? Headroom = headroom;
         public readonly int MaxSide = maxSide;
-        public readonly bool IsClipped = isClipped;
+
+        /// <summary>How the colors are mixed: in the target, or in the layer whose content is prepared.</summary>
+        public readonly ColorMixing Mixing = mixing;
+
+        /// <summary>The same for what is below this layer. The backdrop of the layer reads it.</summary>
+        public readonly ColorMixing MixingBelow = mixingBelow;
+
+        public PlanePrepareContext With(ColorMixing mixing, ColorMixing mixingBelow) => new(Commands, Framebuffer, Target, Options, Headroom, MaxSide, mixing, mixingBelow);
     }
 
     private int PreparePlanes(
@@ -58,7 +69,8 @@ public sealed partial class VulkanRenderer
         var fullTarget = (RectF64)view;
         var visitsLeft = VisibleImageFinder.MaxVisits;
         var maxSide = Math.Min(_planeTargets.MaxTextureSize, _images.MaxPictureSize);
-        var context = new PlanePrepareContext(commands, framebuffer, targetId, options, headroom, maxSide, isClipped);
+        var mixing = new ColorMixing(options.BlendSpace.Normalize(), isClipped);
+        var context = new PlanePrepareContext(commands, framebuffer, targetId, options, headroom, maxSide, mixing, mixing);
         PreparePlanesInContent(context, content, options.Transform, fullTarget, fullTarget, default, areaToDraw, 0, isSharp: false, needsAllLevels: false, ref visitsLeft, ref pixelsLeft);
         return targetId;
     }
@@ -150,7 +162,8 @@ public sealed partial class VulkanRenderer
                     }
                     // A filter graph or blur can halve its content pass; prepare all mip levels so Plane.glsl never aliases.
                     var layerNeedsAllLevels = needsAllLevels || layer.Style.Filter.HasGraph || layer.Style.Filter.Deviation > 0;
-                    PreparePlanesInContent(context, content.GetContent(layer), transform, layerVisible, innerTarget, innerReach, innerArea, depth + 1, isSharp || layer.Style.HasSharpEdges, layerNeedsAllLevels, ref visitsLeft, ref pixelsLeft);
+                    var mixing = context.Mixing.GetInLayer(layer.Style);
+                    PreparePlanesInContent(context.With(mixing, context.Mixing), content.GetContent(layer), transform, layerVisible, innerTarget, innerReach, innerArea, depth + 1, isSharp || layer.Style.HasSharpEdges, layerNeedsAllLevels, ref visitsLeft, ref pixelsLeft);
                 }
             }
             else if (command.Kind == PictureCommandKind.Plane)
@@ -181,11 +194,18 @@ public sealed partial class VulkanRenderer
         ref long pixelsLeft)
     {
         var transform = content.GetTransform(command.Transform) * matrix;
+        var mixing = command.Kind switch
+        {
+            PictureCommandKind.Layer => context.Mixing.GetInLayer(content.GetLayer(command).Style),
+            PictureCommandKind.BackdropOfLayer => context.MixingBelow,
+            _ => context.Mixing,
+        };
+        var contextOfPictures = context.With(mixing, mixing);
         foreach (var picture in graph.Pictures)
         {
             var seen = VisibleImageFinder.GetVisibleInFilter(content, command, graph, picture, matrix, visible, fullTarget, out var reach);
             var (target, around) = (fullTarget.Inflate(new InsetsF64(reach.Width, reach.Height)), new SizeF64(reachAround.Width + reach.Width, reachAround.Height + reach.Height));
-            PreparePlanesInContent(context, picture.Content, transform, seen, target, around, areaToDraw, depth + 1, isSharp: false, needsAllLevels: true, ref visitsLeft, ref pixelsLeft);
+            PreparePlanesInContent(contextOfPictures, picture.Content, transform, seen, target, around, areaToDraw, depth + 1, isSharp: false, needsAllLevels: true, ref visitsLeft, ref pixelsLeft);
         }
     }
 
@@ -471,7 +491,7 @@ public sealed partial class VulkanRenderer
         var pageResult = RasterizePlanePage(
             context, childContent, pageSize, new Size32(plan.ContentWidth, plan.ContentHeight),
             plan.ContentToPage, neededLevels, plan.IsScaleReduced,
-            isClipped: childState.IsConstantW && context.IsClipped, isSharp, needsChildDraw, depth,
+            isClipped: childState.IsConstantW && context.Mixing.IsClipped, isSharp, needsChildDraw, depth,
             ref visitsLeft, ref pixelsLeft, out var planePage);
 
         var childCharged = childBudgetStart - pixelsLeft;
@@ -558,11 +578,13 @@ public sealed partial class VulkanRenderer
         {
             Transform = contentToPage,
             Background = default(Color),
-            BlendSpace = context.Options.BlendSpace,
+            BlendSpace = context.Mixing.BlendSpace,
             TextWeightCorrection = context.Options.TextWeightCorrection,
             IsSmallTextFitted = context.Options.IsSmallTextFitted,
             SubpixelOrder = SubpixelOrder.None,
         };
+
+        var mixing = new ColorMixing(context.Mixing.BlendSpace, isClipped);
 
         // In a partial frame, skip drawing GPU textures for pages outside the drawn area, but still account for nested planes'
         // page budgets. Unlike CPU (which runs a surface-less pass so all bands of one frame agree), GPU does not dry-run
@@ -574,7 +596,7 @@ public sealed partial class VulkanRenderer
             {
                 var skippedTargetId = ++_nextPlaneTargetId;
                 var childFullTarget = (RectF64)contentView;
-                var childContext = new PlanePrepareContext(context.Commands, context.Framebuffer, skippedTargetId, planeOptions, context.Headroom, context.MaxSide, isClipped);
+                var childContext = new PlanePrepareContext(context.Commands, context.Framebuffer, skippedTargetId, planeOptions, context.Headroom, context.MaxSide, mixing, mixing);
                 PreparePlanesInContent(childContext, planeContent, contentToPage, childFullTarget, childFullTarget, default, PixelArea.Empty, depth + 1, isSharp, needsAllLevels: false, ref visitsLeft, ref pixelsLeft);
             }
             return result;
@@ -587,7 +609,7 @@ public sealed partial class VulkanRenderer
             childTargetId = ++_nextPlaneTargetId;
             var childFullTarget = (RectF64)contentView;
             PixelArea childArea = contentView;
-            var childContext = new PlanePrepareContext(context.Commands, context.Framebuffer, childTargetId, planeOptions, context.Headroom, context.MaxSide, isClipped);
+            var childContext = new PlanePrepareContext(context.Commands, context.Framebuffer, childTargetId, planeOptions, context.Headroom, context.MaxSide, mixing, mixing);
             PreparePlanesInContent(childContext, planeContent, contentToPage, childFullTarget, childFullTarget, default, childArea, depth + 1, isSharp, needsAllLevels: false, ref visitsLeft, ref pixelsLeft);
         }
 

@@ -20,7 +20,7 @@ public sealed class PropertyTests
         Check<ImagePattern>("Image", "Source", "TileX", "TileY", "Transform", "Filter", "MaxHeadroom");
         Check<ImageOptions>("Source", "ReadsBesideSource", "NineSliceCenter", "NineSlicePixelsPerUnit", "Filter", "Opacity", "TintColor", "MaxHeadroom");
         Check<Stroke>("Width", "Join", "MiterLimit", "Cap", "Dashes", "DashOffset");
-        Check<LayerOptions>("Opacity", "BlendMode", "IsSeamless", "IsCutOnce", "IsOpenToBackdrops", "Blur", "ColorMatrix",
+        Check<LayerOptions>("Opacity", "BlendMode", "BlendSpace", "IsSeamless", "IsCutOnce", "IsOpenToBackdrops", "Blur", "ColorMatrix",
             "IsLuminanceMask", "TintColor", "Filter", "BackdropFilter", "BackdropArea");
         Check<PlaneOptions>("IsBackHidden", "Scale");
         Check<Shadow>("Color", "Offset", "Blur", "Spread", "IsInner");

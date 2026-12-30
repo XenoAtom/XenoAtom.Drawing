@@ -87,9 +87,15 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
     {
         Clear();
         (_maxCount, _maxStops) = (_maxCountOfFrame, _maxStopsOfFrame);
-        _blendSpace = blendSpace;
-        Target = blendSpace.ToTargetFlag() | (isClipped ? GpuPaintTarget.Clipped : 0)
-            | bits switch { 8 => GpuPaintTarget.Dithered8, 10 => GpuPaintTarget.Dithered10, _ => 0 };
+        Target = bits switch { 8 => GpuPaintTarget.Dithered8, 10 => GpuPaintTarget.Dithered10, _ => 0 };
+        SetMixing(new(blendSpace, isClipped));
+    }
+
+    /// <summary>Changes what the colors of the next paints are for. The pattern against bands stays.</summary>
+    public void SetMixing(ColorMixing mixing)
+    {
+        _blendSpace = mixing.BlendSpace;
+        Target = (Target & GpuPaintTarget.Dithered) | mixing.BlendSpace.ToTargetFlag() | (mixing.IsClipped ? GpuPaintTarget.Clipped : 0);
     }
 
     /// <summary>Forgets all paints, because nobody sees them. What a picture with a limit leaves for others stays.</summary>
@@ -253,7 +259,7 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
     {
         var pieces = GetPieces(gradient);
         var (hasMean, isClipped) = (IsFinerThanPixels(kind, toPaint, geometry, spread), (Target & GpuPaintTarget.Clipped) != 0);
-        var key = new GradientKey(gradient, hasMean, hasMean && isClipped);
+        var key = new GradientKey(gradient, _blendSpace, hasMean, hasMean && isClipped);
         if (!_firstStops.TryGetValue(key, out var first))
         {
             var count = hasMean ? GradientPieces.RecordsOfPiece : pieces.RecordCount;
@@ -344,13 +350,14 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
 
     private static bool TryInvert(in Matrix3x2F64 matrix, out Matrix3x2F64 result) => matrix.TryInvert(out result) && IsSmall(result);
 
-    private readonly struct GradientKey(Gradient gradient, bool hasMean, bool isClipped) : IEquatable<GradientKey>
+    private readonly struct GradientKey(Gradient gradient, BlendSpace blendSpace, bool hasMean, bool isClipped) : IEquatable<GradientKey>
     {
         private readonly Gradient _gradient = gradient;
+        private readonly BlendSpace _blendSpace = blendSpace;
         private readonly bool _hasMean = hasMean;
         private readonly bool _isClipped = isClipped;
 
-        public bool Equals(GradientKey other) => ReferenceEquals(_gradient, other._gradient) && _hasMean == other._hasMean && _isClipped == other._isClipped;
+        public bool Equals(GradientKey other) => ReferenceEquals(_gradient, other._gradient) && _blendSpace == other._blendSpace && _hasMean == other._hasMean && _isClipped == other._isClipped;
 
         public override bool Equals(object? obj) => obj is GradientKey other && Equals(other);
 

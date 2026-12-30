@@ -101,7 +101,7 @@ internal sealed partial class CellFrame
             return false;
         }
         var firstPicture = _allPixelsOfPictures.Count;
-        if (!_isCounting && layer.Steps.HasGraph && !TryCountPictures(content.GetFilterGraph(layer.Steps, out _), planeTarget))
+        if (!_isCounting && layer.Steps.HasGraph && !TryCountPictures(content.GetFilterGraph(layer.Steps, out _), planeTarget, GetMixing(layer)))
         {
             return false;
         }
@@ -191,14 +191,14 @@ internal sealed partial class CellFrame
                 return true;
             }
         }
-        surface = layer.Steps.HasGraph ? TryDrawPasses(content.GetFilterGraph(layer.Steps, out _), surface, firstPicture) : _shared.TryBlur(_steps.AsSpan(), surface!);
+        surface = layer.Steps.HasGraph ? TryDrawPasses(content.GetFilterGraph(layer.Steps, out _), surface, firstPicture, GetMixing(layer)) : _shared.TryBlur(_steps.AsSpan(), surface!);
         picture = new(layer.Steps.HasGraph ? _plan!.LastStep : _steps[0], surface);
         return surface is not null;
     }
 
     // Counts what the pictures of the steps have in them, for all pixels of the plan, and remembers these. Returns false if there is no room for something. Then
     // nothing of the filter is drawn, and what is drawn later needs no limits.
-    private bool TryCountPictures(FilterGraph graph, RectF64 planeTarget)
+    private bool TryCountPictures(FilterGraph graph, RectF64 planeTarget, ColorMixing mixing)
     {
         if (graph.Pictures.IsEmpty)
         {
@@ -216,7 +216,7 @@ internal sealed partial class CellFrame
             {
                 continue;
             }
-            var options = GetOptionsOfPicture(step, planeTarget);
+            var options = GetOptionsOfPicture(step, planeTarget, mixing);
             if (!TryTakePixels(options.Cut, 0))
             {
                 return false;
@@ -238,7 +238,7 @@ internal sealed partial class CellFrame
 
     // Draws the pictures of the steps, and then the passes, which read them and the content. Returns null if there is no room for one of them. The index is the one
     // of the first picture in the list of their pixels.
-    private LightSurface? TryDrawPasses(FilterGraph graph, LightSurface? surface, int index)
+    private LightSurface? TryDrawPasses(FilterGraph graph, LightSurface? surface, int index, ColorMixing mixing)
     {
         var hasRoom = true;
         for (var i = 1; !graph.Pictures.IsEmpty && i < _plan!.Passes.Length; i++)
@@ -253,7 +253,7 @@ internal sealed partial class CellFrame
             if (picture is not null)
             {
                 var (pixels, planeTarget) = _allPixelsOfPictures[index];
-                DrawContent(GetPicture(graph, _plan.Passes[i]), GetOptionsOfPicture(step with { Pixels = pixels }, planeTarget), picture, default);
+                DrawContent(GetPicture(graph, _plan.Passes[i]), GetOptionsOfPicture(step with { Pixels = pixels }, planeTarget, mixing), picture, default);
             }
             index++;
             hasRoom &= picture is not null || step.Pixels.IsEmpty;
@@ -307,9 +307,9 @@ internal sealed partial class CellFrame
         if (layer.Steps.HasGraph)
         {
             _plan ??= new();
-            var graph = content.GetFilterGraph(layer.Steps, out var numbers);
+            var (graph, mixing) = (content.GetFilterGraph(layer.Steps, out var numbers), GetMixing(layer));
             var canTurn = content.Commands is not [{ Kind: PictureCommandKind.BackdropOfLayer }, ..];
-            isVisible = _plan.TryBuild(graph, numbers, layer.InnerBounds, layer.ClipReach, content.Effects, visible, seen, matrix, canTurn, _options.Blurs, _options.BlendSpace, _options.IsClipped);
+            isVisible = _plan.TryBuild(graph, numbers, layer.InnerBounds, layer.ClipReach, content.Effects, visible, seen, matrix, canTurn, _options.Blurs, mixing.BlendSpace, mixing.IsClipped);
             _shared.AddListSize(_plan.ListSize);
             (first, hasBlur) = (_plan.FirstStep, _plan.HasBlur);
             return isVisible;
@@ -326,6 +326,7 @@ internal sealed partial class CellFrame
         var view = layer.Steps.HasGraph ? _plan!.ContentView : BlurPlan.GetContentView(_options.Blurs.View, layer.Steps.GetReach(transform), step);
         matrix = layer.Steps.HasGraph ? _plan!.ContentMatrix : matrix;
         var options = GetOptions(matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)), step, view, planeTarget);
+        (options.Mixing, options.BlendSpaceBelow) = (GetMixing(layer), _options.BlendSpace);
         if (layer.IsSeamless)
         {
             options.SeamlessBounds = content.Effects.GetPixels(layer.ClipReach.GetPixels(layer.InnerBounds, options.Matrix));
@@ -334,10 +335,14 @@ internal sealed partial class CellFrame
         return options;
     }
 
+    // How the colors in a layer are mixed: in its content and in its steps.
+    private ColorMixing GetMixing(in CellLayer layer) => layer.BlendSpace is { } space ? _options.Mixing.GetInLayer(space) : _options.Mixing;
+
     // How the picture of a step in the plan is drawn.
-    private CellFrameOptions GetOptionsOfPicture(in FilterStep step, RectF64 planeTarget)
+    private CellFrameOptions GetOptionsOfPicture(in FilterStep step, RectF64 planeTarget, ColorMixing mixing)
     {
         var options = GetOptions(_plan!.Matrix, step, _plan.ContentView, planeTarget);
+        options.Mixing = mixing;
         options.HasSharpEdges = false; // A finished picture keeps its own edges
         return options;
     }

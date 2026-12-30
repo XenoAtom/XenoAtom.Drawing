@@ -64,7 +64,7 @@ public sealed class FeaturePairTests
         RandomSceneParts[] features =
         [
             .. Enum.GetValues<RandomSceneParts>().Where(static part => BitOperations.IsPow2((int)part) && RandomSceneParts.All.HasFlag(part)),
-            IsPrecise, RandomSceneParts.TextLooks, RandomSceneParts.FilterGraphs, RandomSceneParts.LayerBackdrops,
+            IsPrecise, RandomSceneParts.TextLooks, RandomSceneParts.FilterGraphs, RandomSceneParts.LayerBackdrops, RandomSceneParts.LayerSpaces,
         ];
         RandomSceneParts[] pairs = [.. from first in features from second in features where first <= second select first | second];
         for (var i = test; i < pairs.Length; i += TestCount)

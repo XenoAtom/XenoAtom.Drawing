@@ -168,6 +168,11 @@ public sealed partial class PictureWriter
         var layer = reader.LayerOptions;
         _out.Number(layer.Opacity);
         _out.Byte((byte)layer.BlendMode);
+        _out.Flag(layer.BlendSpace.HasValue);
+        if (layer.BlendSpace is { } space)
+        {
+            _out.Byte((byte)space);
+        }
         _out.Flag(layer.IsSeamless);
         _out.Flag(layer.IsCutOnce);
         _out.Flag(layer.IsOpenToBackdrops);
@@ -415,6 +420,7 @@ public sealed partial class PictureLoader
         {
             Opacity = input.Number(),
             BlendMode = (BlendMode)input.Tag((int)BlendMode.Luminosity),
+            BlendSpace = input.Flag() ? (BlendSpace)input.Tag((int)BlendSpace.EncodedDisplayP3) : null,
             IsSeamless = input.Flag(),
             IsCutOnce = input.Flag(),
             IsOpenToBackdrops = input.Flag(),

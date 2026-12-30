@@ -121,6 +121,30 @@ public sealed class PictureReaderTests
     }
 
     [TestMethod]
+    public void ALayer_GivesItsSpace()
+    {
+        foreach (var space in (BlendSpace?[])[null, BlendSpace.Linear, BlendSpace.EncodedSrgb, BlendSpace.EncodedDisplayP3])
+        {
+            var recorder = new PictureRecorder();
+            using (recorder.Layer(new LayerOptions { BlendSpace = space, Opacity = 0.5 }))
+            {
+                recorder.FillRect(s_rect, Colors.Red);
+                recorder.FillRect(s_rect, Colors.Blue);
+            }
+            var original = recorder.Finish();
+            var reader = original.Read();
+            Next(ref reader, Layer);
+            Assert.AreEqual(space, reader.LayerOptions.BlendSpace);
+            using (recorder.Layer(reader.LayerOptions, reader.Transform))
+            {
+                recorder.FillRect(s_rect, Colors.Red);
+                recorder.FillRect(s_rect, Colors.Blue);
+            }
+            Assert.IsTrue(new PictureComparer().Compare(original.Content, recorder.Finish().Content, Matrix3x2F64.Identity).IsEmpty, $"{space}");
+        }
+    }
+
+    [TestMethod]
     public void DiscardedDrawsLeaveNoEffectsOnTheEmptyLayer()
     {
         var recorder = new PictureRecorder();

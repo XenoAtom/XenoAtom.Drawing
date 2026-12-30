@@ -6,6 +6,14 @@ const uint FilterMatrix = 1;
 const uint FilterOneColor = 2;
 const uint FilterLuminanceMask = 4;
 
+// The steps from the numbers of the layer to the ones around it, in this order.
+const uint FilterDecodeSrgb = 8;
+const uint FilterDecodeDisplayP3 = 16;
+const uint FilterEncodeSrgb = 32;
+const uint FilterEncodeDisplayP3 = 64;
+const uint FilterCut = 128;
+const uint FilterConversion = FilterDecodeSrgb | FilterDecodeDisplayP3 | FilterEncodeSrgb | FilterEncodeDisplayP3 | FilterCut;
+
 // The largest number of a layer.
 const float MaxLight = 65504;
 
@@ -110,6 +118,30 @@ vec4 ApplyMatrix(vec4 color, uint stop, bool isClipped)
     return vec4(clamp(light.rgb, isClipped ? 0 : -MaxLight, isClipped ? 1 : MaxLight) * alpha, alpha);
 }
 
+// Changes the numbers of a color to the ones of another space.
+vec4 ConvertSpace(vec4 color, uint steps)
+{
+    vec3 light = color.a < MinAlpha ? vec3(0) : color.rgb / color.a;
+    if ((steps & (FilterDecodeSrgb | FilterDecodeDisplayP3)) != 0)
+    {
+        light = Decode(light);
+    }
+    if ((steps & FilterDecodeDisplayP3) != 0)
+    {
+        light = DisplayP3ToSrgb * light;
+    }
+    if ((steps & FilterEncodeDisplayP3) != 0)
+    {
+        light = SrgbToDisplayP3 * light;
+    }
+    if ((steps & (FilterEncodeSrgb | FilterEncodeDisplayP3)) != 0)
+    {
+        light = Encode(light);
+    }
+    bool isCut = (steps & FilterCut) != 0;
+    return vec4(clamp(light, isCut ? 0 : -MaxLight, isCut ? 1 : MaxLight) * color.a, color.a);
+}
+
 // The color of a pixel of the target. The place of the layer around it changes nothing.
 vec4 GetColorOfFilter(Filter layer, vec2 pixel)
 {
@@ -117,7 +149,7 @@ vec4 GetColorOfFilter(Filter layer, vec2 pixel)
     uint stop = layer.FirstStop;
     if ((layer.Count & FilterMatrix) != 0)
     {
-        color = ApplyMatrix(color, stop, ((layer.Flags >> 16) & TargetClipped) != 0);
+        color = ApplyMatrix(color, stop, ((layer.Flags >> 16) & TargetClipped) != 0 && (layer.Count & FilterCut) == 0); // The layer can have other colors
         stop += 5;
     }
     if ((layer.Count & FilterLuminanceMask) != 0)
@@ -127,7 +159,11 @@ vec4 GetColorOfFilter(Filter layer, vec2 pixel)
     }
     if ((layer.Count & FilterOneColor) != 0)
     {
-        color = Stops[stop].Color * color.a;
+        color = Stops[stop].Color * color.a; // It has the numbers around the layer
+    }
+    else if ((layer.Count & FilterConversion) != 0)
+    {
+        color = ConvertSpace(color, layer.Count);
     }
 
     // Another backdrop can read it again. In the last target, the pattern needs all bits.

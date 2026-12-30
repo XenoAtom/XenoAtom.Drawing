@@ -82,7 +82,7 @@ internal sealed partial class FrameBuilder
     private LayerBelow GetBelow(in Matrix3x2F64 transform)
     {
         var count = _openLayers.Count;
-        var below = new LayerBelow { Level = Layers.Level, Way = _way, Drawn = _cut, Matrix = GetMatrixInTarget(transform), PlaneToTarget = _planeToTarget, FirstOpen = count, EndOpen = count };
+        var below = new LayerBelow { Level = Layers.Level, Way = _way, Drawn = _cut, Matrix = GetMatrixInTarget(transform), PlaneToTarget = _planeToTarget, Mixing = Mixing, FirstOpen = count, EndOpen = count };
         while (below.FirstOpen > 0 && _openLayers.UnsafeGetRefAt(below.FirstOpen - 1) is var open && open.Level == below.Level)
         {
             (below.Level, below.Way, below.Drawn, below.FirstOpen) = (open.Level - 1, open.WayBelow, open.DrawnBelow, below.FirstOpen - 1);
@@ -257,7 +257,7 @@ internal sealed partial class FrameBuilder
         {
             return;
         }
-        var use = new LayerUse { Opacity = 1, Mode = BlendMode.Source, Group = Layers.AddGroup(), Pixels = pixels, Area = pixels };
+        var use = new LayerUse { Opacity = 1, Mode = BlendMode.Source, Group = Layers.AddGroup(), Mixing = Mixing, Pixels = pixels, Area = pixels };
         var last = firstStep + count;
         var source = new PassPlace { Place = new() { Page = Layers.GetPage(below.Level), Way = below.Way }, Result = ~below.Level };
         if (needsCopy && !TryCopyBelow(_steps[last], below, count + 1, use.Group, out source))
@@ -292,6 +292,9 @@ internal sealed partial class FrameBuilder
 
         /// <summary>Moves these pixels to the ones for which planes were prepared.</summary>
         public Matrix3x2F64 PlaneToTarget;
+
+        /// <summary>How they are mixed.</summary>
+        public ColorMixing Mixing;
 
         /// <summary>How often the columns and the rows of the layer are halved.</summary>
         public (int X, int Y) Halvings;

@@ -414,6 +414,37 @@ internal sealed partial class FilterKernels
         }
     }
 
+    /// <summary>Changes the numbers of four colors to the ones of another <see cref="BlendSpace"/>, as the shader of the last step of a filter.</summary>
+    /// <param name="colors">The colors, multiplied by their alpha.</param>
+    /// <param name="steps">What <see cref="ColorMixing.GetConversionFrom"/> gives.</param>
+    public static PixelColors Convert(in PixelColors colors, GpuFilterColors steps)
+    {
+        if ((colors.Red | colors.Green | colors.Blue | colors.Alpha).AsInt32() == Vector128<int>.Zero)
+        {
+            return colors; // Much of a large layer can be empty
+        }
+        var light = Divide(colors, out var alpha, out var hasColor);
+        if ((steps & (GpuFilterColors.DecodeSrgb | GpuFilterColors.DecodeDisplayP3)) != 0)
+        {
+            light = new(VectorMath.DecodeSrgb(light.Red), VectorMath.DecodeSrgb(light.Green), VectorMath.DecodeSrgb(light.Blue), light.Alpha);
+        }
+        if ((steps & (GpuFilterColors.DecodeDisplayP3 | GpuFilterColors.EncodeDisplayP3)) != 0)
+        {
+            light = (steps & GpuFilterColors.DecodeDisplayP3) != 0 ? ColorKernels.FromDisplayP3(light) : ColorKernels.ToDisplayP3(light);
+        }
+        if ((steps & (GpuFilterColors.EncodeSrgb | GpuFilterColors.EncodeDisplayP3)) != 0)
+        {
+            ref var lines = ref SrgbLines.Reference;
+            light = new(SrgbLines.EncodeSigned(light.Red, ref lines), SrgbLines.EncodeSigned(light.Green, ref lines), SrgbLines.EncodeSigned(light.Blue, ref lines), light.Alpha);
+        }
+        var isCut = (steps & GpuFilterColors.Cut) != 0;
+        Vector128<float> smallest = Vector128.Create(isCut ? 0 : -LayerKernels.MaxLight), largest = Vector128.Create(isCut ? 1 : LayerKernels.MaxLight);
+        light = new(Clamp(light.Red), Clamp(light.Green), Clamp(light.Blue), light.Alpha);
+        return Multiply(light, alpha, hasColor);
+
+        Vector128<float> Clamp(Vector128<float> value) => VectorHelper.Min(VectorHelper.Max(value, smallest), largest);
+    }
+
     private static void EncodeDisplayP3(Span<Vector4> pixels)
     {
         ColorKernels.ToDisplayP3(MemoryMarshal.Cast<Vector4, Vector128<float>>(pixels));

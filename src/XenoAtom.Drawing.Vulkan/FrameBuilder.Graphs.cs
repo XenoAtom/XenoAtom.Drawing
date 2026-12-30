@@ -107,7 +107,9 @@ internal sealed partial class FrameBuilder
         var area = FilterPlan.GetAreaOfBackdrop(below.Matrix.TransformBounds(content.GetRect(command.Shape)));
         var limits = GetLimits(_view.WithoutHalvings(below.Halvings));
         var (plan, firstPass, openPlanSize, planeToTarget) = (BeginPlan(), _passes.Count, _openPlanSize, _planeToTarget);
+        var mixing = Mixing;
         _planeToTarget = below.PlaneToTarget;
+        ChangeMixing(below.Mixing);
         _allPixels.Clear();
         if (!graph.Pictures.IsEmpty && plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), area, below.Halvings, below.Matrix, limits, BlendSpace, IsClipped))
         {
@@ -123,7 +125,7 @@ internal sealed partial class FrameBuilder
             {
                 _passes[firstPass] = new() { Place = new() { Page = Layers.GetPage(below.Level), Way = below.Way }, Result = ~below.Level };
             }
-            var use = new LayerUse { Opacity = 1, Mode = BlendMode.SourceOver, Group = Layers.AddGroup(), Pixels = pixels, Area = pixels };
+            var use = new LayerUse { Opacity = 1, Mode = BlendMode.SourceOver, Group = Layers.AddGroup(), Mixing = mixing, Pixels = pixels, Area = pixels };
             if ((!needsCopy || TryCopyBelow(plan.Passes[0].Step, below, plan.Passes.Length, use.Group, out _passes.UnsafeGetRefAt(firstPass))) && TryDrawPasses(plan, graph, numbers, firstPass, use.Group, out _))
             {
                 ref readonly var result = ref _passes.UnsafeGetRefAt(firstPass + plan.Result);
@@ -135,6 +137,7 @@ internal sealed partial class FrameBuilder
             RemovePlacesOfPasses(firstPass, openPlanSize);
         }
         _planeToTarget = planeToTarget;
+        ChangeMixing(mixing);
         _planCount--;
     }
 

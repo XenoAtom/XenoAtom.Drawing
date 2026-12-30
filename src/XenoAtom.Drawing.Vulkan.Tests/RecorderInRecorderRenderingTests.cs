@@ -12,7 +12,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 [TestClass]
 public sealed class RecorderInRecorderRenderingTests
 {
-    private const RandomSceneParts Parts = RandomSceneParts.All | RandomSceneParts.TextLooks | RandomSceneParts.FilterGraphs | RandomSceneParts.LayerBackdrops
+    private const RandomSceneParts Parts = RandomSceneParts.All | RandomSceneParts.TextLooks | RandomSceneParts.FilterGraphs | RandomSceneParts.LayerBackdrops | RandomSceneParts.LayerSpaces
         | RandomSceneParts.PictureImages | RandomSceneParts.Slots;
 
     [TestMethod]

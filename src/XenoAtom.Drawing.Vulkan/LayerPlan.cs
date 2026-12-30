@@ -151,6 +151,9 @@ internal sealed partial class LayerPlan
     /// <summary>Gets or sets whether the frame starts with the pixels of the target instead of a clear.</summary>
     public bool ContinuesTarget { get; set; }
 
+    /// <summary>Gets or sets how the colors in the layers that begin next are mixed. Layers that do it in different ways share no page.</summary>
+    public ColorMixing Mixing { get; set; }
+
     /// <summary>Gets the page of the target of the frame, for a backdrop that reads it. It is not in <see cref="LayerPass.Page"/>.</summary>
     public LayerPage FramePage { get; } = new() { Index = -1 };
 
@@ -550,11 +553,11 @@ internal sealed partial class LayerPlan
         }
     }
 
-    private static bool TryFindPlace(LayerPage? last, Size32 size, Size32 maxSize, out LayerPage page, out Point32 place)
+    private bool TryFindPlace(LayerPage? last, Size32 size, Size32 maxSize, out LayerPage page, out Point32 place)
     {
         for (var candidate = last; candidate is not null; candidate = candidate.Previous)
         {
-            if (candidate.TryAdd(size, maxSize, out place))
+            if (candidate.Mixing == Mixing && candidate.TryAdd(size, maxSize, out place))
             {
                 page = candidate;
                 return true;
@@ -571,7 +574,7 @@ internal sealed partial class LayerPlan
             _pages.Add(new() { Index = _pageCount });
         }
         var page = _pages[_pageCount++];
-        page.Clear(previous, number);
+        page.Clear(previous, number, Mixing);
         return page;
     }
 

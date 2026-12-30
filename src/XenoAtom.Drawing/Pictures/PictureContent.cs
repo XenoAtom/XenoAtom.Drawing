@@ -526,6 +526,19 @@ internal readonly ref struct PictureContent
     /// </summary>
     public bool IsOnlyMoved(in PictureCommand command) => command.Opacity >= 1 && GetLayer(command).Style is { HasSharpEdges: true } or { ChangesNothing: true };
 
+    /// <summary>Gets the same for a renderer, which knows what is mixed around the layer.</summary>
+    public bool IsOnlyMoved(in PictureCommand command, BlendSpace around)
+    {
+        ref readonly var layer = ref GetLayer(command);
+        if (command.Opacity < 1 || !(layer.Style.HasSharpEdges || layer.Style.ChangesNothingIn(around)))
+        {
+            return false;
+        }
+
+        // The recorder makes a backdrop of its own from a layer that has nothing else, but not if the layer has a space: it does not know the one around it.
+        return layer.Style.BlendSpace is null || !TryGetBackdropOfLayer(layer, out _);
+    }
+
     /// <summary>Gets what is in a layer, as if it was a picture.</summary>
     public PictureContent GetContent(scoped in PictureLayer layer) => this with
     {

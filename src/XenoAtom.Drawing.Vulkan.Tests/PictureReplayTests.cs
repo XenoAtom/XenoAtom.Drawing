@@ -332,7 +332,7 @@ public sealed class PictureReplayTests
         using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         var features = Enum.GetValues<RandomSceneParts>().Where(part => BitOperations.IsPow2((int)part)
-            && (RandomSceneParts.All | RandomSceneParts.TextLooks | RandomSceneParts.FilterGraphs | RandomSceneParts.LayerBackdrops).HasFlag(part)).ToArray();
+            && (RandomSceneParts.All | RandomSceneParts.TextLooks | RandomSceneParts.FilterGraphs | RandomSceneParts.LayerBackdrops | RandomSceneParts.LayerSpaces).HasFlag(part)).ToArray();
         var index = 0;
         foreach (var parts in from a in features from b in features from c in features where a < b && b < c select a | b | c)
         {

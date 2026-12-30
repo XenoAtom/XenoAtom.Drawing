@@ -26,6 +26,7 @@ internal sealed partial class FrameBuilder
     private readonly ConditionalWeakTable<GlyphRun, RunImages> _runs = [];
     private int _keptGlyphs;
     private uint _textWeight;
+    private uint _textWeightInLight;
     private GlyphLook _textLook;
 
     [MethodImpl(MethodImplOptions.NoInlining)]

@@ -920,17 +920,17 @@ public sealed partial class VulkanRenderer : IDisposable
                 {
                     if (use.Way == BlendWay.Effect)
                     {
-                        GetPipelineOfEffects(target, hasSubpixels && pass.Page is null); // The first frame then has the same one for its shapes
+                        GetPipelineOfEffects(pass, target, hasSubpixels && pass.Page is null); // The first frame then has the same one for its shapes
                         break;
                     }
                 }
                 if (_frame.HasRareDraws(pass))
                 {
-                    GetPipelinesOfRareShapes(target, hasSubpixels && pass.Page is null); // For the first frame, the same is true
+                    GetPipelinesOfRareShapes(pass, target, hasSubpixels && pass.Page is null); // For the first frame, the same is true
                 }
                 if (_frame.HasClipDraws(pass))
                 {
-                    GetPipelinesOfClips(target, hasSubpixels && pass.Page is null);
+                    GetPipelinesOfClips(pass, target, hasSubpixels && pass.Page is null);
                 }
                 GetPipelinesOfPass(pass, target, hasSubpixels && pass.Page is null);
                 foreach (ref readonly var use in uses)
@@ -939,7 +939,7 @@ public sealed partial class VulkanRenderer : IDisposable
                     {
                         continue;
                     }
-                    GetBlendPipeline(use, target.OutputDescription, keepsAlpha && pass.Page is null, _frame.BlendSpace.IsDisplayP3());
+                    GetBlendPipeline(use, target.OutputDescription, keepsAlpha && pass.Page is null, GetMixing(pass).BlendSpace.IsDisplayP3());
                     if (use.Mode == BlendMode.Plus)
                     {
                         GetLimitPipeline(target.OutputDescription);
@@ -1106,7 +1106,7 @@ public sealed partial class VulkanRenderer : IDisposable
                         var run = runs[isSolid ? runs.Length - 1 - i : i]; // As the instances: the last opaque ones first
                         if (run.IsSeparate)
                         {
-                            DrawWith(rare ??= GetPipelinesOfRareShapes(target, hasSubpixels), batch, run.First, run.End);
+                            DrawWith(rare ??= GetPipelinesOfRareShapes(pass, target, hasSubpixels), batch, run.First, run.End);
                         }
                         else
                         {
@@ -1127,7 +1127,7 @@ public sealed partial class VulkanRenderer : IDisposable
                     for (var i = 0; i < runs.Length; i++)
                     {
                         var run = runs[isSolid ? runs.Length - 1 - i : i];
-                        DrawWith(run.IsSeparate ? inClips ??= GetPipelinesOfClips(target, hasSubpixels) : pipelines, batch, run.First, run.End);
+                        DrawWith(run.IsSeparate ? inClips ??= GetPipelinesOfClips(pass, target, hasSubpixels) : pipelines, batch, run.First, run.End);
                     }
                 }
 
@@ -1146,7 +1146,7 @@ public sealed partial class VulkanRenderer : IDisposable
                     if (use.Way == BlendWay.Area)
                     {
                         // No frame waits for the pipeline of an area, because the one for shapes draws the same.
-                        areas ??= GetPipelines(target, hasSubpixels).Areas;
+                        areas ??= GetPipelines(pass, target, hasSubpixels).Areas;
                         var color = _frame.Draws[use.FirstDraw].Color;
                         var content = (int)GetContentOfArea(color);
                         if ((WaitsForAreas ? GetItem(areas, content) : HasExactPipelines ? null : areas.TryGet(content)) is not { } area)
@@ -1161,11 +1161,11 @@ public sealed partial class VulkanRenderer : IDisposable
                     }
                     if (use.Way == BlendWay.Effect)
                     {
-                        effects ??= GetPipelineOfEffects(target, hasSubpixels);
+                        effects ??= GetPipelineOfEffects(pass, target, hasSubpixels);
                         DrawWith(effects, batch, first, end);
                         return;
                     }
-                    SetPipeline(GetBlendPipeline(use, target.OutputDescription, keepsAlpha && pass.Page is null, _frame.BlendSpace.IsDisplayP3()), hasImages: true, batch);
+                    SetPipeline(GetBlendPipeline(use, target.OutputDescription, keepsAlpha && pass.Page is null, GetMixing(pass).BlendSpace.IsDisplayP3()), hasImages: true, batch);
                     if (use.Way == BlendWay.Copy)
                     {
                         commands.SetGraphicsResources(2, _layerTargets.GetCopy(target.ColorTargets[0].Target.Format) ?? _noAtlas);
@@ -1326,13 +1326,13 @@ public sealed partial class VulkanRenderer : IDisposable
 
     // Those for what the common shapes of the pass have, or others that can draw more until these are ready.
     private Pipelines GetPipelinesOfPass(in LayerPass pass, Framebuffer target, bool hasSubpixels)
-        => GetItem(GetPipelines(target, hasSubpixels).Shapes, Math.Max((int)GetContent(pass), MinContent));
+        => GetItem(GetPipelines(pass, target, hasSubpixels).Shapes, Math.Max((int)GetContent(pass), MinContent));
 
-    private Pipelines GetPipelinesOfClips(Framebuffer target, bool hasSubpixels)
-        => GetItem(GetPipelines(target, hasSubpixels).Shapes, Math.Max((int)FrameContent.Clips, MinContent));
+    private Pipelines GetPipelinesOfClips(in LayerPass pass, Framebuffer target, bool hasSubpixels)
+        => GetItem(GetPipelines(pass, target, hasSubpixels).Shapes, Math.Max((int)FrameContent.Clips, MinContent));
 
-    private Pipelines GetPipelinesOfRareShapes(Framebuffer target, bool hasSubpixels)
-        => GetItem(GetPipelines(target, hasSubpixels).Shapes, Math.Max((int)FrameContent.AllPaints, MinContent));
+    private Pipelines GetPipelinesOfRareShapes(in LayerPass pass, Framebuffer target, bool hasSubpixels)
+        => GetItem(GetPipelines(pass, target, hasSubpixels).Shapes, Math.Max((int)FrameContent.AllPaints, MinContent));
 
     // What a large area has, from the color of its draw.
     private AreaContent GetContentOfArea(Vector4 color)
@@ -1356,14 +1356,14 @@ public sealed partial class VulkanRenderer : IDisposable
     }
 
     // The one for shadows and layers with a filter. It can draw everything, so it is there after the first frames.
-    private Pipelines GetPipelineOfEffects(Framebuffer target, bool hasSubpixels) => GetPipelines(target, hasSubpixels).Shapes.Get((int)FrameContent.Effects);
+    private Pipelines GetPipelineOfEffects(in LayerPass pass, Framebuffer target, bool hasSubpixels) => GetPipelines(pass, target, hasSubpixels).Shapes.Get((int)FrameContent.Effects);
 
     // The one for the shapes of a seamless layer. All pages have the same format. Its shader draws the effects too.
     private Pipelines GetSeamlessPipeline(in LayerPass pass)
     {
         if (pass.IsPlaneSeamless)
         {
-            return _seamlessPlanePipelines.GetExact(_frame.BlendSpace.IsDisplayP3() ? 1 : 0);
+            return _seamlessPlanePipelines.GetExact(GetMixing(pass).BlendSpace.IsDisplayP3() ? 1 : 0);
         }
         // A pixel looks at all shapes at once. The shader always knows clips with a shape.
         var content = (int)(_frame.HasRareDraws(pass) ? FrameContent.AllPaints : _frame.HasClipDraws(pass) || _frame.HasCommonClips ? FrameContent.Images : GetContent(pass));
@@ -1371,7 +1371,8 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             content = use.Way == BlendWay.Effect ? (int)FrameContent.Effects : content;
         }
-        return GetItem(GetSeamlessPipelines(_frame.BlendSpace, _frame.IsClipped), Math.Max(content, MinContent));
+        var mixing = GetMixing(pass);
+        return GetItem(GetSeamlessPipelines(mixing.BlendSpace, mixing.IsClipped), Math.Max(content, MinContent));
     }
 
     // The same limits as for rare shapes, because a change of the pipeline takes as long.
@@ -1428,8 +1429,14 @@ public sealed partial class VulkanRenderer : IDisposable
         : _frame.HasCommonGradients ? FrameContent.Gradients
         : FrameContent.Colors;
 
-    private (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas) GetPipelines(Framebuffer target, bool hasSubpixels)
-        => GetPipelines(target.OutputDescription, hasSubpixels, _frame.BlendSpace, _frame.IsClipped);
+    private (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas) GetPipelines(in LayerPass pass, Framebuffer target, bool hasSubpixels)
+    {
+        var mixing = GetMixing(pass);
+        return GetPipelines(target.OutputDescription, hasSubpixels, mixing.BlendSpace, mixing.IsClipped);
+    }
+
+    // A layer can mix in another way than the frame.
+    private ColorMixing GetMixing(in LayerPass pass) => pass.Page is { } page ? page.Mixing : _frame.Mixing;
 
     private (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas) GetPipelines(OutputDescription output, bool hasSubpixels, BlendSpace blendSpace, bool isClipped)
     {

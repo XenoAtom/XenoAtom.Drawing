@@ -21,6 +21,27 @@ internal enum GpuFilterColors : uint
 
     /// <summary>The alpha is multiplied by the brightness, after the matrix and before the one color.</summary>
     LuminanceMask = 4,
+
+    /// <summary>
+    /// The layer has the numbers of sRGB, and what is around it has others. From here on, the flags are the steps from the numbers of the layer to the ones around
+    /// it, in this order. They come after the brightness. The one color already has the numbers around the layer.
+    /// </summary>
+    DecodeSrgb = 8,
+
+    /// <summary>The layer has the numbers of Display P3.</summary>
+    DecodeDisplayP3 = 16,
+
+    /// <summary>What is around the layer has the numbers of sRGB.</summary>
+    EncodeSrgb = 32,
+
+    /// <summary>What is around the layer has the numbers of Display P3.</summary>
+    EncodeDisplayP3 = 64,
+
+    /// <summary>What is around the layer only has the colors of its own primaries, and the layer could have others.</summary>
+    Cut = 128,
+
+    /// <summary>All of these steps.</summary>
+    Conversion = DecodeSrgb | DecodeDisplayP3 | EncodeSrgb | EncodeDisplayP3 | Cut,
 }
 
 /// <summary>
