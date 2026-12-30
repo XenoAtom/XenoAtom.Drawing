@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.InteropServices;
 using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing;
@@ -25,6 +26,11 @@ internal readonly struct PictureLayer(RectF64 bounds, int firstCommand, int comm
     public readonly int ClipCount = clipCount;
     public readonly ClipReach ClipReach = clipReach;
     public readonly PictureLayerStyle Style = style;
+
+    /// <summary>Returns whether another layer has the same values and the same indices.</summary>
+    public bool IsSame(in PictureLayer other)
+        => Bounds == other.Bounds && FirstCommand == other.FirstCommand && CommandCount == other.CommandCount && FirstClip == other.FirstClip && ClipCount == other.ClipCount
+            && ClipReach == other.ClipReach && Style == other.Style;
 
     /// <summary>Gets a rectangle around all pixels that show something of its content, before its filter.</summary>
     /// <param name="matrix">Moves the layer to pixels.</param>
@@ -210,6 +216,29 @@ internal sealed partial class PictureLayers
         Clips = new(Clips.ToArray()),
         Planes = Planes is { } planes && (planes.Count > 0 || planes.SpacesCount > 0) ? planes.Copy() : null,
     };
+
+    /// <summary>Returns whether another recorder has the same layers, planes, copied paths and copied glyphs, at the same places in its lists.</summary>
+    public bool HasSameContent(PictureLayers other)
+    {
+        if (Layers.Count != other.Layers.Count || PlanesCount != other.PlanesCount || SpacesCount != other.SpacesCount)
+        {
+            return false;
+        }
+        for (var i = 0; i < Layers.Count; i++)
+        {
+            if (!Layers.UnsafeGetRefAt(i).IsSame(other.Layers.UnsafeGetRefAt(i)))
+            {
+                return false;
+            }
+        }
+        return HasSameBits(Commands.AsSpan(), other.Commands.AsSpan()) && PictureClip.AreSame(Clips.AsSpan(), other.Clips.AsSpan())
+            && Paths!.HasSameContent(other.Paths!) && Runs!.HasSameContent(other.Runs!)
+            && (PlanesCount + SpacesCount == 0 || Planes!.HasSameContent(other.Planes!));
+    }
+
+    /// <summary>Returns whether two lists have the same values, bit by bit. Only for a type without gaps between its fields: what is in a gap can be anything.</summary>
+    public static bool HasSameBits<T>(ReadOnlySpan<T> first, ReadOnlySpan<T> second) where T : unmanaged
+        => MemoryMarshal.AsBytes(first).SequenceEqual(MemoryMarshal.AsBytes(second));
 
     /// <summary>Adds values to a list.</summary>
     public static void Append<T>(ref UnsafeList<T> list, ReadOnlySpan<T> values)

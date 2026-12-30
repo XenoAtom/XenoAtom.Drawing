@@ -80,6 +80,20 @@ recorder.Draw(button, Matrix3x2F64.CreateTranslation(20, 40));
 
 This copies the content, so you can change `button` again at once. After the first few frames, it allocates nothing. For a part that stays the same, use a `Picture`: drawing it copies nothing.
 
+If you do not know whether a part has changed, record it again and compare. This is far faster than recording:
+
+```csharp
+var (now, before) = (new PictureRecorder(), new PictureRecorder()); // keep both for all frames
+
+now.Clear();
+DrawFrame(now);
+if (!now.HasSameContent(before))
+{
+    // Something has changed. The next recording is compared with this one.
+    (now, before) = (before, now);
+}
+```
+
 ## Clips
 
 Inside a `Clip`, you only see what is in its shape. The clip ends with its `using`:

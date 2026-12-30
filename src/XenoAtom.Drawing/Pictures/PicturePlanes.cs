@@ -91,6 +91,10 @@ internal sealed class PicturePlanes
         }
     }
 
+    public bool HasSameContent(PicturePlanes other)
+        => Planes.AsSpan().SequenceEqual(other.Planes.AsSpan()) && Spaces.AsSpan().SequenceEqual(other.Spaces.AsSpan())
+            && SpaceChildren.AsSpan().SequenceEqual(other.SpaceChildren.AsSpan());
+
     public PicturePlanes Copy() => new()
     {
         Planes = new(Planes.ToArray()),

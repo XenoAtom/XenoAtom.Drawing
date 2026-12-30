@@ -197,6 +197,30 @@ internal sealed class PictureMarks
         return items;
     }
 
+    /// <summary>Returns whether two recorders have the same marks at the same places. None of them is open, and no layer.</summary>
+    public static bool HasSameContent(PictureMarks? first, PictureMarks? second)
+    {
+        var count = first?._items.Count ?? 0;
+        if (count != (second?._items.Count ?? 0))
+        {
+            return false;
+        }
+        if (count == 0)
+        {
+            return true;
+        }
+        first!.ComposePlaces();
+        second!.ComposePlaces();
+        for (var i = 0; i < count; i++)
+        {
+            if (first.GetFinished(first._items[i]) != second.GetFinished(second._items[i]))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // Composes folded layers in opening order, when no layer is open. Each layer and each boundary moves only once, also if this is called again.
     private void ComposePlaces()
     {

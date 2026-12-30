@@ -26,6 +26,8 @@ A `GeometryPath` can go in the object list. For a `PathBuilder`, the recorder co
 
 A recorder can also draw another recorder. `PictureRecorder.Append` copies its lists and moves the indices with `PictureOffsets`. The result is as if the calls had been made there, so nothing after the recorder has to know about it. A new kind of index in a command, a clip or the numbers needs its offset there too. Only the outer commands and clips get the matrix of the call, since what is in a layer keeps its own space. So a matrix is copied when something uses it, once for each of the two.
 
+`PictureRecorder.HasSameContent` tells whether a part was recorded again without a change. The same calls fill the lists in the same way, so it compares them as they are, with their indices, and most of them as bytes. A new list belongs there too. `PictureComparer` answers another question: it finds the pixels that differ between two pictures, whatever their lists look like.
+
 `PictureReader` exposes the recording to other libraries. In [Processes](../src/XenoAtom.Drawing/Processes), `PictureWriter` and `PictureLoader` use only public APIs to send commands and resources in order. A resource already sent can be named again on the same connection.
 
 ## Before drawing

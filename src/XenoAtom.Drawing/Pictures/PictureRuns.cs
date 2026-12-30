@@ -84,6 +84,27 @@ internal sealed class PictureRuns
         }
     }
 
+    /// <summary>Returns whether another recorder has copied the same glyphs in the same order.</summary>
+    public bool HasSameContent(PictureRuns other)
+    {
+        if (_entries.Count != other._entries.Count)
+        {
+            return false;
+        }
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
+            ref readonly var second = ref other._entries.UnsafeGetRefAt(i);
+            if (!ReferenceEquals(entry.Source, second.Source) || entry.Size != second.Size || entry.Count != second.Count || entry.RotationCount != second.RotationCount
+                || entry.IsVertical != second.IsVertical)
+            {
+                return false;
+            }
+        }
+        return PictureLayers.HasSameBits(_glyphs.AsSpan(), other._glyphs.AsSpan()) && PictureLayers.HasSameBits(_positions.AsSpan(), other._positions.AsSpan())
+            && PictureLayers.HasSameBits(_rotations.AsSpan(), other._rotations.AsSpan());
+    }
+
     private readonly record struct Entry(
         GlyphSource Source, double Size, RectF64 Bounds, double ReachOfGlyphs, int First, int Count, int FirstRotation, int RotationCount, bool IsVertical);
 }

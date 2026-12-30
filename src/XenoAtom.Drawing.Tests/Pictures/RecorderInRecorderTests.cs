@@ -30,7 +30,7 @@ public sealed class RecorderInRecorderTests
     private static readonly Matrix4x4F64 s_tilt = Matrix4x4F64.CreateRotationY(0.5) * Matrix4x4F64.CreatePerspective(400);
 
     // Each kind of data is in two parts with other values: with a wrong index, one gets what the other one has. All that is not in a layer gets the matrix.
-    private static readonly (string Name, Action<PictureRecorder, Matrix3x2F64> Record)[] s_parts =
+    internal static readonly (string Name, Action<PictureRecorder, Matrix3x2F64> Record)[] s_parts =
     [
         ("nothing", (_, _) => { }),
         ("shapes", (r, m) =>
@@ -263,7 +263,7 @@ public sealed class RecorderInRecorderTests
         }),
     ];
 
-    private static readonly (string Name, Func<PictureRecorder, RecordingScope> Begin)[] s_scopes =
+    internal static readonly (string Name, Func<PictureRecorder, RecordingScope> Begin)[] s_scopes =
     [
         ("the picture", _ => default),
         ("a wide clip", r => r.Clip(new RectF64(-1000, -1000, 1000, 1000))),

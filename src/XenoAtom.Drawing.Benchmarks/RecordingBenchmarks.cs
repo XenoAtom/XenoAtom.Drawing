@@ -10,6 +10,7 @@ public class RecordingBenchmarks
     private const int Rows = 1000;
 
     private readonly PictureRecorder _recorder = new();
+    private readonly PictureRecorder _last = new();
     private readonly GeometryPath _icon = PathData.Create("Circle");
     private readonly SKPictureRecorder _skiaRecorder = new();
     private readonly SKPath _skiaIcon = PathData.ToSkia(PathData.Create("Circle"));
@@ -23,6 +24,17 @@ public class RecordingBenchmarks
         AddRows();
         return _recorder.Bounds;
     }
+
+    [GlobalSetup(Target = nameof(CompareWithTheLastOne))]
+    public void SetupCompare()
+    {
+        Record();
+        _last.Draw(_recorder);
+    }
+
+    /// <summary>Finds that all rows are the same as before.</summary>
+    [Benchmark]
+    public bool CompareWithTheLastOne() => _recorder.HasSameContent(_last);
 
     [Benchmark]
     public Picture RecordAndFinish()

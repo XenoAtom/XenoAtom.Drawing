@@ -346,6 +346,26 @@ internal readonly struct PictureClip(PictureClipKind kind, PictureCommandKind sh
     /// <param name="bounds">What can be seen through it and through all its parents, at most.</param>
     public PictureClip WithTransform(int transform, RectF64 bounds) => new(Kind, ShapeKind, Shape, FillRule, transform, Parent, bounds);
 
+    /// <summary>Gets whether two lists have the same clips with the same indices.</summary>
+    public static bool AreSame(ReadOnlySpan<PictureClip> first, ReadOnlySpan<PictureClip> second)
+    {
+        if (first.Length != second.Length)
+        {
+            return false;
+        }
+        for (var i = 0; i < first.Length; i++)
+        {
+            ref readonly var clip = ref first[i];
+            ref readonly var other = ref second[i];
+            if (clip.Bounds != other.Bounds || clip.Kind != other.Kind || clip.ShapeKind != other.ShapeKind || clip.Shape != other.Shape || clip.FillRule != other.FillRule
+                || clip.Transform != other.Transform || clip.Parent != other.Parent)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /// <summary>Gets whether a clip or one around it can hide something.</summary>
     /// <param name="clip">The index of the clip, starting with 1, or 0 for none.</param>
     /// <param name="clips">All clips.</param>

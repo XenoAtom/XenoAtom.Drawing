@@ -93,6 +93,10 @@ internal sealed class PicturePaths
         => verbs.Length == otherVerbs.Length && points.Length == otherPoints.Length && MemoryMarshal.AsBytes(points).SequenceEqual(MemoryMarshal.AsBytes(otherPoints))
             && MemoryMarshal.AsBytes(verbs).SequenceEqual(MemoryMarshal.AsBytes(otherVerbs));
 
+    /// <summary>Returns whether another recorder has copied the same paths in the same order.</summary>
+    public bool HasSameContent(PicturePaths other)
+        => _entries.AsSpan().SequenceEqual(other._entries.AsSpan()) && HasSameContent(_verbs.AsSpan(), _points.AsSpan(), other._verbs.AsSpan(), other._points.AsSpan());
+
     private readonly record struct Entry(RectF64 Bounds, double MaxContourLength, int FirstVerb, int VerbCount, int FirstPoint, int PointCount);
 }
 
