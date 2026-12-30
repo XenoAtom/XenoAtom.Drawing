@@ -249,7 +249,8 @@ public sealed class LayerPlanTests
         builder.Layers.Complete(builder.Draws.Count);
         var pass = builder.Layers.Passes.ToArray().Single(pass => pass.Page is not null);
         Assert.IsLessThanOrEqualTo(view.Width, pass.Page!.Size.Width);
-        var input = builder.GetInstances(pass, isBackdrop ? builder.Instances.AsSpan() : builder.Solids.AsSpan());
+        Assert.IsFalse(pass.Page.HasDepth);
+        var input = builder.GetInstances(pass, builder.Instances.AsSpan());
         Assert.AreEqual(view.Width, input[0].Bounds.Width);
     }
 

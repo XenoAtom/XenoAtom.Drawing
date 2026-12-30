@@ -66,8 +66,8 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     }
 
     /// <summary>
-    /// Gives a texture with a depth to each page of a frame, before its first command. A page gets the one of another page whose last pass is
-    /// over. The textures have old pixels.
+    /// Gives each page a texture, with depth only where needed, before its first command. A page can reuse a texture after its last pass.
+    /// The textures have old pixels.
     /// </summary>
     /// <param name="plan">The passes of the frame.</param>
     /// <param name="maxSize">The size of its target. Only a blur needs more, for what is beside the target.</param>

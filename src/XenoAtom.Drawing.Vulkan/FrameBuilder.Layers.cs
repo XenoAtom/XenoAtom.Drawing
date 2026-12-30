@@ -163,7 +163,7 @@ internal sealed partial class FrameBuilder
             AddLimit(RenderLimitKinds.Shapes);
             return;
         }
-        var hasDepth = !use.IsSeamless && NeedsDepth(content);
+        var hasDepth = NeedsDepth(content, use.IsSeamless);
         if (!Layers.TryBeginLayer(new(drawn.Width, drawn.Height), firstDraw, use.IsSeamless, out var page, out var place, hasDepth))
         {
             return;
@@ -223,15 +223,22 @@ internal sealed partial class FrameBuilder
     private int AddClipOfLayer(Rect32 pixels, Rect32 drawn) => AddClip(new ClipState { Rect = pixels, Pixels = pixels, Solid = pixels, Shape = GpuShape.None }, drawn);
 
     // A layer with at most a few direct shapes costs less to overdraw than to clear and write a depth target.
-    private static bool NeedsDepth(in PictureContent content)
+    private bool NeedsDepth(in PictureContent content, bool isSeamless)
     {
+        // A filter sees a seamless layer as one finished image, not the shapes inside it.
+        if (isSeamless)
+        {
+            return false;
+        }
         if (content.Commands.Length > 3)
         {
             return true;
         }
         foreach (ref readonly var command in content.Commands)
         {
-            if (command.Kind == PictureCommandKind.Picture)
+            // These commands can draw many overlapping shapes directly into this page.
+            if (command.HasGlyphs || command.Kind is PictureCommandKind.Picture or PictureCommandKind.Space
+                || (command.Kind == PictureCommandKind.Layer && content.IsOnlyMoved(command, BlendSpace)))
             {
                 return true;
             }

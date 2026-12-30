@@ -165,7 +165,7 @@ internal sealed partial class FrameBuilder
         _reducedBy |= plan.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
         if (plan.ReadsContent)
         {
-            if (!TryBeginPass(plan, 0, firstPass))
+            if (!TryBeginPass(plan, 0, firstPass, NeedsDepth(content.GetClosedContent(layer), layer.Style.IsSeamless)))
             {
                 return;
             }
@@ -201,7 +201,7 @@ internal sealed partial class FrameBuilder
             {
                 continue;
             }
-            if (!TryBeginPass(plan, i, firstPass))
+            if (!TryBeginPass(plan, i, firstPass, hasDepth: true))
             {
                 (_planeToTarget, _isSharp) = (planeToTarget, isSharp);
                 return false;
@@ -241,7 +241,7 @@ internal sealed partial class FrameBuilder
             {
                 continue; // Nobody sees something in it, or it is there already
             }
-            if (!TryBeginPass(plan, i, firstPass))
+            if (!TryBeginPass(plan, i, firstPass, hasDepth: false))
             {
                 return false;
             }
@@ -264,7 +264,7 @@ internal sealed partial class FrameBuilder
         }
     }
 
-    private bool TryBeginPass(FilterPlan plan, int index, int firstPass)
+    private bool TryBeginPass(FilterPlan plan, int index, int firstPass, bool hasDepth)
     {
         ref readonly var pass = ref plan.Passes[index];
         ref var place = ref _passes.UnsafeGetRefAt(firstPass + index).Place;
@@ -272,7 +272,6 @@ internal sealed partial class FrameBuilder
         var count = 0;
         AddSource(pass.First, sources);
         AddSource(pass.Second, sources);
-        var hasDepth = pass.Step.Kind is FilterStepKind.Content or FilterStepKind.Picture;
         if (!Layers.TryBeginResult(GetSize(pass.Step), Draws.Count, isSeamless: false, sources[..count], out place.Page, out var topLeft, pass.Reads, hasDepth))
         {
             return false;

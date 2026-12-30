@@ -114,7 +114,7 @@ internal sealed partial class FrameBuilder
         {
             return;
         }
-        var begun = BeginSteps(firstStep, count, NeedsDepth(content.GetClosedContent(layer)));
+        var begun = BeginSteps(firstStep, count, NeedsDepth(content.GetClosedContent(layer), layer.Style.IsSeamless));
         var isVisible = false;
         if (begun == count)
         {

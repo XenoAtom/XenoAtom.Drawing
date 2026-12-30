@@ -680,8 +680,9 @@ public sealed class LayerRenderingTests
             recorder.FillRect(new(10, 10, 80, 80), Colors.Red);
             recorder.FillEllipse(new(20, 20, 70, 70), Colors.Blue);
         }
-        using (recorder.Layer(new LayerOptions { IsSeamless = true }))
+        foreach (var options in (LayerOptions[])[new(), new() { Blur = 8 }, new() { Filter = new MorphologyFilter(new(2, 2)) }])
         {
+            using var layer = recorder.Layer(options with { IsSeamless = true });
             for (var i = 0; i < 6; i++)
             {
                 recorder.FillRect(new(i * 10, 10, i * 10 + 10, 60), Colors.Lime);
@@ -692,8 +693,44 @@ public sealed class LayerRenderingTests
             recorder.FillRect(new(10, 10, 80, 80), Colors.Red);
             recorder.FillEllipse(new(20, 20, 70, 70), Colors.Blue);
         }
-        _ = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        _ = target.Draw(commands => Assert.AreEqual(default(RenderResult), renderer.Render(commands, target.Framebuffer, recorder, default)));
         Assert.AreEqual(0, depthCount);
+    }
+
+    [TestMethod]
+    public void OneCommandThatDrawsManyShapes_KeepsDepth()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var rented = RendererPool.Rent(out var renderer);
+        Check(recorder =>
+        {
+            using var scope = recorder.SharpEdges();
+            AddShapes(recorder);
+        });
+        Check(recorder =>
+        {
+            using var space = recorder.Space();
+            AddShapes(recorder);
+        });
+        Check(recorder => recorder.DrawGlyphs(CreateGlyphs(), Colors.Red));
+
+        void Check(Action<PictureRecorder> draw)
+        {
+            Draw(target, renderer, recorder =>
+            {
+                using var layer = recorder.Layer(0.5f);
+                draw(recorder);
+            });
+            Assert.IsTrue(renderer.Layers.Passes[0].Page is { HasDepth: true });
+        }
+
+        static void AddShapes(PictureRecorder recorder)
+        {
+            for (var i = 0; i < 10; i++)
+            {
+                recorder.FillRect(new(i, i, 80, 80), Colors.Red);
+            }
+        }
     }
 
     [TestMethod]
