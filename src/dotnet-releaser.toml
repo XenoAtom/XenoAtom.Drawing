@@ -5,7 +5,7 @@ project = "XenoAtom.Drawing.slnx"
 user = "XenoAtom"
 repo = "XenoAtom.Drawing"
 [changelog]
-publish = false # The CI is faster without it
+owners = ["xoofx"] # To avoid to be mentioned in the changelog
 [test]
 enable = false # The job "test" of ci.yml runs them before, on all systems
 [nuget]
