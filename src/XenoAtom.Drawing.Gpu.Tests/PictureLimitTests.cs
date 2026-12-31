@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Tests pictures with a limit, <see cref="PictureRecorder.Draw(Picture, long, in Matrix3x2F64)"/>, in both renderers.</summary>
 [TestClass]
 [TestCategory("Part5")]
-public sealed class PictureLimitTests
+internal sealed class PictureLimitTests
 {
     private const int Width = 160, Height = 120;
     private static readonly Size32 s_size = new(Width, Height);

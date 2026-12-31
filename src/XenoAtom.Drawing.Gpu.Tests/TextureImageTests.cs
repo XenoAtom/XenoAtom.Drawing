@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Draws textures of the application.</summary>
 [TestClass]
 [TestCategory("Part2")]
-public sealed class TextureImageTests
+internal sealed class TextureImageTests
 {
     private const int Width = 64;
     private const int Height = 48;
@@ -97,7 +97,7 @@ public sealed class TextureImageTests
                 renderer.Render(commands, target.Framebuffer, picture, default);
             });
         }
-        foreach (var i in new[] { 3, 0, 2, 0, 3 }) // Never 1 and 4
+        foreach (var i in Enumerable.Repeat(new[] { 3, 0, 2 }, GpuTarget.SubmitCount).SelectMany(static list => list)) // Never 1 and 4
         {
             var color = colors[i];
             byte[] bytes = [(byte)(color.R * 255), (byte)(color.G * 255), (byte)(color.B * 255), 255];
@@ -201,6 +201,38 @@ public sealed class TextureImageTests
             recorder.DrawImage(other, new(0, 0, Width, 10));
             recorder.FillEllipse(new(5, 5, 60, 45), new ImagePattern(image) { TileX = ImageTile.Mirror, Transform = Matrix3x2F64.CreateRotation(1) });
             recorder.DrawImage(image, new(3, 3, 43, 43), new() { Filter = ImageFilter.Cubic, Opacity = 0.5f });
+            return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(BitmapAlpha.Opaque)]
+    [DataRow(BitmapAlpha.PremultipliedEncoded)]
+    public void ATextureWith10Bits_CanHaveBothOrders(BitmapAlpha alpha)
+    {
+        using var target = new GpuTarget(8, 1);
+        using var renderer = new GpuRenderer(Device);
+        var random = new Random(1);
+        var (red, blue) = (new uint[8], new uint[8]);
+        for (var i = 0; i < red.Length; i++)
+        {
+            var (first, green, last) = ((uint)random.Next(1024), (uint)random.Next(1024), (uint)random.Next(1024));
+            (red[i], blue[i]) = (3u << 30 | last << 20 | green << 10 | first, 3u << 30 | first << 20 | green << 10 | last);
+        }
+        var pixels = Draw(PixelFormat.R10_G10_B10_A2_UNorm, red);
+        CollectionAssert.AreEqual(pixels, Draw(PixelFormat.B10_G10_R10_A2_UNorm, blue));
+        for (var i = 0; i < red.Length; i++)
+        {
+            var value = (red[i] & 1023) / 1023.0;
+            Assert.AreEqual(alpha == BitmapAlpha.Opaque ? value : ExactImage.Decode(value), pixels[i].X, 0.002);
+        }
+
+        Vector4[] Draw(PixelFormat format, uint[] numbers)
+        {
+            using var texture = Device.CreateTexture(TextureDescription.Texture2D(8, 1, 1, 1, format, TextureUsage.Sampled));
+            Device.UpdateTexture(texture, numbers, 0, 0, 0, 8, 1, 1, 0, 0);
+            var recorder = new PictureRecorder();
+            recorder.DrawImage(new TextureImage(texture, alpha), new(0, 0, 8, 1), new() { Filter = ImageFilter.Nearest });
             return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
         }
     }
@@ -644,5 +676,42 @@ public sealed class TextureImageTests
             Device.UpdateTexture(texture, bitmap.Pixels.ToArray(), 0, 0, 0, width, height, 1, 0, 0);
         }
         return texture;
+    }
+
+    // Such as a video of XenoAtom.Drawing.Vulkan with the renderer for Metal.
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AnImageOfAnotherBackend_HasItsFallback(bool isInSlot)
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var rented = RendererPool.Rent(out var renderer);
+        var fallback = Bitmap.Create(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Fill(255));
+        Assert.IsTrue(Draw(new ForeignImage(fallback)).All(pixel => pixel == Vector4.One));
+        Assert.Throws<NotSupportedException>(() => Draw(new ForeignImage(null)));
+
+        Vector4[] Draw(ImageSource image)
+        {
+            if (isInSlot)
+            {
+                var slot = new ImageSlot(image.Size);
+                slot.SetContent(image);
+                image = slot;
+            }
+            var recorder = new PictureRecorder();
+            recorder.DrawImage(image, new RectF64(0, 0, Width, Height));
+            return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        }
+    }
+
+    private sealed class ForeignImage(Bitmap? fallback) : ImageSource
+    {
+        public override Size32 Size => new(4, 4);
+
+        internal override bool IsOpaque => true;
+
+        internal override ImageColors Colors => ImageColors.Srgb;
+
+        internal override Bitmap? FallbackBitmap => fallback;
     }
 }

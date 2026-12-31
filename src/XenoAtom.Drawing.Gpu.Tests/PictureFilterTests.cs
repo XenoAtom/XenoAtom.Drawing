@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>A picture that a step of a filter draws, against the same picture in the layer.</summary>
 [TestClass]
 [TestCategory("Part5")]
-public sealed class PictureFilterTests
+internal sealed class PictureFilterTests
 {
     private const int Width = 128;
     private const int Height = 96;

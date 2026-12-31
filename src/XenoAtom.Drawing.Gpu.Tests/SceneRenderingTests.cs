@@ -5,7 +5,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Draws the scenes of the benchmarks with the CPU and with the GPU, and compares the pixels.</summary>
 [TestClass]
 [TestCategory("Part2")]
-public sealed class SceneRenderingTests
+internal sealed class SceneRenderingTests
 {
     private const int Width = 480;
     private const int Height = 320;

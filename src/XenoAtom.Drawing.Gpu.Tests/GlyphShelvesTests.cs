@@ -4,7 +4,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 
 [TestClass]
 [TestCategory("Part6")]
-public sealed class GlyphShelvesTests
+internal sealed class GlyphShelvesTests
 {
     [TestMethod]
     public void Places_AreInTheAtlasAndDoNotOverlap()

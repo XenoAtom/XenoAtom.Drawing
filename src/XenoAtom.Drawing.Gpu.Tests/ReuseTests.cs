@@ -11,7 +11,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Tests that the data that stays on the GPU is right, whatever happens to the recordings that read it.</summary>
 [TestClass]
 [TestCategory("Part3")]
-public sealed class ReuseTests
+internal sealed class ReuseTests
 {
     private const int Width = 160;
     private const int Height = 120;
@@ -75,9 +75,9 @@ public sealed class ReuseTests
 
         Assert.AreEqual(framesOfAPicture > 1, renderer.AtlasCount > 0);
 
-        // In another order, and twice.
+        // In another order, and twice where this is possible.
         waiting.Reverse();
-        foreach (var (commands, latePicture) in (ReadOnlySpan<(CommandBuffer, Picture)>)[.. waiting, .. waiting])
+        foreach (var (commands, latePicture) in Enumerable.Repeat(waiting, GpuTarget.SubmitCount).SelectMany(static list => list))
         {
             CheckSame(DrawAlone(target, latePicture), target.Submit<Vector4>(commands), "Late");
         }
@@ -344,8 +344,10 @@ public sealed class ReuseTests
             var next = target.Draw(commands => renderer.Render(commands, target.Framebuffer, other, default));
             CheckSame(DrawAlone(target, other), next, "After the failure");
         }
-        CheckSame(expected, target.Submit<Vector4>(late), "Late");
-        CheckSame(expected, target.Submit<Vector4>(late), "Again");
+        for (var i = 0; i < GpuTarget.SubmitCount; i++)
+        {
+            CheckSame(expected, target.Submit<Vector4>(late), $"Late, {i}");
+        }
     }
 
     [TestMethod]

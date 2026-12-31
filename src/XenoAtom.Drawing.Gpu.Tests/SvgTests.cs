@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Draws the test suite of resvg, and compares it with the pictures of resvg.</summary>
 [TestClass]
 [TestCategory("Part6")]
-public sealed class SvgTests
+internal sealed class SvgTests
 {
     public required TestContext TestContext { get; init; }
 

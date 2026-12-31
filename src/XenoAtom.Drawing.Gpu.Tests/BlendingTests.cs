@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Tests what is mixed, in each format that a target can have.</summary>
 [TestClass]
 [TestCategory("Part2")]
-public sealed class BlendingTests
+internal sealed class BlendingTests
 {
     private const int Width = 96;
     private const int Height = 64;
@@ -336,7 +336,7 @@ public sealed class BlendingTests
     [TestMethod]
     public void RecordingsThatShareAWorkingTarget_DoNotMixTheirPictures()
     {
-        // Recorded one after the other, submitted in another order, and twice.
+        // Recorded one after the other, submitted in another order, and twice where this is possible.
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm);
         using var rented = RendererPool.Rent(out var renderer);
         var recordings = new List<(CommandBuffer Commands, byte Red)>();
@@ -356,7 +356,7 @@ public sealed class BlendingTests
             other.Draw<ColorRgba8>(commands => renderer.Render(commands, other.Framebuffer, new PictureRecorder(), default));
         }
         recordings.Reverse();
-        foreach (var (commands, red) in (ReadOnlySpan<(CommandBuffer, byte)>)[.. recordings, .. recordings])
+        foreach (var (commands, red) in Enumerable.Repeat(recordings, GpuTarget.SubmitCount).SelectMany(static list => list))
         {
             Assert.AreEqual(new ColorRgba8(red, 0, 0, 255), target.Submit<ColorRgba8>(commands)[10]);
         }

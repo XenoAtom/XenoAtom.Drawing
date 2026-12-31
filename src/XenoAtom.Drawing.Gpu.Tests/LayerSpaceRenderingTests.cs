@@ -13,7 +13,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// </summary>
 [TestClass]
 [TestCategory("Part6")]
-public sealed class LayerSpaceRenderingTests
+internal sealed class LayerSpaceRenderingTests
 {
     private const int Width = 128;
     private const int Height = 96;
@@ -493,7 +493,7 @@ public sealed class LayerSpaceRenderingTests
         var bitmap = new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, isLinear ? BitmapAlpha.PremultipliedLinear : BitmapAlpha.PremultipliedEncoded);
         Assert.AreEqual(default(RenderResult), new BitmapRenderer().Render(bitmap, recorder, options));
         var cpu = MemoryMarshal.Cast<byte, ColorRgba8>(bitmap.ToBitmap().Pixels).ToArray();
-        using var target = new GpuTarget(Width, Height, format: isLinear ? XenoAtom.Graphics.PixelFormat.R8_G8_B8_A8_UNorm_SRgb : XenoAtom.Graphics.PixelFormat.R8_G8_B8_A8_UNorm);
+        using var target = new GpuTarget(Width, Height, format: isLinear ? PixelFormat.R8_G8_B8_A8_UNorm_SRgb : PixelFormat.R8_G8_B8_A8_UNorm);
         using var rented = RendererPool.Rent(out var renderer);
         var gpu = target.Draw<ColorRgba8>(commands => Assert.AreEqual(default(RenderResult), renderer.Render(commands, target.Framebuffer, recorder, options)));
 
@@ -540,7 +540,7 @@ public sealed class LayerSpaceRenderingTests
                     bitmapRenderer.Render(bitmap, recorder, default);
                     continue;
                 }
-                target.Commands.Begin(XenoAtom.Graphics.CommandBufferBeginFlags.OneTime);
+                target.Commands.Begin(CommandBufferBeginFlags.OneTime);
                 renderer.Render(target.Commands, target.Framebuffer, recorder, default);
                 target.Commands.End();
                 GpuTarget.Device.Submit(target.Commands).Wait();

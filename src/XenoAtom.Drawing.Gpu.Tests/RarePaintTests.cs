@@ -10,7 +10,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// </summary>
 [TestClass]
 [TestCategory("Part6")]
-public sealed class RarePaintTests
+internal sealed class RarePaintTests
 {
     private const int Width = 96;
     private const int Height = 64;

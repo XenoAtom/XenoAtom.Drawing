@@ -2,7 +2,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 
 [TestClass]
 [TestCategory("Part6")]
-public sealed class ImageBatchesTests
+internal sealed class ImageBatchesTests
 {
     private static readonly DrawRange s_all = new(0, int.MaxValue);
 

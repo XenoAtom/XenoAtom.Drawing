@@ -7,7 +7,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>What layers do to the pixels of a picture.</summary>
 [TestClass]
 [TestCategory("Part3")]
-public sealed class LayerRenderingTests
+internal sealed class LayerRenderingTests
 {
     private const int Width = 160;
     private const int Height = 120;

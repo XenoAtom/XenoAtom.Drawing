@@ -9,7 +9,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Compares all levels of the textures with exact numbers.</summary>
 [TestClass]
 [TestCategory("Part3")]
-public sealed class ImageStoreTests
+internal sealed class ImageStoreTests
 {
     private static readonly (BitmapFormat Format, BitmapAlpha Alpha)[] s_formats =
     [

@@ -7,7 +7,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>What the blend modes of layers do to the pixels below them.</summary>
 [TestClass]
 [TestCategory("Part4")]
-public sealed class BlendModeRenderingTests
+internal sealed class BlendModeRenderingTests
 {
     private const int Width = 96;
     private const int Height = 64;

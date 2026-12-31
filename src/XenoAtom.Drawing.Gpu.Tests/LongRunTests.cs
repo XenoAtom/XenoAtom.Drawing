@@ -13,7 +13,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// </summary>
 [TestClass]
 [TestCategory("Part3")]
-public sealed partial class LongRunTests
+internal sealed partial class LongRunTests
 {
     private const int FramesOfAWindow = 40;
 

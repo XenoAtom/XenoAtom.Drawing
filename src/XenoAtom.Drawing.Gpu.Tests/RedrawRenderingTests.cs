@@ -4,7 +4,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Compares the pixels that change from one frame to the next with the ones that <see cref="RedrawHistory"/> finds.</summary>
 [TestClass]
 [TestCategory("Part2")]
-public sealed class RedrawRenderingTests
+internal sealed class RedrawRenderingTests
 {
     private const int Width = 256;
     private const int Height = 192;

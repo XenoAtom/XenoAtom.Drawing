@@ -9,7 +9,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Draws slots with the GPU, and textures of the application that say when they change.</summary>
 [TestClass]
 [TestCategory("Part4")]
-public sealed class ImageSlotRenderingTests
+internal sealed class ImageSlotRenderingTests
 {
     private const int Width = 128;
     private const int Height = 96;

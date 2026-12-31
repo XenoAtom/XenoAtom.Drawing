@@ -1,5 +1,10 @@
 // What the shaders have in common. The structures are the ones of GpuStructures.cs, and a test compares them.
 
+// How many textures the array of the images has. Metal needs a number, which the generator of its shaders gives. Vulkan takes the one of the pipeline.
+#ifndef TEXTURE_COUNT
+#define TEXTURE_COUNT
+#endif
+
 const uint TileSize = 16;
 const uint None = 0xFFFFFFFFu;
 

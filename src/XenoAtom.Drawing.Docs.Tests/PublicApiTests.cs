@@ -19,7 +19,7 @@ public sealed class PublicApiTests
     };
 
     public static IEnumerable<string> Packages =>
-        ["XenoAtom.Drawing.Primitives", "XenoAtom.Drawing", "XenoAtom.Drawing.Vulkan", "XenoAtom.Drawing.Text", "XenoAtom.Drawing.Text.Words", "XenoAtom.Drawing.Svg"];
+        ["XenoAtom.Drawing.Primitives", "XenoAtom.Drawing", "XenoAtom.Drawing.Metal", "XenoAtom.Drawing.Vulkan", "XenoAtom.Drawing.Text", "XenoAtom.Drawing.Text.Words", "XenoAtom.Drawing.Svg"];
 
     [TestMethod]
     [DynamicData(nameof(Packages))]

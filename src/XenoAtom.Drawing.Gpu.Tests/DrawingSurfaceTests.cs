@@ -5,7 +5,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 
 [TestClass]
 [TestCategory("Part1")]
-public sealed class DrawingSurfaceTests
+internal sealed class DrawingSurfaceTests
 {
     private static readonly Rect32 s_view = new(0, 0, 40, 26);
 
@@ -503,7 +503,7 @@ public sealed class DrawingSurfaceTests
         surface.Render(recorder);
         surface.Dispose();
         renderer.Trim();
-        for (var i = 0; i < 2; i++)
+        for (var i = 0; i < GpuTarget.SubmitCount; i++)
         {
             Assert.IsTrue(target.Submit<Vector4>(target.Commands).All(pixel => pixel == new Vector4(1, 0, 0, 1)));
         }

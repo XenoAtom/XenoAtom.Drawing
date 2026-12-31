@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\Library.props" />
+  <Import Project="..\XenoAtom.Drawing.Gpu\XenoAtom.Drawing.Gpu.props" />
+
+  <PropertyGroup>
+    <RootNamespace>XenoAtom.Drawing.Metal</RootNamespace>
+    <Description>Draws the pictures of XenoAtom.Drawing on the GPU with Metal, on Apple silicon. It needs no driver for Vulkan.</Description>
+    <DefineConstants>$(DefineConstants);METAL</DefineConstants>
+    <PackageTags>graphics;2d;vector;drawing;path;gpu;metal;macos;renderer</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- For the files of XenoAtom.Drawing.Gpu. PublicRenderer is the name in an ObjectDisposedException. -->
+    <Using Include="XenoAtom.Drawing.Metal" />
+    <Using Include="XenoAtom.Drawing.Metal.Graphics" />
+    <Using Include="XenoAtom.Drawing.Metal.MetalException" Alias="GraphicsException" />
+    <Using Include="XenoAtom.Drawing.Metal.MetalDeviceLostException" Alias="GraphicsDeviceLostException" />
+    <Using Include="XenoAtom.Drawing.Metal.MetalRenderer" Alias="PublicRenderer" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+      <_Parameter1>macos26.0</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Shaders\Shaders.br" LogicalName="Shaders.br" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Metal.Tests" />
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Benchmarks" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Pomme.AppKit" />
+    <PackageReference Include="XenoAtom.Collections" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\XenoAtom.Drawing\XenoAtom.Drawing.csproj" />
+  </ItemGroup>
+</Project>

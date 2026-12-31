@@ -5,7 +5,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Which level and which part of a large image a draw reads, and the windows that have them.</summary>
 [TestClass]
 [TestCategory("Part4")]
-public sealed class LargeImageTests
+internal sealed class LargeImageTests
 {
     private const long Budget = ImageCache.DefaultMaxBytes;
 

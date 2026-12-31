@@ -6,7 +6,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>What clips and the depth do to a picture.</summary>
 [TestClass]
 [TestCategory("Part6")]
-public sealed class ClipRenderingTests
+internal sealed class ClipRenderingTests
 {
     private const int Width = 160;
     private const int Height = 120;

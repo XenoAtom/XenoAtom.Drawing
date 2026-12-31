@@ -13,7 +13,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Tests rendering <see cref="GainMapImage"/> on <see cref="GpuRenderer"/> against <see cref="GainMapReference"/> and <see cref="BitmapRenderer"/>.</summary>
 [TestClass]
 [TestCategory("Part3")]
-public sealed class GainMapRenderingTests
+internal sealed class GainMapRenderingTests
 {
     [TestMethod]
     [DataRow(1.0, 4.0, null, ColorPrimaries.Automatic, false)]

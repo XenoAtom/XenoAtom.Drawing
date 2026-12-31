@@ -10,7 +10,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>The sample records a picture again using only public calls. Compare the two recordings on each renderer separately.</summary>
 [TestClass]
 [TestCategory("Part5")]
-public sealed class PictureReplayTests
+internal sealed class PictureReplayTests
 {
     [TestMethod]
     public void GradientGamutSurvivesReplay()

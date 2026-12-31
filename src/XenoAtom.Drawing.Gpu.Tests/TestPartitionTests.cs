@@ -9,7 +9,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Verifies that the GPU test suite is partitioned cleanly across Part1..Part6 so running all parts covers every test exactly once.</summary>
 [TestClass]
 [TestCategory("Part1")]
-public sealed class TestPartitionTests
+internal sealed class TestPartitionTests
 {
     internal static readonly string[] Parts = ["Part1", "Part2", "Part3", "Part4", "Part5", "Part6"];
 

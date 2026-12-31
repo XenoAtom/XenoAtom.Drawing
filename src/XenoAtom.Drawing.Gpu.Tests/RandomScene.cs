@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 
 /// <summary>What a <see cref="RandomScene"/> can have, besides shapes in one color.</summary>
 [Flags]
-public enum RandomSceneParts
+internal enum RandomSceneParts
 {
     None = 0,
     Gradients = 1,

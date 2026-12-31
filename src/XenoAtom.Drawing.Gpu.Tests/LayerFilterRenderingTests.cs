@@ -7,7 +7,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Layers with a blur, a matrix for their colors, or one color, against a convolution with <see cref="double"/>.</summary>
 [TestClass]
 [TestCategory("Part1")]
-public sealed class LayerFilterRenderingTests
+internal sealed class LayerFilterRenderingTests
 {
     private const int Width = 160;
     private const int Height = 120;

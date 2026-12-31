@@ -6,7 +6,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Tests the sizes and the memory of the textures of layers.</summary>
 [TestClass]
 [TestCategory("Part2")]
-public sealed class LayerTargetsTests
+internal sealed class LayerTargetsTests
 {
     [TestMethod]
     public void ExactLength_IsTheNextSumOfTwoPowersOfTwo()

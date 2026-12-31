@@ -1,0 +1,52 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using XenoAtom.Drawing.Metal.Graphics;
+using static Pomme.Metal;
+
+namespace XenoAtom.Drawing.Gpu;
+
+/// <summary>What Metal says about textures of the application.</summary>
+internal static class GpuBackend
+{
+    /// <summary>Gets whether the commands of a device can read a texture. One of the application only needs the same GPU, because Metal has no other limits.</summary>
+    public static bool CanRead(GraphicsDevice? device, Texture texture)
+        => texture.IsExternal ? device is not null && texture.Native.AsMTLResourceProtocol.Device().RegistryID() == device.Native.RegistryID() : texture.Device == device;
+
+    /// <summary>Gets whether two textures share their pixels: they are the same, one is a view of the other, or both show the same surface of the system.</summary>
+    public static bool HasSamePixels(Texture texture, Texture other)
+    {
+        if (texture == other)
+        {
+            return true;
+        }
+        if (!texture.IsExternal || !other.IsExternal)
+        {
+            return false;
+        }
+        var (first, second) = (GetRoot(texture.Native), GetRoot(other.Native));
+        return first.Handle == second.Handle || first.Iosurface().Handle is var surface && surface != 0 && surface == second.Iosurface().Handle && first.IosurfacePlane() == second.IosurfacePlane();
+    }
+
+    /// <summary>Keeps what the planes of a video belong to until the GPU has read them. Metal only keeps the textures.</summary>
+    public static void Keep(CommandBuffer commands, in VideoTextures textures)
+    {
+        if (textures.Holder is { PixelBuffer: not 0 } holder)
+        {
+            commands.KeepObject(holder.PixelBuffer);
+        }
+    }
+
+    /// <summary>Lets go of the planes of a video that no renderer reads any more.</summary>
+    public static void Release(in VideoTextures textures) => textures.Holder?.Return();
+
+    private static MTLTextureProtocol GetRoot(MTLTextureProtocol texture)
+    {
+        while (texture.ParentTexture() is { Handle: not 0 } parent)
+        {
+            texture = parent;
+        }
+        return texture;
+    }
+}

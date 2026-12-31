@@ -6,7 +6,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Compares the shapes that both renderers compute from a few numbers with their exact coverage.</summary>
 [TestClass]
 [TestCategory("Part6")]
-public sealed class ShapeRenderingTests
+internal sealed class ShapeRenderingTests
 {
     private const int Width = 160;
     private const int Height = 120;

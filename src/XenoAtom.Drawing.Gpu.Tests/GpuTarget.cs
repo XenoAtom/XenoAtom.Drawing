@@ -3,7 +3,7 @@ using System.Numerics;
 namespace XenoAtom.Drawing.Gpu.Tests;
 
 /// <summary>A texture to draw into, and its pixels.</summary>
-internal sealed class GpuTarget : IDisposable
+internal sealed partial class GpuTarget : IDisposable
 {
     private readonly GraphicsDevice _device;
     private readonly Texture _texture;
@@ -62,12 +62,11 @@ internal sealed class GpuTarget : IDisposable
     }
 
     /// <summary>Submits such a recording, waits for the GPU, and returns the pixels.</summary>
-    public T[] Submit<T>(CommandBuffer commands) where T : unmanaged => Submit<T>(new SubmitDescription { CommandBuffers = [commands] });
+    public T[] Submit<T>(CommandBuffer commands) where T : unmanaged => Read<T>(_device.Submit(commands));
 
-    /// <summary>Submits such a recording with textures or semaphores from elsewhere, waits for the GPU, and returns the pixels.</summary>
-    public unsafe T[] Submit<T>(in SubmitDescription description) where T : unmanaged
+    private unsafe T[] Read<T>(SubmissionToken token) where T : unmanaged
     {
-        _device.Submit(description).Wait();
+        token.Wait();
         var mapped = _device.Map(_staging, MapMode.Read);
         var pixels = new T[_staging.Width * _staging.Height];
         for (var y = 0; y < _staging.Height; y++)

@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Draws images that say they are opaque, but whose pixels have any alpha. Nobody looks at it.</summary>
 [TestClass]
 [TestCategory("Part6")]
-public sealed class OpaqueImageTests
+internal sealed class OpaqueImageTests
 {
     private const int Width = 64;
     private const int Height = 48;

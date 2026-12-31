@@ -1,6 +1,6 @@
 # XenoAtom.Drawing
 
-A 2D vector drawing stack for .NET: primitives, paths, text and images, drawn with Vulkan.
+A 2D vector drawing stack for .NET: primitives, paths, text and images, drawn with Vulkan or Metal.
 
 Paths/commands below are relative to this directory.
 
@@ -8,7 +8,8 @@ Paths/commands below are relative to this directory.
 
 - `src/XenoAtom.Drawing.Primitives/`: values, colors, paths, strokes. Knows nothing of pixels.
 - `src/XenoAtom.Drawing/Processes/`: pictures between processes of the same build. It only uses public APIs. A new property of a paint, an image draw, a layer or a filter must travel too.
-- `src/XenoAtom.Drawing.Gpu/`: the renderer for GPUs and its shaders, as source files that each backend compiles for itself. `XenoAtom.Drawing.Vulkan` only has the public API around them. Their tests are in `src/XenoAtom.Drawing.Gpu.Tests/`.
+- `src/XenoAtom.Drawing.Gpu/`: the renderer for GPUs and its shaders, as source files that each backend compiles for itself. `XenoAtom.Drawing.Vulkan` only has the public API around them. `XenoAtom.Drawing.Metal` also has `Graphics/`: the types of XenoAtom.Graphics that these files use, written for Metal.
+- `eng/metal/`: writes the shaders for Metal from the GLSL. Run it after each change of a shader: a test fails until then. Their tests are in `src/XenoAtom.Drawing.Gpu.Tests/`.
 - Tests: one `*.Tests` project beside each library (MSTest)
 - `src/XenoAtom.Drawing.Docs.Tests/`: compiles all code in the docs and checks their links. A block that cannot compile has `<!-- does not compile: reason -->` on the line above it.
 - `samples/HelloDrawing/`: the quick start of the readme, which shows the same code.
@@ -67,7 +68,7 @@ Everything above is built on these libraries, so speed is part of their behavior
 
 - Follow .NET guidelines; keep APIs small and hard to misuse.
 - Prefer overloads over optional parameters (binary compatibility), except for a `CancellationToken`: it is the last parameter, with `= default`, as in .NET. Consider `Try*` methods alongside throwing versions.
-- Types of a native library or of Vulkan are never visible in a public API, except `XenoAtom.Graphics` in `XenoAtom.Drawing.Vulkan`.
+- Types of a native library or of Vulkan are never visible in a public API, except `XenoAtom.Graphics` in `XenoAtom.Drawing.Vulkan`, and the handles of `Pomme` in `XenoAtom.Drawing.Metal`.
 - Mark APIs `[Obsolete("message", error: false)]` before removal once stable (can be skipped before 1.0.0).
 
 ## Git / Pre-Submit

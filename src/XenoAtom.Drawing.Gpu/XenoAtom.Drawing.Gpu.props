@@ -3,7 +3,8 @@
     The renderer for GPUs, as source files that each backend compiles for itself. There is no assembly and no interface between the renderer and a backend, so
     a call into the backend costs the same as before. A backend imports this file, and has:
     - under the names of XenoAtom.Graphics, the types with which the renderer talks to the GPU
-    - the public TextureImage, VideoImage, VideoTextures and GpuFrameTime, and a public renderer around GpuRenderer, whose type is called PublicRenderer
+    - its part of the public TextureImage and VideoImage, with VideoTextures and GpuFrameTime, and a public renderer around GpuRenderer, whose type is called PublicRenderer
+    - GpuBackend, with what the files need to know about textures of the application
     - the compiled shaders of the folder Shaders, as XenoAtom.Drawing.Gpu.CompiledShaders.Shaders
   -->
   <ItemGroup>

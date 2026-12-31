@@ -5,7 +5,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Tests <see cref="RenderOptions.Background"/>.</summary>
 [TestClass]
 [TestCategory("Part2")]
-public sealed class BackgroundRenderingTests
+internal sealed class BackgroundRenderingTests
 {
     private const int Width = 96;
     private const int Height = 64;

@@ -10,7 +10,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Draws pictures as images with the GPU: which ones are drawn, when, and with which commands.</summary>
 [TestClass]
 [TestCategory("Part2")]
-public sealed class PictureImageRenderingTests
+internal sealed class PictureImageRenderingTests
 {
     private const int Width = 160;
     private const int Height = 120;
@@ -236,11 +236,15 @@ public sealed class PictureImageRenderingTests
         RecordFrame(target.Commands);
         Assert.AreEqual(2, renderer.PictureDraws);
 
-        // The application writes the texture after the recording, and submits the same one again.
+        // The application writes the texture after the recording, also before it submits the same one again.
         foreach (var value in (byte[])[255, 51, 204])
         {
-            Fill(value);
-            Check(target.Submit<Vector4>(target.Commands), value / 255f);
+            for (var i = 0; i < GpuTarget.SubmitCount; i++)
+            {
+                Fill((byte)(value - i));
+                Check(target.Submit<Vector4>(target.Commands), (value - i) / 255f);
+            }
+            RecordFrame(target.Commands);
         }
 
         // Two recordings that are submitted in the other order
@@ -280,7 +284,7 @@ public sealed class PictureImageRenderingTests
     [DataRow(300)]
     public void Recordings_ShowThePicturesOfTheirFrame(int length)
     {
-        // The first recording never gets to the GPU, and the others in another order, two of them again. The pixels never depend on it.
+        // The first recording never gets to the GPU, and the others in another order, two of them again if the backend can. The pixels never depend on it.
         using var target = new GpuTarget(Width, Height);
         using var rented = RendererPool.Rent(out var renderer);
         var live = new WritableBitmap(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
@@ -295,7 +299,7 @@ public sealed class PictureImageRenderingTests
         var recordings = Enumerable.Range(1, 6).Select(i => (Commands: RecordFrame((byte)(i * 40)), Value: (byte)(i * 40))).ToArray();
         recordings[0].Commands.Dispose();
         renderer.Trim();
-        foreach (var i in (int[])[3, 1, 5, 2, 3, 4, 1])
+        foreach (var i in GpuTarget.SubmitCount > 1 ? (int[])[3, 1, 5, 2, 3, 4, 1] : [3, 1, 5, 2, 4])
         {
             var pixels = target.Submit<Vector4>(recordings[i].Commands);
             var expected = (float)ExactImage.Decode(recordings[i].Value / 255.0);

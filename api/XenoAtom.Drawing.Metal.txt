@@ -1,0 +1,95 @@
+namespace XenoAtom.Drawing.Metal
+{
+    public readonly struct GpuFrameTime : System.IEquatable<XenoAtom.Drawing.Metal.GpuFrameTime>
+    {
+        public GpuFrameTime(long FrameNumber, System.TimeSpan Time) { }
+        public long FrameNumber { get; init; }
+        public System.TimeSpan Time { get; init; }
+    }
+    public sealed class MetalDeviceLostException : XenoAtom.Drawing.Metal.MetalException
+    {
+        public MetalDeviceLostException() { }
+        public MetalDeviceLostException(string? message) { }
+        public MetalDeviceLostException(string? message, System.Exception? innerException) { }
+    }
+    public class MetalException : System.Exception
+    {
+        public MetalException() { }
+        public MetalException(string? message) { }
+        public MetalException(string? message, System.Exception? innerException) { }
+    }
+    public sealed class MetalRenderer : System.IDisposable
+    {
+        public MetalRenderer() { }
+        public MetalRenderer(Pomme.Metal.MTLCommandQueueProtocol queue) { }
+        public MetalRenderer(Pomme.Metal.MTLDeviceProtocol device) { }
+        public MetalRenderer(Pomme.Metal.MTLCommandQueueProtocol queue, in XenoAtom.Drawing.CacheBudgets budgets) { }
+        public MetalRenderer(Pomme.Metal.MTLDeviceProtocol device, in XenoAtom.Drawing.CacheBudgets budgets) { }
+        public bool CanMeasureGpuTime { get; }
+        public bool CollectsStatistics { get; set; }
+        public Pomme.Metal.MTLCommandQueueProtocol CommandQueue { get; }
+        public Pomme.Metal.MTLDeviceProtocol Device { get; }
+        public long FrameNumber { get; }
+        public XenoAtom.Drawing.RenderStatistics? LastStatistics { get; }
+        public bool MeasuresGpuTime { get; set; }
+        public XenoAtom.Drawing.DrawingSurface CreateSurface(XenoAtom.Drawing.Size32 size) { }
+        public XenoAtom.Drawing.DrawingSurface CreateSurface(XenoAtom.Drawing.Size32 size, in XenoAtom.Drawing.SurfaceOptions options) { }
+        public void Dispose() { }
+        public System.Threading.Tasks.Task PrepareAsync(XenoAtom.Drawing.Picture picture, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.Task PrepareAsync(XenoAtom.Drawing.Picture picture, Pomme.Metal.MTLPixelFormat target, in XenoAtom.Drawing.RenderOptions options, System.Threading.CancellationToken cancellationToken = default) { }
+        public int ReadGpuTimes(System.Span<XenoAtom.Drawing.Metal.GpuFrameTime> times) { }
+        public XenoAtom.Drawing.RenderResult Render(Pomme.Metal.MTLCommandBufferProtocol commands, Pomme.Metal.MTLTextureProtocol target, XenoAtom.Drawing.Picture picture) { }
+        public XenoAtom.Drawing.RenderResult Render(Pomme.Metal.MTLCommandBufferProtocol commands, Pomme.Metal.MTLTextureProtocol target, XenoAtom.Drawing.PictureRecorder recorder) { }
+        public XenoAtom.Drawing.RenderResult Render(Pomme.Metal.MTLCommandBufferProtocol commands, Pomme.Metal.MTLTextureProtocol target, XenoAtom.Drawing.Picture picture, in XenoAtom.Drawing.RenderOptions options) { }
+        public XenoAtom.Drawing.RenderResult Render(Pomme.Metal.MTLCommandBufferProtocol commands, Pomme.Metal.MTLTextureProtocol target, XenoAtom.Drawing.PictureRecorder recorder, in XenoAtom.Drawing.RenderOptions options) { }
+        public XenoAtom.Drawing.Bitmap RenderToBitmap(XenoAtom.Drawing.Picture picture, XenoAtom.Drawing.Size32 size) { }
+        public XenoAtom.Drawing.Bitmap RenderToBitmap(XenoAtom.Drawing.PictureRecorder recorder, XenoAtom.Drawing.Size32 size) { }
+        public XenoAtom.Drawing.Bitmap RenderToBitmap(XenoAtom.Drawing.Picture picture, XenoAtom.Drawing.Size32 size, in XenoAtom.Drawing.RenderOptions options) { }
+        public XenoAtom.Drawing.Bitmap RenderToBitmap(XenoAtom.Drawing.PictureRecorder recorder, XenoAtom.Drawing.Size32 size, in XenoAtom.Drawing.RenderOptions options) { }
+        public XenoAtom.Drawing.Bitmap RenderToBitmap(XenoAtom.Drawing.Picture picture, XenoAtom.Drawing.Size32 size, in XenoAtom.Drawing.RenderOptions options, out XenoAtom.Drawing.RenderResult result) { }
+        public XenoAtom.Drawing.Bitmap RenderToBitmap(XenoAtom.Drawing.PictureRecorder recorder, XenoAtom.Drawing.Size32 size, in XenoAtom.Drawing.RenderOptions options, out XenoAtom.Drawing.RenderResult result) { }
+        public void Trim() { }
+    }
+    public sealed class SurfaceTexture : System.IDisposable
+    {
+        public SurfaceTexture(Pomme.Metal.MTLDeviceProtocol device, Pomme.CoreGraphics.IOSurfaceRef surface) { }
+        public SurfaceTexture(Pomme.Metal.MTLDeviceProtocol device, Pomme.CoreVideo.CVBufferRef pixelBuffer) { }
+        public SurfaceTexture(Pomme.Metal.MTLDeviceProtocol device, XenoAtom.Drawing.Size32 size) { }
+        public SurfaceTexture(Pomme.Metal.MTLDeviceProtocol device, XenoAtom.Drawing.Size32 size, Pomme.Metal.MTLPixelFormat format) { }
+        public XenoAtom.Drawing.Size32 Size { get; }
+        public Pomme.CoreGraphics.IOSurfaceRef Surface { get; }
+        public Pomme.Metal.MTLTextureProtocol Texture { get; }
+        public void Dispose() { }
+    }
+    public sealed class TextureImage : XenoAtom.Drawing.ImageSource, System.IDisposable
+    {
+        public TextureImage(Pomme.Metal.MTLTextureProtocol texture, XenoAtom.Drawing.BitmapAlpha alpha) { }
+        public XenoAtom.Drawing.BitmapAlpha Alpha { get; }
+        public XenoAtom.Drawing.Bitmap? Fallback { get; init; }
+        public Pomme.Metal.MTLTextureProtocol NativeTexture { get; }
+        public override XenoAtom.Drawing.Size32 Size { get; }
+        public bool UsesExplicitInvalidation { get; init; }
+        public void Dispose() { }
+        public void Invalidate() { }
+        public void Invalidate(XenoAtom.Drawing.Rect32 area) { }
+        public override string ToString() { }
+    }
+    public sealed class VideoImage : XenoAtom.Drawing.ImageSource
+    {
+        public VideoImage(XenoAtom.Drawing.Size32 size, in XenoAtom.Drawing.VideoFormat format) { }
+        public VideoImage(XenoAtom.Drawing.Size32 planeSize, XenoAtom.Drawing.Rect32 visibleArea, in XenoAtom.Drawing.VideoFormat format) { }
+        public XenoAtom.Drawing.Bitmap? Fallback { get; init; }
+        public XenoAtom.Drawing.VideoFormat Format { get; }
+        public bool HasAlpha { get; init; }
+        public XenoAtom.Drawing.Size32 PlaneSize { get; }
+        public override XenoAtom.Drawing.Size32 Size { get; }
+        public XenoAtom.Drawing.Rect32 VisibleArea { get; }
+        public bool CanShow(Pomme.CoreVideo.CVBufferRef pixelBuffer) { }
+        public void SetPixelBuffer(Pomme.Metal.MTLDeviceProtocol device, Pomme.CoreVideo.CVBufferRef pixelBuffer) { }
+        public void SetPlanes(in XenoAtom.Drawing.VideoPlanes planes) { }
+        public void SetTextures(Pomme.Metal.MTLTextureProtocol y, Pomme.Metal.MTLTextureProtocol uv) { }
+        public void SetTextures(Pomme.Metal.MTLTextureProtocol y, Pomme.Metal.MTLTextureProtocol u, Pomme.Metal.MTLTextureProtocol v, Pomme.Metal.MTLTextureProtocol alpha) { }
+        public override string ToString() { }
+        public static XenoAtom.Drawing.Metal.VideoImage FromPixelBuffer(Pomme.Metal.MTLDeviceProtocol device, Pomme.CoreVideo.CVBufferRef pixelBuffer) { }
+    }
+}

@@ -6,7 +6,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>What <see cref="PictureRecorder.SharpEdges"/> does with shapes, strokes, images and clips, compared with the middles of the pixels.</summary>
 [TestClass]
 [TestCategory("Part3")]
-public sealed class SharpEdgeRenderingTests
+internal sealed class SharpEdgeRenderingTests
 {
     private const int Width = 160;
     private const int Height = 120;

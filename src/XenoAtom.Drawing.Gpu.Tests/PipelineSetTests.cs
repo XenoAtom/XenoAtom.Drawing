@@ -6,7 +6,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>The thread that creates the pipelines for later frames. The first tests need no device: they decide when each item is ready.</summary>
 [TestClass]
 [TestCategory("Part5")]
-public class PipelineSetTests
+internal class PipelineSetTests
 {
     private static readonly TimeSpan s_timeout = TimeSpan.FromSeconds(30);
 

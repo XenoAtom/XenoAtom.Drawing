@@ -13,7 +13,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Tests Display P3 and 16-bit float <see cref="DrawingSurface"/> and <see cref="BlendSpace.EncodedDisplayP3"/> in both renderers.</summary>
 [TestClass]
 [TestCategory("Part6")]
-public sealed class DisplayP3AndFloatSurfaceTests
+internal sealed class DisplayP3AndFloatSurfaceTests
 {
     private const BitmapFormat RgbaSrgb = BitmapFormat.Rgba8Srgb;
     private const BitmapFormat BgraSrgb = BitmapFormat.Bgra8Srgb;

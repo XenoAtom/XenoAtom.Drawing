@@ -6,7 +6,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Checks what the renderers say about a frame that lacks something. The limits have tests of their own, which look at the result too.</summary>
 [TestClass]
 [TestCategory("Part1")]
-public sealed class RenderResultTests
+internal sealed class RenderResultTests
 {
     private const int Width = 128, Height = 64;
     private static readonly Rect32 s_view = new(0, 0, Width, Height);

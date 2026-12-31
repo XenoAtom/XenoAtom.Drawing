@@ -6,7 +6,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>The lists of the seamless layers, without a GPU.</summary>
 [TestClass]
 [TestCategory("Part5")]
-public sealed class CellListsTests
+internal sealed class CellListsTests
 {
     private const uint LargeBuffer = 1u << 30;
 

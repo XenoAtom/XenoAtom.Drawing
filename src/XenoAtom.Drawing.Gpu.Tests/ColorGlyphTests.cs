@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Draws glyphs that have colors of their own, such as emoji.</summary>
 [TestClass]
 [TestCategory("Part1")]
-public sealed class ColorGlyphTests
+internal sealed class ColorGlyphTests
 {
     private const int Width = 160;
     private const int Height = 120;

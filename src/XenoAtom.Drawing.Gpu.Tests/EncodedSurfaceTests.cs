@@ -4,7 +4,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 
 [TestClass]
 [TestCategory("Part5")]
-public sealed class EncodedSurfaceTests
+internal sealed class EncodedSurfaceTests
 {
     private const BitmapFormat Rgba = BitmapFormat.Rgba8Srgb;
     private const BitmapAlpha Product = BitmapAlpha.PremultipliedEncoded;

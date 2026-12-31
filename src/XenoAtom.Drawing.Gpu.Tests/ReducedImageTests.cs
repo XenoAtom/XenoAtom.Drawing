@@ -9,7 +9,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Images that are drawn smaller: how close they are to exact ones, and when they get their smaller levels.</summary>
 [TestClass]
 [TestCategory("Part4")]
-public sealed class ReducedImageTests
+internal sealed class ReducedImageTests
 {
     private const int Width = 200;
     private const int Height = 130;

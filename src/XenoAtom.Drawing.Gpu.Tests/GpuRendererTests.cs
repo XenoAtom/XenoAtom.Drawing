@@ -6,7 +6,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>The public methods of the renderer. What they draw is tested in the other classes.</summary>
 [TestClass]
 [TestCategory("Part5")]
-public sealed class GpuRendererTests
+internal sealed class GpuRendererTests
 {
     [TestMethod]
     public void Render_WithoutOptions_IsTheDefault()

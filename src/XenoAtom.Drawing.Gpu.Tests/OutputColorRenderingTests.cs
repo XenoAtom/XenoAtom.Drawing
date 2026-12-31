@@ -11,7 +11,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Tests <see cref="OutputColor"/> on <see cref="GpuRenderer"/> against the exact <see cref="double"/> reference and <see cref="BitmapRenderer"/>.</summary>
 [TestClass]
 [TestCategory("Part1")]
-public sealed class OutputColorRenderingTests
+internal sealed class OutputColorRenderingTests
 {
     private static readonly Color[] s_testColors =
     [

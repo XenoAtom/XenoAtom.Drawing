@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// pixels of the whole one.
 /// </summary>
 [TestClass]
-public sealed class FeaturePairTests
+internal sealed class FeaturePairTests
 {
     // A small target, because there are many scenes.
     private const int Width = 128;

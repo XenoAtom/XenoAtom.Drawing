@@ -132,7 +132,11 @@ internal sealed class VideoFrame(VideoImage video) : ImageSource
     internal override void EndRead() => Video.EndRead(this);
 
     /// <summary>Forgets the textures of the application, so that nobody keeps them alive.</summary>
-    public void Clear() => Textures = default;
+    public void Clear()
+    {
+        GpuBackend.Release(Textures);
+        Textures = default;
+    }
 
     private void CopyArea(ReadOnlySpan<byte> plane, int stride, Rect32 area, int samples, Span<byte> target, int targetStride)
     {

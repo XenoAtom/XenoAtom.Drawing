@@ -5,7 +5,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Tests how the shapes of a pass are divided into rare and common ones, against a slow way that looks at one instance at a time.</summary>
 [TestClass]
 [TestCategory("Part2")]
-public sealed class InstanceRunsTests
+internal sealed class InstanceRunsTests
 {
     [TestMethod]
     [DataRow(1L)]

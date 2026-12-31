@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace XenoAtom.Drawing.Gpu.Tests;
 
 /// <summary>What draws the pictures of a test. All of them have to give the same ones.</summary>
-public enum PainterKind
+internal enum PainterKind
 {
     /// <summary>The renderer for Vulkan, without a buffer for the depth.</summary>
     Gpu,

@@ -27,7 +27,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Filters and backdrops, as the files of web-platform-tests for CSS and SVG use them. The page is white, and the pictures are compared with 8 bits.</summary>
 [TestClass]
 [TestCategory("Part1")]
-public sealed class WebFilterTests
+internal sealed class WebFilterTests
 {
     private const int PageSize = 400;
 

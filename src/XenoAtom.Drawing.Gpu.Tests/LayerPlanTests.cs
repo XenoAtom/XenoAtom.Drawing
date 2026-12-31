@@ -6,7 +6,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Tests the passes of a frame with layers. No GPU is needed.</summary>
 [TestClass]
 [TestCategory("Part2")]
-public sealed class LayerPlanTests
+internal sealed class LayerPlanTests
 {
     private static readonly Size32 s_target = new(200, 100);
 

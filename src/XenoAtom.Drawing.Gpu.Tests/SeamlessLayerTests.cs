@@ -9,7 +9,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Layers with <see cref="LayerOptions.IsSeamless"/>.</summary>
 [TestClass]
 [TestCategory("Part5")]
-public sealed class SeamlessLayerTests
+internal sealed class SeamlessLayerTests
 {
     private const int Width = 160;
     private const int Height = 120;

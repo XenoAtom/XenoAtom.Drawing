@@ -7,7 +7,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// XENOATOM_DRAWING_REQUIRE_GPU is set, as in the CI, they fail without a device or without the layer.
 /// </summary>
 [TestClass]
-public static class GpuDevice
+internal static class GpuDevice
 {
     private static readonly List<string> s_messages = [];
     private static GraphicsManager? s_manager;

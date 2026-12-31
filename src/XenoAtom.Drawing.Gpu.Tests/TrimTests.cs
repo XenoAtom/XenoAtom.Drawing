@@ -7,7 +7,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Tests that <see cref="GpuRenderer.Trim"/> frees memory, and changes no pixel.</summary>
 [TestClass]
 [TestCategory("Part4")]
-public sealed class TrimTests
+internal sealed class TrimTests
 {
     private const int Width = 200;
     private const int Height = 150;
@@ -105,6 +105,7 @@ public sealed class TrimTests
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true, PixelFormat.B8_G8_R8_A8_UNorm);
         using var renderer = new GpuRenderer(GpuTarget.Device);
+        using var other = new GpuRenderer(GpuTarget.Device);
         var scene = new RandomScene(4, new(Width, Height), 20, RandomSceneParts.All);
         var recorder = new PictureRecorder();
         var options = RedrawRenderingTests.GetOptions(4);
@@ -113,12 +114,17 @@ public sealed class TrimTests
         {
             recorder.Clear();
             scene.Record(recorder);
+            var pixels = target.Draw<uint>(commands => other.Render(commands, target.Framebuffer, recorder, options));
+            other.ForgetTiles(); // Each frame is like the first one of a new renderer
             var commands = GpuTarget.Device.CreateCommandBuffer();
             target.Record(commands, commands => renderer.Render(commands, target.Framebuffer, recorder, options));
-            recordings.Add((commands, target.Submit<uint>(commands)));
+            recordings.Add((commands, pixels));
             if (frame % 2 == 0)
             {
-                GpuTarget.Device.Submit(commands); // The GPU still draws it
+                // The GPU still draws it
+                using var drawn = GpuTarget.Device.CreateCommandBuffer();
+                target.Record(drawn, commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+                GpuTarget.Device.Submit(drawn);
             }
             renderer.Trim();
             scene.Change();

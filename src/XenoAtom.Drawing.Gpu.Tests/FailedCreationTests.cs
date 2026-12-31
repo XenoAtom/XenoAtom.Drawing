@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// </summary>
 [TestClass]
 [TestCategory("Part1")]
-public sealed class FailedCreationTests
+internal sealed class FailedCreationTests
 {
     private const int Width = 64;
     private const int Height = 48;

@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Draws the same pictures with the CPU and with the GPU, and compares the pixels.</summary>
 [TestClass]
 [TestCategory("Part4")]
-public sealed class BitmapRendererTests
+internal sealed class BitmapRendererTests
 {
     private const int Width = 320;
     private const int Height = 240;

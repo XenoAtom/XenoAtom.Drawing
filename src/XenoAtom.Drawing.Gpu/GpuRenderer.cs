@@ -730,7 +730,7 @@ internal sealed partial class GpuRenderer : IDisposable
     {
         foreach (var page in _frame.Images.Pages)
         {
-            if (page is ImagePage { ApplicationTexture: { } texture } && texture == framebuffer.ColorTargets[0].Target)
+            if (page is ImagePage { ApplicationTexture: { } texture } && GpuBackend.HasSamePixels(texture, framebuffer.ColorTargets[0].Target))
             {
                 throw new ArgumentException("The picture shows the texture into which it is drawn.", nameof(framebuffer));
             }

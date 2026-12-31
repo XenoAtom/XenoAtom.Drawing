@@ -7,7 +7,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Compares shadows with a numeric integral.</summary>
 [TestClass]
 [TestCategory("Part3")]
-public sealed class ShadowRenderingTests
+internal sealed class ShadowRenderingTests
 {
     private const int Width = 160;
     private const int Height = 120;

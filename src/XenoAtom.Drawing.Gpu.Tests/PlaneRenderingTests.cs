@@ -10,7 +10,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>End-to-end GPU and CPU rendering tests for single planes with perspective.</summary>
 [TestClass]
 [TestCategory("Part2")]
-public sealed class PlaneRenderingTests
+internal sealed class PlaneRenderingTests
 {
     [TestMethod]
     [DataRow(PainterKind.Gpu)]

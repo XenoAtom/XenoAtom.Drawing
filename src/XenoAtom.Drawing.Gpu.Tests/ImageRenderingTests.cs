@@ -11,7 +11,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Compares images with <see cref="ExactImage"/> for the middle of each pixel.</summary>
 [TestClass]
 [TestCategory("Part4")]
-public sealed class ImageRenderingTests
+internal sealed class ImageRenderingTests
 {
     private const int Width = 160;
     private const int Height = 120;

@@ -146,6 +146,7 @@ internal sealed class VideoWriter : IDisposable
         commands.SetPipeline(pipeline);
         commands.SetComputeResources(0, jobs, curves?.Buffer ?? _nothing, texture.GetTarget(0), y, u, v, alpha);
         commands.Dispatch((uint)(texture.Size.Width + GroupSize - 1) / GroupSize, (uint)(texture.Size.Height + GroupSize - 1) / GroupSize, 1);
+        GpuBackend.Keep(commands, frame.Textures);
     }
 
     private static GpuVideoJob CreateJob(in VideoLayout layout, VideoFrame frame, float largest, bool hasRollOff)

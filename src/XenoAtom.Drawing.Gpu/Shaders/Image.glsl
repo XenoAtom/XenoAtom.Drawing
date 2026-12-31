@@ -69,7 +69,7 @@ layout(set = 0, binding = 6, std430) readonly buffer ImageBuffer { Image Images[
 
 layout(set = 1, binding = 0) uniform sampler ImageSampler;
 #ifdef HAS_TEXTURE_ARRAY
-layout(set = 1, binding = 1) uniform texture2D Textures[];
+layout(set = 1, binding = 1) uniform texture2D Textures[TEXTURE_COUNT];
 #ifdef IS_AREA
 #define TEXTURE(index) Textures[index] // One for the whole draw call
 #else

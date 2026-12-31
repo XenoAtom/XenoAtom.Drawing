@@ -10,7 +10,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// </summary>
 [TestClass]
 [TestCategory("Part5")]
-public sealed class PictureReserveTests
+internal sealed class PictureReserveTests
 {
     private const int Width = 160, Height = 120;
     private const int TopOfToolbar = 70;

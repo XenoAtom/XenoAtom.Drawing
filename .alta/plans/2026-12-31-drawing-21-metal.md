@@ -9,7 +9,7 @@ summary: XenoAtom.Drawing.Metal draws with Metal directly, through Pomme, withou
 
 Asked by the owner of the project on 2026-12-31, also for [issue 1](https://github.com/XenoAtom/XenoAtom.Drawing/issues/1). It replaces two decisions of the [overview](2026-12-25-drawing-00-overview.md): "No other GPU interface" and "there is no window support for macOS".
 
-Until the next release of Pomme, the project references `~/code/Pomme` as a project. Changes to Pomme are made by its own session. Two other models review the work at each milestone.
+The project references the packages of Pomme from NuGet. Changes to Pomme are made by its own session. Two other models review the work at each milestone.
 
 ## Decisions
 
@@ -31,14 +31,18 @@ Until the next release of Pomme, the project references `~/code/Pomme` as a proj
 - A command buffer of Metal is submitted once. The promise of `VulkanRenderer.Render`, that commands can be submitted again, does not exist here.
 - `MTLCommandBuffer`s run in the order of their commit on one queue. What the renderer submits by itself has to go to the queue of the caller, before the commands of the caller.
 
+- A texture of an `IOSurface` does not stop the pool of a decoder from writing the next frame into it. Only the `CVPixelBuffer` does, so a video keeps that until the GPU is done.
+- The compressed video formats with 10 bits (`&xv0` and others) have no public pixel format of Metal. Read as 16 bits, they give wrong colors, so they are refused. Those with 8 bits work.
+- Avalonia 12 imports an `IOSurfaceRef` as BGRA or RGBA without sRGB, and an `MTLSharedEvent`.
+
 ## Steps
 
 - [x] 1. Move the shared files into a folder of their own, with a neutral namespace. The tests, the benchmarks and the public API of Vulkan do not change.
-- [ ] 2. Shaders: a script in `eng/` that makes the MSL, and the test that it is current. The math must be as exact as with Vulkan, also where GLSL says `precise`.
-- [ ] 3. The device layer: buffers, textures, views, pipelines with function constants, transient memory, tokens, lost devices, timestamps.
-- [ ] 4. `MetalRenderer`: frames, bitmaps, surfaces, statistics, preparation, `Trim`.
-- [ ] 5. The tests of the Vulkan renderer also run with Metal. The pictures are compared with the same references.
-- [ ] 6. Surfaces of macOS, with tests that go through each kind, and a window in the Gallery.
+- [x] 2. Shaders: a script in `eng/` that makes the MSL, and the test that it is current. The math must be as exact as with Vulkan, also where GLSL says `precise`.
+- [x] 3. The device layer: buffers, textures, views, pipelines with function constants, transient memory, tokens, lost devices, timestamps.
+- [x] 4. `MetalRenderer`: frames, bitmaps, surfaces, statistics, preparation, `Trim`.
+- [x] 5. The tests of the Vulkan renderer also run with Metal. The pictures are compared with the same references.
+- [x] 6. Surfaces of macOS, with tests that go through each kind, and a window in the Gallery.
 - [ ] 7. Full speed: measure against Vulkan and Skia, then use what Metal has more (load and store actions, memoryless depth, reading the target in the shader instead of a copy).
 - [ ] 8. A frame allocates nothing, the validation of Metal finds nothing, NativeAOT without a warning, a long run.
 - [ ] 9. CI on macOS, docs, website, gallery.

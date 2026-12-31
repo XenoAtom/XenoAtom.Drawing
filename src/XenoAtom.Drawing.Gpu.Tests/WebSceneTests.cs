@@ -6,7 +6,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Draws the pages of the benchmarks as a web engine does: a small tree is recorded again in each frame, and the parts in it stay.</summary>
 [TestClass]
 [TestCategory("Part1")]
-public sealed class WebSceneTests
+internal sealed class WebSceneTests
 {
     private const int Width = Scene.Width / Scale;
     private const int Height = Scene.Height / Scale;

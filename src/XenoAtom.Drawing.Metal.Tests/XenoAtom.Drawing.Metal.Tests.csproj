@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>XenoAtom.Drawing.Gpu.Tests</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);METAL</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+      <_Parameter1>macos26.0</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MSTest" />
+    <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+    <Using Include="XenoAtom.Drawing.Metal" />
+    <Using Include="XenoAtom.Drawing.Metal.Graphics" />
+    <Using Include="XenoAtom.Drawing.Metal.MetalException" Alias="GraphicsException" />
+    <Using Include="XenoAtom.Drawing.Metal.MetalDeviceLostException" Alias="GraphicsDeviceLostException" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The tests of all backends -->
+    <Compile Include="..\XenoAtom.Drawing.Gpu.Tests\*.cs" LinkBase="Gpu" />
+    <EmbeddedResource Include="..\XenoAtom.Drawing.Gpu\Shaders\Image.glsl" LogicalName="Image.glsl" />
+
+    <!-- The hash of the shaders. -->
+    <Compile Include="..\..\eng\metal\ShaderSources.cs" Link="ShaderSources.cs" />
+    <AssemblyMetadata Include="ShaderFolder" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\XenoAtom.Drawing.Gpu\Shaders'))" />
+
+    <!-- What the shader does, in C#. -->
+    <Compile Include="..\XenoAtom.Drawing.Tests\Tiles\TileShader.cs" Link="TileShader.cs" />
+    <Compile Include="..\XenoAtom.Drawing.Tests\TestImages.cs" Link="TestImages.cs" />
+    <Compile Include="..\XenoAtom.Drawing.Tests\Pictures\PictureEquality.cs" Link="PictureEquality.cs" />
+    <Compile Include="..\..\samples\ReadPicture\PictureReplay.cs" Link="PictureReplay.cs" />
+    <Compile Include="..\XenoAtom.Drawing.Tests\Colors\ColorReference.cs" Link="ColorReference.cs" />
+    <Compile Include="..\XenoAtom.Drawing.Tests\Colors\OutputColorReference.cs" Link="OutputColorReference.cs" />
+    <Compile Include="..\XenoAtom.Drawing.Tests\Bitmaps\GainMapReference.cs" Link="GainMapReference.cs" />
+
+    <!-- The scenes of the benchmarks, without what draws them with Skia. -->
+    <Compile Include="..\XenoAtom.Drawing.Benchmarks\Scenes\**\*.cs" Exclude="..\XenoAtom.Drawing.Benchmarks\Scenes\SkiaCanvas.cs" LinkBase="Scenes" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\XenoAtom.Drawing.Metal\XenoAtom.Drawing.Metal.csproj" />
+    <ProjectReference Include="..\..\samples\Gallery\Gallery.csproj" />
+    <ProjectReference Include="..\XenoAtom.Drawing.Testing\XenoAtom.Drawing.Testing.csproj" />
+
+    <!-- Real fonts, to draw their glyphs. -->
+    <ProjectReference Include="..\XenoAtom.Drawing.Text\XenoAtom.Drawing.Text.csproj" />
+    <ProjectReference Include="..\XenoAtom.Drawing.Svg\XenoAtom.Drawing.Svg.csproj" />
+  </ItemGroup>
+</Project>

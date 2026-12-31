@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Tests the lists for the shaders. No GPU is needed.</summary>
 [TestClass]
 [TestCategory("Part1")]
-public sealed class FrameBuilderTests
+internal sealed class FrameBuilderTests
 {
     private static readonly Rect32 s_view = new(0, 0, 500, 400);
     private static readonly GradientStop[] s_stops = [new(0, Colors.Red), new(0.5, Colors.Lime), new(0.7, Colors.Teal), new(1, Colors.Blue)];

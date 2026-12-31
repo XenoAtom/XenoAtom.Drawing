@@ -4,7 +4,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Tests which tiles are kept, and that they are the right ones. No GPU is needed.</summary>
 [TestClass]
 [TestCategory("Part4")]
-public sealed class TileCacheTests
+internal sealed class TileCacheTests
 {
     private static readonly Rect32 s_view = new(0, 0, 1000, 800);
     private static readonly Matrix3x2F64 s_scale = Matrix3x2F64.CreateScale(1.5);

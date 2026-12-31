@@ -6,7 +6,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>What clips by a path do to a picture, and clips that hide what is inside of them.</summary>
 [TestClass]
 [TestCategory("Part6")]
-public sealed class PathClipRenderingTests
+internal sealed class PathClipRenderingTests
 {
     private const int Width = 160;
     private const int Height = 120;

@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Draws images that are larger than a texture. The renderers of these tests think that a texture has 256 pixels in each direction, or little memory.</summary>
 [TestClass]
 [TestCategory("Part5")]
-public sealed class LargeImageRenderingTests
+internal sealed class LargeImageRenderingTests
 {
     private const int Width = 64;
     private const int Height = 48;

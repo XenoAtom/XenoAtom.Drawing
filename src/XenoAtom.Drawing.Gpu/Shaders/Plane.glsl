@@ -25,7 +25,7 @@ layout(set = 0, binding = 6, std430) readonly buffer PlaneBuffer { PlanePaint Pl
 
 layout(set = 1, binding = 0) uniform sampler ImageSampler;
 #ifdef HAS_TEXTURE_ARRAY
-layout(set = 1, binding = 1) uniform texture2D Textures[];
+layout(set = 1, binding = 1) uniform texture2D Textures[TEXTURE_COUNT];
 #define TEXTURE(index) Textures[nonuniformEXT(index)]
 #else
 layout(set = 1, binding = 1) uniform texture2D Textures;

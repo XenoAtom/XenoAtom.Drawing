@@ -1,0 +1,77 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.ConstrainedExecution;
+using static Pomme.Metal;
+using static Pomme.ObjCRuntime;
+
+namespace XenoAtom.Drawing.Metal.Graphics;
+
+/// <summary>Reads what a texture of the application is.</summary>
+internal static class ExternalTexture
+{
+    /// <summary>Creates an object that keeps a texture until it is disposed or collected.</summary>
+    /// <exception cref="ArgumentNullException">The texture is null.</exception>
+    /// <exception cref="ArgumentException">The renderer does not know the format.</exception>
+    public static Texture Create(MTLTextureProtocol texture, string name) => new(texture, GetDescription(texture, name));
+
+    /// <summary>Gets the description of a texture.</summary>
+    /// <inheritdoc cref="Create" path="/exception" />
+    public static TextureDescription GetDescription(MTLTextureProtocol texture, string name)
+    {
+        if (texture.Handle == 0)
+        {
+            throw new ArgumentNullException(name);
+        }
+        var format = texture.PixelFormat();
+        if (FormatHelpers.FromMetal(format) is not { } known)
+        {
+            throw new ArgumentException($"A renderer has no use for a texture with the format {format}.", name);
+        }
+        var type = texture.TextureType();
+        var usage = texture.Usage();
+        return new()
+        {
+            Width = (uint)texture.Width(),
+            Height = (uint)texture.Height(),
+            Depth = (uint)texture.Depth(),
+            MipLevels = (uint)texture.MipmapLevelCount(),
+            ArrayLayers = (uint)texture.ArrayLength(),
+            Format = known,
+            Kind = type == MTLTextureType.MTLTextureType3D ? TextureKind.Texture3D : TextureKind.Texture2D,
+            SampleCount = texture.SampleCount() == 1 ? TextureSampleCount.Count1 : TextureSampleCount.Count4,
+            Usage = (Has(MTLTextureUsage.MTLTextureUsageShaderRead) ? TextureUsage.Sampled : 0)
+                | (Has(MTLTextureUsage.MTLTextureUsageRenderTarget) ? TextureUsage.RenderTarget : 0)
+                | (type is MTLTextureType.MTLTextureTypeCube or MTLTextureType.MTLTextureTypeCubeArray ? TextureUsage.Cubemap : 0),
+        };
+
+        // A texture of unknown usage can have all.
+        bool Has(MTLTextureUsage flag) => usage == MTLTextureUsage.MTLTextureUsageUnknown || (usage & flag) != 0;
+    }
+}
+
+/// <summary>Keeps an object of Objective-C for one of .NET that nobody has to dispose.</summary>
+internal sealed class NativeReference : CriticalFinalizerObject, IDisposable
+{
+    private nint _handle;
+
+    public NativeReference(nint handle) => _handle = objc_retain(new(handle)).Handle;
+
+    ~NativeReference() => Release();
+
+    public void Dispose()
+    {
+        Release();
+        GC.SuppressFinalize(this);
+    }
+
+    private void Release()
+    {
+        var handle = Interlocked.Exchange(ref _handle, 0);
+        if (handle != 0)
+        {
+            objc_release(new(handle));
+        }
+    }
+}

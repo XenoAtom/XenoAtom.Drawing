@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Compares gradients with their colors, computed with <see cref="double"/> for the middle of each pixel.</summary>
 [TestClass]
 [TestCategory("Part4")]
-public sealed class GradientRenderingTests
+internal sealed class GradientRenderingTests
 {
     private const int Width = 160;
     private const int Height = 120;

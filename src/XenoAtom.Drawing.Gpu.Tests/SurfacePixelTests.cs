@@ -7,7 +7,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 
 [TestClass]
 [TestCategory("Part5")]
-public sealed class SurfacePixelTests
+internal sealed class SurfacePixelTests
 {
     private static readonly Size32 s_size = new(23, 12);
     private static readonly Rect32 s_all = new(Point32.Zero, s_size);

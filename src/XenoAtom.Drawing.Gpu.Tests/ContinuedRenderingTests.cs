@@ -6,7 +6,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>A recording continues the last one. Only the rounding of the target may give away where it ended.</summary>
 [TestClass]
 [TestCategory("Part4")]
-public sealed class ContinuedRenderingTests
+internal sealed class ContinuedRenderingTests
 {
     private const int Width = 37;
     private const int Height = 23;
@@ -729,7 +729,7 @@ public sealed class ContinuedRenderingTests
         Assert.AreEqual(default(RenderResult), renderer.Render(commands, target.Framebuffer, picture, options));
         commands.End();
         renderer.Trim();
-        foreach (var color in new uint[] { 0xFFFFFF00, 0xFFFFFFFF })
+        foreach (var color in new uint[] { 0xFFFFFF00, 0xFFFFFFFF }[..GpuTarget.SubmitCount])
         {
             GpuTarget.Device.Submit(commands);
             var pixels = target.DrawOver<uint>(_ => { });

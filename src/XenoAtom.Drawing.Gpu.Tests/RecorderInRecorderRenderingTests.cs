@@ -11,7 +11,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// <summary>Draws recorders into others. <c>RecorderInRecorderTests</c> has each kind of content on its own.</summary>
 [TestClass]
 [TestCategory("Part4")]
-public sealed class RecorderInRecorderRenderingTests
+internal sealed class RecorderInRecorderRenderingTests
 {
     private const RandomSceneParts Parts = RandomSceneParts.All | RandomSceneParts.TextLooks | RandomSceneParts.FilterGraphs | RandomSceneParts.LayerBackdrops | RandomSceneParts.LayerSpaces
         | RandomSceneParts.PictureImages | RandomSceneParts.Slots;

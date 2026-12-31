@@ -517,8 +517,10 @@ internal sealed partial class FrameBuilder
         }
         return source switch
         {
-            TextureImage image when image.IsDisposed || image.Texture.Device != _device => GetFallback(image, nameof(TextureImage), image.IsDisposed),
-            VideoFrame { Textures: { Y: { } plane } textures } when textures.IsDisposed || plane.Target.Device != _device => GetFallback(source, nameof(VideoImage), textures.IsDisposed),
+            TextureImage image when image.IsDisposed || !GpuBackend.CanRead(_device, image.Texture) => GetFallback(image, nameof(TextureImage), image.IsDisposed),
+            VideoFrame { Textures: { Y: { } plane } textures } when textures.IsDisposed || !GpuBackend.CanRead(_device, plane.Target) => GetFallback(source, nameof(VideoImage), textures.IsDisposed),
+            TextureImage or VideoFrame => source,
+            { FallbackBitmap: { } fallback } => fallback, // It belongs to the renderer of another package, for Vulkan or for Metal
             _ => source,
         };
 

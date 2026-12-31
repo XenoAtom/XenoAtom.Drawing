@@ -7,7 +7,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 
 [TestClass]
 [TestCategory("Part3")]
-public sealed class CacheBudgetTests
+internal sealed class CacheBudgetTests
 {
     private static readonly Rect32 s_view = new(0, 0, 160, 112);
     private static readonly RenderOptions s_options = new() { Background = Colors.White };
@@ -67,7 +67,8 @@ public sealed class CacheBudgetTests
         var budget = (AtlasStore.IsSupported(GpuTarget.Device) ? 7L : 5L) << 20;
         using var target = new GpuTarget(s_view.Width, s_view.Height, hasDepth: true);
         using var renderer = new GpuRenderer(GpuTarget.Device, new CacheBudgets { Shapes = budget });
-        // Keep three recordings that read different buffers. The fourth buffer is current.
+        using var other = new GpuRenderer(GpuTarget.Device);
+        // Keep three recordings that read different buffers, and submit them at the end. The fourth buffer is current.
         using var first = GpuTarget.Device.CreateCommandBuffer();
         using var second = GpuTarget.Device.CreateCommandBuffer();
         using var third = GpuTarget.Device.CreateCommandBuffer();
@@ -76,13 +77,13 @@ public sealed class CacheBudgetTests
         for (var i = 0; i < recordings.Length; i++)
         {
             var picture = Triangle(40 + i * 30);
-            target.Record(recordings[i], commands => Draw(commands, picture));
-            expected[i] = target.Submit<Vector4>(recordings[i]);
+            expected[i] = target.Draw(commands => Draw(other, target, commands, picture));
+            target.Record(recordings[i], commands => Draw(renderer, target, commands, picture));
             renderer.ForgetTiles();
         }
         Assert.IsGreaterThan(budget, renderer.CachedShapeBytes);
         var fourth = Triangle(130);
-        target.Draw(commands => Draw(commands, fourth));
+        target.Draw(commands => Draw(renderer, target, commands, fourth));
         Assert.IsLessThanOrEqualTo(budget, renderer.CachedShapeBytes);
         Assert.IsGreaterThan(0, renderer.TileCount);
         for (var i = 0; i < recordings.Length; i++)
@@ -90,7 +91,7 @@ public sealed class CacheBudgetTests
             CollectionAssert.AreEqual(expected[i], target.Submit<Vector4>(recordings[i]));
         }
 
-        void Draw(CommandBuffer commands, Picture picture) => Assert.IsTrue(renderer.Render(commands, target.Framebuffer, picture, s_options).IsComplete);
+        static void Draw(GpuRenderer renderer, GpuTarget target, CommandBuffer commands, Picture picture) => Assert.IsTrue(renderer.Render(commands, target.Framebuffer, picture, s_options).IsComplete);
 
         static Picture Triangle(int right)
         {

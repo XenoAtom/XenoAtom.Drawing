@@ -9,7 +9,7 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 /// </summary>
 [TestClass]
 [TestCategory("Part1")]
-public sealed class ComparedStructTests
+internal sealed class ComparedStructTests
 {
     // Those of AreSame in FrameBuilder.Seamless.cs, and the points that GeometryPath compares. Who compares another one by its bytes adds it here.
     private static readonly Type[] s_types = [typeof(GpuInstance), typeof(GpuDraw), typeof(FrameBuilder.ClipState), typeof(GpuShape), typeof(PointF64)];
