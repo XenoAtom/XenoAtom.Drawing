@@ -3,9 +3,6 @@
 css/css-masking/clip-path-svg-content/clip-path-on-svg-005: 1.00 0.986 0.971: we do not know the name `-webkit-clip-path`, and `Omissions` does not say so. All browsers take it for `clip-path`.
 css/filter-effects/feGaussianBlur-edgeMode-duplicate: 1.00 0.718 0.487: we ignore `edgeMode` of a blur, and `Omissions` does not say so. Filter Effects 1 supports the test, but only WebKit draws it.
 css/filter-effects/feGaussianBlur-negative-deviation: 0.29 0.150 0.007: with one negative number of two, we blur in the other direction. Filter Effects 1 supports the test: a negative value disables the filter primitive.
-svg/geometry/reftests/circle-004: 1.00 0.984 0.969: we leave out a shape with `calc()` in an attribute, and `Omissions` does not say so. SVG 2 supports the test, and all browsers draw it.
-svg/geometry/reftests/ellipse-004: 1.00 0.977 0.955: we leave out a shape with `calc()` in an attribute, and `Omissions` does not say so. SVG 2 supports the test, and all browsers draw it.
-svg/geometry/reftests/rect-004: 1.00 0.982 0.964: we leave out a shape with `calc()` in an attribute, and `Omissions` does not say so. SVG 2 supports the test, and all browsers draw it.
 svg/painting/marker-007: 1.00 0.902 0.808: we leave out a `marker` that has `display="none"` itself. SVG 2 supports the test: it can still be referenced.
 svg/painting/reftests/marker-data-uri-reference: 1.00 0.989 0.978: we leave out a marker of another file, and `Omissions` does not say so, as it does for a paint.
 svg/painting/reftests/marker-external-reference: 1.00 0.989 0.978: we leave out a marker of another file, and `Omissions` does not say so, as it does for a paint.

@@ -63,6 +63,20 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
         return (size > 0 && double.IsFinite(size)) || SvgText.TryParseLength(text, around, around.FontSize, out size) && size >= 0;
     });
 
+    /// <summary>Gets the size of the font at the root of the file. In the root itself, a <c>font-size</c> has the usual size.</summary>
+    public double RootFontSize
+    {
+        get
+        {
+            var style = this;
+            for (; style.Element?.Parent is not null && style.Parent is { } around; style = around)
+            {
+                _context.Spend(1);
+            }
+            return style.FontSize;
+        }
+    }
+
     private double MediumFontSize => _context.Options.MediumFontSize;
 
     // The values around the root are those of a style with nothing in it

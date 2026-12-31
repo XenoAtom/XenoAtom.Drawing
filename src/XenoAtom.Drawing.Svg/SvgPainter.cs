@@ -203,12 +203,15 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
     }
 
     private static double GetStrokeWidth(SvgNode node, SvgStyle style)
-        => style.Get("stroke-width", 1.0, (string text, SvgStyle style, out double value) => SvgText.TryParseLength(text, style, SvgReader.GetDiagonal(node.Viewport), out value) && value >= 0);
+        => style.Get("stroke-width", 1.0, (string text, SvgStyle style, out double value) => TryParseWidth(text, style, SvgReader.GetDiagonal(node.Viewport), out value) && value >= 0);
+
+    // The lengths of a line can be numbers too, also calculated ones
+    private static bool TryParseWidth(string text, SvgStyle style, double whole, out double value) => SvgText.TryParseLength(text, style, whole, out value) || SvgText.TryParseNumber(text, style, out value);
 
     private Stroke GetStroke(SvgNode node, SvgStyle style, GeometryPath path)
     {
         var whole = SvgReader.GetDiagonal(node.Viewport);
-        bool TryParseLength(string text, SvgStyle style, out double value) => SvgText.TryParseLength(text, style, whole, out value);
+        bool TryParseLength(string text, SvgStyle style, out double value) => TryParseWidth(text, style, whole, out value);
         var dashes = style.Get("stroke-dasharray", [], (string text, SvgStyle style, out double[] values) =>
         {
             var parts = text == "none" ? [] : SvgText.SplitList(text);

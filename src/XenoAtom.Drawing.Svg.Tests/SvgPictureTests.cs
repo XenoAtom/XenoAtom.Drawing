@@ -183,7 +183,7 @@ public sealed class SvgPictureTests
     [DataRow("""<text>一</text>""", "a character that no font has")]
     [DataRow("""<rect width="9" height="9" clip-path="circle(4)"/>""", "a clip that is a shape of CSS, or in another file")]
     [DataRow("""<rect width="9" height="9" fill="url(other.svg#a)"/>""", "a paint in another file")]
-    [DataRow("""<rect width="9rem" height="9"/>""", "the unit 'rem'")]
+    [DataRow("""<rect width="9vw" height="9"/>""", "the unit 'vw'")]
     [DataRow("""<style>@media print { rect { fill: red } }</style>""", "the rule '@media' in a style sheet")]
     [DataRow("""<image width="9" height="9" href="data:image/png;base64,AAAA"/>""", "an image of a format that is not supported")]
     [DataRow("""<filter id="a"><feGaussianBlur in="BackgroundImage"/></filter><rect width="9" height="9" filter="url(#a)"/>""", "the input 'BackgroundImage' of a filter")]
