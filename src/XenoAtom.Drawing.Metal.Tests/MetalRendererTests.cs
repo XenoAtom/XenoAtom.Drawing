@@ -168,6 +168,12 @@ internal sealed unsafe class MetalRendererTests
     {
         using var application = new TestApplication();
         using var target = new TestTarget(MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB, Width, Height);
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 40_000; i++)
+        {
+            recorder.FillRect(RectF64.FromSize(i % Width, i / 7 % Height, 3, 3), Color.FromSrgb((byte)i, 90, 120));
+        }
+        var picture = recorder.Finish();
         var used = new List<ulong>();
         for (var i = 0; i < 24; i++)
         {
@@ -177,7 +183,7 @@ internal sealed unsafe class MetalRendererTests
                 using (var renderer = new MetalRenderer(application.Queue))
                 {
                     renderer.MeasuresGpuTime = renderer.CanMeasureGpuTime;
-                    renderer.Render(commands, target.Texture, CreatePicture(i % 3), new() { Background = Colors.White });
+                    renderer.Render(commands, target.Texture, picture, new() { Background = Colors.White });
                 }
                 if (isCommitted)
                 {
@@ -189,8 +195,8 @@ internal sealed unsafe class MetalRendererTests
             used.Add(GpuDevice.Instance.Native.CurrentAllocatedSize());
         }
 
-        // Metal frees some of it later. A renderer has more than 256 KB for a frame.
-        Assert.IsLessThan(used.Take(8).Max() + 8 * 128 * 1024, used.TakeLast(4).Min(), string.Join(", ", used));
+        // Metal frees some of it later, and the driver of a virtual Mac keeps 1 MB of its own (AppleParavirtDescriptorHeap) for each four renderers. This frame has 2 MB.
+        Assert.IsLessThan(used.Take(8).Max() + 8 * 1024 * 1024, used.TakeLast(4).Min(), string.Join(", ", used));
     }
 
     // Metal destroys a completed command buffer on a thread of its own. Nothing it needs may go before that ends, or the validation ends the process.
