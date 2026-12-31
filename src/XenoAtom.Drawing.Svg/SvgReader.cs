@@ -124,8 +124,8 @@ internal sealed partial class SvgReader : IDisposable
         return style;
     }
 
-    /// <summary>Gets the element with a name that a link has.</summary>
-    public SvgElement? Find(string id) => _ids.GetValueOrDefault(id);
+    /// <summary>Gets the element with a name that a link has. The letters of the name can be written as in an address, with <c>%</c>.</summary>
+    public SvgElement? Find(string id) => _ids.GetValueOrDefault(id) ?? (id.Contains('%') ? _ids.GetValueOrDefault(Uri.UnescapeDataString(id)) : null);
 
     /// <summary>Gets the element to which another one refers.</summary>
     public SvgElement? GetTarget(SvgElement element)

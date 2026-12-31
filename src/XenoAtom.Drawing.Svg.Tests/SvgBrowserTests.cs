@@ -441,4 +441,54 @@ public sealed class SvgBrowserTests
     [DataRow("<linearGradient id='g'><stop/></linearGradient><defs><rect id='a' width='9' height='9' fill='context-fill'/></defs><use href='#a' fill='url(#g)'/>", "'context-fill' of a gradient or a pattern")]
     public void ContextPaint_ThatIsMissing_IsTold(string content, string omission)
         => Assert.AreEqual(omission, string.Join(", ", SvgFile.GetOmissions(content)));
+
+    // The number that is not negative still counts
+    [TestMethod]
+    [DataRow("-4 -4", "0 0")]
+    [DataRow("4 -4", "4 0")]
+    [DataRow("-4 4", "0 4")]
+    [DataRow("-4", "0")]
+    public void Blur_WithANegativeNumber_IsWithoutIt(string negative, string expected)
+        => CollectionAssert.AreEqual(DrawBlur($"stdDeviation='{expected}'").Values, DrawBlur($"stdDeviation='{negative}'").Values);
+
+    // Only WebKit does it, as Filter Effects 1 asks
+    [TestMethod]
+    [DataRow("duplicate", 255)]
+    [DataRow("wrap", 255)]
+    [DataRow("none", 140)] // A bit more than the half, as it is the middle of a pixel
+    [DataRow("", 140)]
+    public void Blur_CanGoOnAtItsEdges(string mode, int alpha)
+        => Assert.AreEqual(alpha, DrawBlur($"stdDeviation='4' {(mode == "" ? "" : $"edgeMode='{mode}'")}")[20, 50].A, 3.0);
+
+    private static SvgFile.Pixels DrawBlur(string attributes)
+        => SvgFile.Draw($"<filter id='f' filterUnits='userSpaceOnUse' x='20' y='20' width='60' height='60'><feGaussianBlur {attributes}/></filter><rect x='20' y='20' width='60' height='60' filter='url(#f)'/>");
+
+    // The region of the filter cuts the image, and does not make it smaller
+    [TestMethod]
+    public void StepImage_KeepsItsSize()
+    {
+        const string image = "data:image/svg+xml,&lt;svg xmlns=&quot;http://www.w3.org/2000/svg&quot; width=&quot;100&quot; height=&quot;100&quot;>&lt;rect width=&quot;50&quot; height=&quot;100&quot; fill=&quot;lime&quot;/>&lt;/svg>";
+        var pixels = SvgFile.Draw($"<filter id='f' filterUnits='userSpaceOnUse' x='0' y='0' width='60' height='100'><feImage href='{image}' x='0' y='0' width='100' height='100'/></filter><rect width='100' height='100' filter='url(#f)'/>");
+        Assert.AreEqual("00ff00 00ff00 - -", $"{pixels.GetHex(5, 50)} {pixels.GetHex(45, 50)} {pixels.GetHex(55, 50)} {pixels.GetHex(65, 50)}");
+    }
+
+    [TestMethod]
+    [DataRow("a b", "<use href='#a%20b'/>")]
+    [DataRow("é", "<use href='#%C3%A9'/>")]
+    [DataRow("a%20b", "<use href='#a%20b'/>")]
+    [DataRow("100%", "<use href='#100%'/>")]
+    [DataRow("a b", "<rect width='100' height='100' fill='lime' clip-path='url(#c%20d)'/>")]
+    public void Link_CanBeEncoded(string id, string content)
+    {
+        var pixels = SvgFile.Draw($"<defs><rect id='{id}' width='60' height='100' fill='lime'/><clipPath id='c d'><rect width='60' height='100'/></clipPath></defs>{content}");
+        Assert.AreEqual("00ff00 -", $"{pixels.GetHex(50, 50)} {pixels.GetHex(70, 50)}");
+    }
+
+    [TestMethod]
+    [DataRow("<?xml-stylesheet href='a.css'?>", "a style sheet in another file")]
+    [DataRow("<?xml-stylesheet href='a.css' media='print'?>", "")]
+    [DataRow("<?xml-stylesheet href='a.xsl' type='text/xsl'?>", "")]
+    [DataRow("<?other href='a.css'?>", "")]
+    public void StyleSheet_OfAnotherFile_IsTold(string instruction, string omission)
+        => Assert.AreEqual(omission, string.Join(", ", SvgPicture.Parse($"<?xml version='1.0'?>{instruction}<svg xmlns='http://www.w3.org/2000/svg'/>").Omissions.ToArray().Select(item => item.Feature)));
 }
