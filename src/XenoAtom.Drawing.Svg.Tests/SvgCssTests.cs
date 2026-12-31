@@ -258,4 +258,62 @@ public sealed class SvgCssTests
     [TestMethod]
     public void TransformBox_WithTheLine_IsTold()
         => Assert.AreEqual("'transform-box: stroke-box'", string.Join(", ", SvgFile.GetOmissions("<rect width='9' height='9' stroke='red' style='transform-box:stroke-box;transform:scale(2)'/>")));
+
+    // The group is blue, which is what a color that is not valid leaves
+    [TestMethod]
+    [DataRow("hwb(120 0% 0%)", "00ff00")]
+    [DataRow("hwb(120 0 0)", "00ff00")]
+    [DataRow("HWB(120deg 80% 80%)", "808080")]
+    [DataRow("lab(50% 50% -50%)", "b043e4")]
+    [DataRow("lab(50 62.5 -62.5)", "b043e4")]
+    [DataRow("lab(150 0 0)", "ffffff")]
+    [DataRow("lch(50% 20% 0.25turn)", "847643")]
+    [DataRow("lch(50 -20 90)", "777777")]
+    [DataRow("oklab(50% 25% -25%)", "81459a")]
+    [DataRow("oklch(50% 25% 90)", "796006")]
+    [DataRow("oklch(0.5 none none)", "636363")]
+    [DataRow("oklch(0.7 0.4 150)", "00d600")]
+    [DataRow("color(display-p3 0 1 0)", "00ff00")]
+    [DataRow("color(srgb 50% 100% 0%)", "80ff00")]
+    [DataRow("color(srgb 2 -1 0.5)", "ff0080")]
+    [DataRow("color(srgb none 1 none)", "00ff00")]
+    [DataRow("COLOR(SRGB 0 1 0 / 1)", "00ff00")]
+    [DataRow("color(srgb-linear 0 0.5 0)", "00bc00")]
+    [DataRow("color(a98-rgb 0.3616266 0.5722774 0.4687185)", "339377")]
+    [DataRow("color(prophoto-rgb 0.3353498 0.4775274 0.4028578)", "339377")]
+    [DataRow("color(rec2020 0.4203502 0.5829114 0.5022449)", "339377")]
+    [DataRow("color(xyz 0.1515153 0.2298175 0.2108785)", "339377")]
+    [DataRow("color(xyz-d65 0.1515153 0.2298175 0.2108785)", "339377")]
+    [DataRow("color(xyz-d50 0.1534665 0.2285077 0.1606136)", "339377")]
+    [DataRow("rgb(calc(100 + 100) 0 0)", "c80000")]
+    [DataRow("rgb(calc(100 + 100), 0, min(3, 100))", "c80003")]
+    [DataRow("rgb(calc(50% + 10%) 0% 0%)", "990000")]
+    [DataRow("hsl(calc(60deg * 2) 100% calc(25% * 2))", "00ff00")]
+    [DataRow("hwb(120, 0%, 0%)", "0000ff")]
+    [DataRow("hwb(120 0%)", "0000ff")]
+    [DataRow("hwb(50% 0% 0%)", "0000ff")]
+    [DataRow("lab(50deg 0 0)", "0000ff")]
+    [DataRow("color(srgb 1)", "0000ff")]
+    [DataRow("color(srgb, 1, 1, 1)", "0000ff")]
+    [DataRow("color(srgb 1 1 1 1)", "0000ff")]
+    [DataRow("color(foo 0 1 0)", "0000ff")]
+    [DataRow("color(srgb 0 1 0 /)", "0000ff")]
+    public void Color_IsTheOneOfABrowser(string color, string expected)
+    {
+        var svg = SvgFile.Read($"<g fill='blue'><rect width='100' height='100' fill='{color}'/></g>");
+        var actual = SvgFile.Draw(svg)[50, 50];
+        var pixel = ColorRgba8.Parse("#" + expected);
+        Assert.IsTrue(Math.Abs(actual.R - pixel.R) <= 1 && Math.Abs(actual.G - pixel.G) <= 1 && Math.Abs(actual.B - pixel.B) <= 1 && actual.A == 255, $"{actual}, but {pixel}");
+        Assert.IsTrue(svg.Omissions.IsEmpty);
+    }
+
+    [TestMethod]
+    public void Color_CanHaveAnAlpha()
+        => Assert.AreEqual(128.0, SvgFile.Draw("<rect width='100' height='100' fill='oklch(0.5 0.1 90 / 50%)'/>")[50, 50].A, 1.0);
+
+    [TestMethod]
+    [DataRow("color-mix(in srgb, red, lime)", "a color as 'color-mix'")]
+    [DataRow("rgb(from lime r g b)", "a color that is made from another one")]
+    public void Color_ThatIsNotKnown_IsTold(string color, string omission)
+        => Assert.AreEqual(omission, string.Join(", ", SvgFile.GetOmissions($"<rect width='9' height='9' fill='{color}'/>")));
 }

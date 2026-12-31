@@ -414,7 +414,7 @@ internal static class SvgText
         }
     }
 
-    /// <summary>Reads a color of CSS, with <c>rgb</c>, <c>hsl</c> and <c>currentColor</c>.</summary>
+    /// <summary>Reads a color of CSS: a name, a number with <c>#</c>, a function, or <c>currentColor</c>.</summary>
     public static bool TryParseColor(string text, SvgStyle style, out Color color)
     {
         color = default;
@@ -430,67 +430,7 @@ internal static class SvgText
             color = bytes;
             return isKnown;
         }
-        if (!TryReadFunction(ref rest, out var name, out var values) || !rest.IsEmpty)
-        {
-            return false;
-        }
-
-        var isRgb = name.Equals("rgb", StringComparison.OrdinalIgnoreCase) || name.Equals("rgba", StringComparison.OrdinalIgnoreCase);
-        if (!isRgb && !name.Equals("hsl", StringComparison.OrdinalIgnoreCase) && !name.Equals("hsla", StringComparison.OrdinalIgnoreCase))
-        {
-            style.Omit($"a color as '{name}'");
-            return false;
-        }
-        Span<double> numbers = stackalloc double[4];
-        Span<bool> isPercentage = stackalloc bool[4];
-        var hasCommas = values.Contains(','); // The older way to write it, in which the parts have to be of one kind
-        var slash = values.IndexOf('/');
-        if (hasCommas && slash >= 0)
-        {
-            return false;
-        }
-        var count = 0;
-        foreach (var range in values.SplitAny(",/ \t\r\n\f"))
-        {
-            var part = values[range];
-            if (slash >= 0 && range.Start.Value == slash + 1 && count != 3)
-            {
-                return false;
-            }
-            if (part.IsEmpty)
-            {
-                continue;
-            }
-            if (count == 4)
-            {
-                return false;
-            }
-            isPercentage[count] = part.EndsWith('%');
-            if (!(part is "none" && !hasCommas) && !(count == 0 && !isRgb && TryParseAngle(part.ToString(), allowsNumber: true, out numbers[0]))
-                && !TryParseNumber(isPercentage[count] ? part[..^1] : part, out numbers[count]))
-            {
-                return false;
-            }
-            count++;
-        }
-        if (count < 3 || (!hasCommas && count == 4 != slash >= 0))
-        {
-            return false; // Without commas, the alpha comes after a slash
-        }
-
-        var alpha = (float)Math.Clamp(count == 3 ? 1 : isPercentage[3] ? numbers[3] / 100 : numbers[3], 0, 1);
-        if (isRgb && (!hasCommas || (isPercentage[0] == isPercentage[1] && isPercentage[0] == isPercentage[2])))
-        {
-            // Browsers round to whole bytes
-            color = Color.FromSrgb(ToByte(numbers[0], isPercentage[0]), ToByte(numbers[1], isPercentage[1]), ToByte(numbers[2], isPercentage[2])).WithAlpha(alpha);
-            return true;
-        }
-        if (!isRgb && !isPercentage[0] && (!hasCommas || (isPercentage[1] && isPercentage[2])))
-        {
-            color = Color.FromHsl(numbers[0] % 360, Math.Clamp(numbers[1] / 100, 0, 1), Math.Clamp(numbers[2] / 100, 0, 1), alpha);
-            return true;
-        }
-        return false;
+        return TryReadFunction(ref rest, out var name, out var values) && rest.IsEmpty && SvgColor.TryParse(name.ToString(), values, style, out color);
     }
 
     /// <summary>Reads an angle in degrees. Without a unit, it has to be allowed.</summary>
@@ -516,6 +456,4 @@ internal static class SvgText
         degrees = unit switch { "deg" => 1, "grad" => 0.9, "rad" => 180 / Math.PI, "turn" => 360, _ => 0 };
         return degrees != 0;
     }
-
-    private static byte ToByte(double value, bool isPercentage) => (byte)Math.Clamp(Math.Round(isPercentage ? value * 2.55 : value, MidpointRounding.AwayFromZero), 0, 255);
 }
