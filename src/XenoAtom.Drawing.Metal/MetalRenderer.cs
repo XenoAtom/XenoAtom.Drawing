@@ -581,7 +581,7 @@ public sealed class MetalRenderer : IDisposable
     }
 
     private static GraphicsAdapter GetAdapter(MTLDeviceProtocol device)
-        => device.SupportsFamily(MTLGPUFamily.MTLGPUFamilyApple7) ? GraphicsAdapter.Get(device) : throw new PlatformNotSupportedException("The renderer needs a GPU of Apple silicon.");
+        => GraphicsAdapter.IsSupported(device) ? GraphicsAdapter.Get(device) : throw new PlatformNotSupportedException("The renderer needs a GPU of Apple silicon.");
 
     // Checks the arguments, and makes the target look like one of the renderer.
     private Framebuffer Begin(MTLCommandBufferProtocol commands, MTLTextureProtocol target)

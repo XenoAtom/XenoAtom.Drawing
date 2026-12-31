@@ -25,6 +25,10 @@ internal sealed class GraphicsAdapter
         objc_retain(new(native.Handle));
         Native = native;
         Shaders = new(native);
+
+        // Metal allows 128 textures. The GPU of a virtual Mac belongs to an older family with 96, so it has a smaller array.
+        var maxTextures = native.SupportsFamily(MTLGPUFamily.MTLGPUFamilyApple6) ? 128u : 96u;
+        var arrayTextures = Math.Min(Gpu.CompiledShaders.ArrayTextures, maxTextures - BindingTable.FirstArrayTexture);
         var maxSize = native.SupportsFamily(MTLGPUFamily.MTLGPUFamilyApple10) ? 32768u : 16384u;
         Limits = new()
         {
@@ -32,9 +36,9 @@ internal sealed class GraphicsAdapter
             MaxTextureSize = maxSize,
             MaxRenderTargetSize = maxSize,
 
-            // The atlas, a target that a shader reads, and the array: see ImageArray. Metal itself allows 128.
-            MaxTexturesPerStage = Gpu.CompiledShaders.ArrayTextures + 2,
-            MaxTexturesPerPipeline = Gpu.CompiledShaders.ArrayTextures + 2,
+            // The atlas, a target that a shader reads, and the array: see ImageArray.
+            MaxTexturesPerStage = arrayTextures + 2,
+            MaxTexturesPerPipeline = arrayTextures + 2,
             MaxResourcesPerStage = uint.MaxValue,
         };
     }
@@ -56,6 +60,9 @@ internal sealed class GraphicsAdapter
             return Native.Name().ToString();
         }
     }
+
+    /// <summary>Gets whether the renderer can use a device: a GPU of Apple silicon, or the one of a virtual Mac on it.</summary>
+    public static bool IsSupported(MTLDeviceProtocol device) => device.SupportsFamily(MTLGPUFamily.MTLGPUFamilyApple5) && device.SupportsFamily(MTLGPUFamily.MTLGPUFamilyMac2);
 
     /// <summary>Gets the adapter of a device.</summary>
     public static GraphicsAdapter Get(MTLDeviceProtocol device)

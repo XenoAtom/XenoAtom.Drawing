@@ -18,7 +18,7 @@ internal sealed unsafe class BindingTable
     public const int ConstantsIndex = 10;
 
     private const int TextureOfSet2 = 10;
-    private const int FirstArrayTexture = 16;
+    public const int FirstArrayTexture = 16;
     private const int MaxPlaces = 11;
 
     private readonly Place[] _buffers = new Place[MaxPlaces];

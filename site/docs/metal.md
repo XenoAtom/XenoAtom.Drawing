@@ -18,7 +18,7 @@ renderer
     .Save("metal.png");
 ```
 
-You need `XenoAtom.Drawing.Metal`, a Mac with Apple silicon, and macOS 26 or later. There is no driver to install.
+You need `XenoAtom.Drawing.Metal`, a Mac with Apple silicon, and macOS 26 or later. There is no driver to install. A virtual Mac on such a computer works too, as in many CI services, but it cannot measure GPU times.
 
 | Your program | Take |
 | :--- | :--- |

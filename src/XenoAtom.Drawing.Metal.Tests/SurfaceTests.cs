@@ -453,8 +453,7 @@ internal sealed unsafe partial class SurfaceTests
         Assert.ThrowsExactly<ArgumentNullException>(() => video.SetPixelBuffer(default, buffer.Native));
         Assert.ThrowsExactly<ArgumentNullException>(() => video.SetPixelBuffer(Native, default));
         Assert.ThrowsExactly<ArgumentNullException>(() => video.CanShow(default));
-        using var compressed = new PixelBuffer(GetCode("&xv0"));
-        foreach (var other in new[] { alpha, full, colors, packed, compressed, small, memory })
+        foreach (var other in new[] { alpha, full, colors, packed, small, memory })
         {
             Assert.ThrowsExactly<ArgumentException>(() => video.SetPixelBuffer(Native, other.Native));
             Assert.AreEqual(1, other.RetainCount);
@@ -472,6 +471,16 @@ internal sealed unsafe partial class SurfaceTests
         Assert.ThrowsExactly<ArgumentException>(() => new SurfaceTexture(Native, buffer.Native));
         Assert.ThrowsExactly<ArgumentException>(() => new SurfaceTexture(Native, memoryColors.Native));
         Assert.ThrowsExactly<ArgumentException>(() => new SurfaceTexture(Native, CVPixelBufferGetIOSurface(buffer.Native)));
+    }
+
+    [TestMethod]
+    public void AVideo_DoesNotShowACompressedBufferOfAnotherFormat()
+    {
+        using var buffer = new PixelBuffer(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
+        using var compressed = new PixelBuffer(GetCode("&xv0"));
+        var video = VideoImage.FromPixelBuffer(Native, buffer.Native);
+        Assert.ThrowsExactly<ArgumentException>(() => video.SetPixelBuffer(Native, compressed.Native));
+        Assert.AreEqual(1, compressed.RetainCount);
     }
 
     // Four columns and two rows
@@ -567,9 +576,14 @@ internal sealed unsafe partial class SurfaceTests
                 CFDictionarySetValue(attributes, (void*)kCVPixelBufferIOSurfacePropertiesKey.Handle, (void*)empty.Handle);
             }
             CVBufferRef buffer;
-            Assert.AreEqual(0, CVPixelBufferCreate(default, (nuint)width, Height, format, new(attributes.Handle), &buffer));
+            var result = CVPixelBufferCreate(default, (nuint)width, Height, format, new(attributes.Handle), &buffer);
             CFRelease((void*)attributes.Handle);
             CFRelease((void*)empty.Handle);
+            if (result == kCVReturnInvalidPixelFormat && (char)(format >> 24) is '&' or '-')
+            {
+                Assert.Inconclusive("A virtual Mac has no compressed surfaces.");
+            }
+            Assert.AreEqual(0, result);
             Native = buffer;
         }
 

@@ -124,8 +124,12 @@ internal sealed unsafe class MetalRendererTests
         using var other = new TestTarget(MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB, Width, Height);
         var targets = new TestTarget[4];
         var late = new MTLCommandBufferProtocol[targets.Length];
-        using (var renderer = new MetalRenderer(application.Queue) { MeasuresGpuTime = measuresGpuTime })
+        using (var renderer = new MetalRenderer(application.Queue))
         {
+            if (measuresGpuTime)
+            {
+                MeasureGpuTime(renderer);
+            }
             for (var i = 0; i < targets.Length; i++)
             {
                 targets[i] = new TestTarget(MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB, Width, Height);
@@ -170,8 +174,9 @@ internal sealed unsafe class MetalRendererTests
             using (new AutoreleasePool())
             {
                 var commands = hasUnretainedReferences ? application.Queue.CommandBufferWithUnretainedReferences() : application.Queue.CommandBuffer();
-                using (var renderer = new MetalRenderer(application.Queue) { MeasuresGpuTime = true })
+                using (var renderer = new MetalRenderer(application.Queue))
                 {
+                    renderer.MeasuresGpuTime = renderer.CanMeasureGpuTime;
                     renderer.Render(commands, target.Texture, CreatePicture(i % 3), new() { Background = Colors.White });
                 }
                 if (isCommitted)
@@ -193,7 +198,8 @@ internal sealed unsafe class MetalRendererTests
     public void TargetsThatAreDisposedAfterTheCommit_OutliveTheCommandBuffer()
     {
         using var application = new TestApplication();
-        using var renderer = new MetalRenderer(application.Queue) { MeasuresGpuTime = true };
+        using var renderer = new MetalRenderer(application.Queue);
+        MeasureGpuTime(renderer);
         var picture = CreatePicture(1);
         var times = new GpuFrameTime[1];
         for (var i = 0; i < 3000; i++)
@@ -307,7 +313,8 @@ internal sealed unsafe class MetalRendererTests
     public void GpuTimes_FitIntoThoseOfTheCommandBuffer(bool hasDraws)
     {
         using var application = new TestApplication();
-        using var renderer = new MetalRenderer(application.Queue) { MeasuresGpuTime = true };
+        using var renderer = new MetalRenderer(application.Queue);
+        MeasureGpuTime(renderer);
         using var target = new TestTarget(MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB, Width * 8, Height * 8);
         var picture = hasDraws ? CreatePicture(1) : new PictureRecorder().Finish();
         var times = new GpuFrameTime[1];
@@ -479,6 +486,15 @@ internal sealed unsafe class MetalRendererTests
     }
 
     // Shapes, curves, a gradient and a layer with a blur.
+    private static void MeasureGpuTime(MetalRenderer renderer)
+    {
+        if (!renderer.CanMeasureGpuTime)
+        {
+            Assert.Inconclusive("The GPU of a virtual Mac cannot measure times.");
+        }
+        renderer.MeasuresGpuTime = true;
+    }
+
     private static Picture CreatePicture(int seed)
     {
         var random = new Random(seed);

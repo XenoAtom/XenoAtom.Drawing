@@ -28,7 +28,7 @@ internal static partial class GpuDevice
                     using var pool = new AutoreleasePool();
                     _ = CoreGraphics.CGMainDisplayID();
                     var device = MTLCreateSystemDefaultDevice();
-                    if (device.Handle == 0 || !device.SupportsFamily(MTLGPUFamily.MTLGPUFamilyApple7))
+                    if (device.Handle == 0 || !GraphicsAdapter.IsSupported(device))
                     {
                         throw new PlatformNotSupportedException("The computer has no GPU of Apple silicon.");
                     }
