@@ -111,7 +111,7 @@ public readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormatt
     public RectF64 Rect => _rect;
 
     /// <summary>Gets whether the rectangle and all corner radii are finite: neither infinite nor <c>NaN</c>.</summary>
-    public bool IsFinite => _rect.IsFinite;
+    public bool IsFinite => _rect.IsFinite && _topLeft.IsFinite && _topRight.IsFinite && _bottomRight.IsFinite && _bottomLeft.IsFinite;
 
     /// <summary>Gets the horizontal and the vertical radius at the top left.</summary>
     public SizeF64 TopLeftRadius => _topLeft;

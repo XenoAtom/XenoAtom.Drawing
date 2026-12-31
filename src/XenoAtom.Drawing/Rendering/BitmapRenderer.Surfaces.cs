@@ -80,7 +80,7 @@ public sealed partial class BitmapRenderer
             }
             if (_shared.Images.TryGetLockedTarget(out var lockedTarget))
             {
-                return Complete(DrawSurfaceTarget(lockedTarget, bitmap.IsEncodedFloat, content, frame, all, options, out var lockedChanges, markChanges: true));
+                return Complete(DrawSurfaceTarget(lockedTarget, bitmap.IsEncodedFloat, content, frame, all, options, out _, markChanges: true));
             }
             var writer = bitmap.LockWrite();
             var changes = Rect32.Empty;

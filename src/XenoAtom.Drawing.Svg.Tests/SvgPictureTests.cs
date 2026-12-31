@@ -319,5 +319,10 @@ public sealed class SvgPictureTests
         Assert.IsFalse(SvgPicture.TryParse("<not-svg/>"u8, out var badBytes, out var badByteError));
         Assert.IsNull(badBytes);
         Assert.IsNotNull(badByteError);
+
+        // Overload resolution priority disambiguates default/empty literals to ReadOnlySpan<char>.
+        Assert.IsFalse(SvgPicture.TryParse(default, out var defaultPicture, out var defaultError));
+        Assert.IsNull(defaultPicture);
+        Assert.IsNotNull(defaultError);
     }
 }

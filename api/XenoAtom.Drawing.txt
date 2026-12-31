@@ -55,6 +55,7 @@ sealed class Bitmap : ImageSource
   Task SaveAsync(Stream stream, BitmapEncodeOptions options, CancellationToken cancellationToken = default)
   Task SaveAsync(string path, BitmapEncodeOptions options, CancellationToken cancellationToken = default)
   Task SaveAsync(string path, CancellationToken cancellationToken = default)
+  override string ToString()
   static bool TryDecode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, [NotNullWhen(true)] out Bitmap? bitmap, [NotNullWhen(false)] out BitmapDecodeError? error, CancellationToken cancellationToken = default)
   static bool TryDecode(ReadOnlySpan<byte> data, [NotNullWhen(true)] out Bitmap? bitmap, [NotNullWhen(false)] out BitmapDecodeError? error, CancellationToken cancellationToken = default)
   Bitmap WithPeakLuminance(double? peakLuminance)
@@ -231,6 +232,7 @@ readonly struct ClipShape : IEquatable<ClipShape>
   GeometryPath? Path { get; }
   Matrix3x2F64 Transform { get; init; }
   bool Equals(ClipShape other)
+  override bool Equals(object? obj)
   static bool operator ==(in ClipShape left, in ClipShape right)
   static bool operator !=(in ClipShape left, in ClipShape right)
 
@@ -282,6 +284,7 @@ readonly struct ColorMatrix : IEquatable<ColorMatrix>
   static ColorMatrix CreateSaturation(double amount)
   static ColorMatrix CreateSepia(double amount)
   bool Equals(ColorMatrix other)
+  override bool Equals(object? obj)
   static bool operator ==(in ColorMatrix left, in ColorMatrix right)
   static bool operator !=(in ColorMatrix left, in ColorMatrix right)
 
@@ -299,8 +302,10 @@ sealed class ColorProfile : IEquatable<ColorProfile> // only the library creates
   string Name { get; }
   static ColorProfile Srgb { get; }
   bool Equals(ColorProfile? other)
+  override bool Equals([NotNullWhen(true)] object? obj)
   static ColorProfile FromCicp(int primaries, int transfer)
   static ColorProfile FromIcc(ReadOnlySpan<byte> data)
+  override string ToString()
   static bool operator ==(ColorProfile? left, ColorProfile? right)
   static bool operator !=(ColorProfile? left, ColorProfile? right)
 
@@ -421,6 +426,7 @@ sealed class GainMapImage : ImageSource
   static Task<GainMapImage> LoadAsync(Stream stream, CancellationToken cancellationToken = default)
   static Task<GainMapImage> LoadAsync(string path, BitmapDecodeOptions options, CancellationToken cancellationToken = default)
   static Task<GainMapImage> LoadAsync(string path, CancellationToken cancellationToken = default)
+  override string ToString()
   static bool TryDecode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, [NotNullWhen(true)] out GainMapImage? image, [NotNullWhen(false)] out BitmapDecodeError? error, CancellationToken cancellationToken = default)
   static bool TryDecode(ReadOnlySpan<byte> data, [NotNullWhen(true)] out GainMapImage? image, [NotNullWhen(false)] out BitmapDecodeError? error, CancellationToken cancellationToken = default)
 
@@ -493,6 +499,7 @@ sealed class ImageSlot : ImageSource
   ImageSource? GetContent(out Rect32 validArea)
   void SetContent(ImageSource? content)
   void SetContent(ImageSource? content, Rect32 validArea)
+  override string ToString()
 
 abstract class ImageSource // only the library derives from it
   abstract Size32 Size { get; }
@@ -624,6 +631,7 @@ sealed class PictureImage : ImageSource
   RectF64 Area { get; }
   BlendSpace? BlendSpace { get; init; }
   Picture Picture { get; }
+  override string ToString()
 
 enum PictureItemKind
   None
@@ -815,6 +823,7 @@ readonly struct PixelArea : IEquatable<PixelArea>
   Rect32 this[int index] { get; }
   bool Equals(PixelArea other)
   PixelArea Intersect(Rect32 rect)
+  override string ToString()
   PixelArea Union(Rect32 rect)
   PixelArea Union(in PixelArea other)
   static bool operator ==(in PixelArea left, in PixelArea right)
@@ -1024,6 +1033,7 @@ sealed class WritableBitmap : ImageSource
   WritableBitmap.Writer LockWrite(Rect32 area)
   Bitmap Snapshot()
   Bitmap ToBitmap()
+  override string ToString()
   void Write(Rect32 area, ReadOnlySpan<byte> pixels, int stride)
 
 ref struct WritableBitmap.Reader : IDisposable

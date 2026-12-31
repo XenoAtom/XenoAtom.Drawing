@@ -312,11 +312,12 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         }
         else if (image.IsDirect)
         {
+            var replacement = new LiveImage(bitmap, Cancellation) { LastUse = _clock.Use(image.LastUse) };
             if (image.HasCachedPixels)
             {
                 RemovedCount++;
             }
-            _images[bitmap.Id] = new(bitmap, Cancellation) { LastUse = _clock.Use(image.LastUse) };
+            _images[bitmap.Id] = replacement;
         }
         else if (image.LastUse.Frame != _clock.Frame)
         {
@@ -388,8 +389,9 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
             }
             else if (!image.IsDirect)
             {
+                var replacement = LiveImage.CreateDirect(bitmap);
                 RemovedCount++;
-                image = LiveImage.CreateDirect(bitmap);
+                image = replacement;
                 _images[bitmap.Id] = image;
             }
             image.BindDirect(bitmap, revision);

@@ -26,6 +26,9 @@ public sealed class GeometryConsistencyTests
         Assert.IsTrue(new RoundedRectF64(new RectF64(0, 0, 10, 10), 2).IsFinite);
         Assert.IsFalse(new RoundedRectF64(new RectF64(double.NaN, 0, 10, 10), 2).IsFinite);
         Assert.IsFalse(new RoundedRectF64(new RectF64(0, 0, double.PositiveInfinity, 10), 2).IsFinite);
+        // Finite edges whose width/height overflows double.MaxValue allow infinite corner radii in the uniform-radius ctor.
+        Assert.IsFalse(new RoundedRectF64(new RectF64(-double.MaxValue, 0, double.MaxValue, 10), new SizeF64(double.PositiveInfinity, 1)).IsFinite);
+        Assert.IsFalse(new RoundedRectF64(new RectF64(-1e308, -1e308, 1e308, 1e308), new SizeF64(double.PositiveInfinity, double.PositiveInfinity)).IsFinite);
     }
 
     [TestMethod]

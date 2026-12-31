@@ -822,6 +822,10 @@ public class PipelineSetTests
         pipelines.IsFailing = static _ => false;
         Assert.AreEqual(Vector4.One, target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default))[0]);
         Assert.IsTrue(renderer.PrepareAsync(picture).Wait(s_timeout));
+        using var canceled = new CancellationTokenSource();
+        canceled.Cancel();
+        var canceledTask = renderer.PrepareAsync(picture, canceled.Token);
+        Assert.IsTrue(canceledTask.IsCanceled);
         renderer.Dispose();
         Assert.ThrowsExactly<ObjectDisposedException>(() => _ = renderer.PrepareAsync(picture));
     }

@@ -8,6 +8,7 @@
 namespace XenoAtom.Drawing.Svg
 
 readonly record struct SvgOmission(string Feature, int Line)
+  override string ToString()
 
 sealed class SvgOptions
   SvgOptions()
@@ -31,12 +32,12 @@ sealed class SvgPicture // only the library creates one
   static SvgPicture Load(string path, SvgOptions options)
   static SvgPicture Parse(ReadOnlySpan<byte> data)
   static SvgPicture Parse(ReadOnlySpan<byte> data, SvgOptions options)
-  static SvgPicture Parse(ReadOnlySpan<char> text)
-  static SvgPicture Parse(ReadOnlySpan<char> text, SvgOptions options)
+  [OverloadResolutionPriority(1)] static SvgPicture Parse(ReadOnlySpan<char> text)
+  [OverloadResolutionPriority(1)] static SvgPicture Parse(ReadOnlySpan<char> text, SvgOptions options)
   static bool TryParse(ReadOnlySpan<byte> data, SvgOptions options, [NotNullWhen(true)] out SvgPicture? picture, [NotNullWhen(false)] out string? error)
   static bool TryParse(ReadOnlySpan<byte> data, [NotNullWhen(true)] out SvgPicture? picture, [NotNullWhen(false)] out string? error)
-  static bool TryParse(ReadOnlySpan<char> text, SvgOptions options, [NotNullWhen(true)] out SvgPicture? picture, [NotNullWhen(false)] out string? error)
-  static bool TryParse(ReadOnlySpan<char> text, [NotNullWhen(true)] out SvgPicture? picture, [NotNullWhen(false)] out string? error)
+  [OverloadResolutionPriority(1)] static bool TryParse(ReadOnlySpan<char> text, SvgOptions options, [NotNullWhen(true)] out SvgPicture? picture, [NotNullWhen(false)] out string? error)
+  [OverloadResolutionPriority(1)] static bool TryParse(ReadOnlySpan<char> text, [NotNullWhen(true)] out SvgPicture? picture, [NotNullWhen(false)] out string? error)
 
 // Types of other packages in this API
 //   XenoAtom.Drawing: ImageSource, Picture

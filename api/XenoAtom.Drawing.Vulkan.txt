@@ -19,6 +19,7 @@ sealed class TextureImage : ImageSource
   TextureView? View { get; }
   void Invalidate()
   void Invalidate(Rect32 area)
+  override string ToString()
 
 sealed class VideoImage : ImageSource
   VideoImage(Size32 planeSize, Rect32 visibleArea, in VideoFormat format)
@@ -30,6 +31,7 @@ sealed class VideoImage : ImageSource
   Rect32 VisibleArea { get; }
   void SetPlanes(in VideoPlanes planes)
   void SetTextures(in VideoTextures textures)
+  override string ToString()
 
 readonly record struct VideoTextures
   VideoTextures(TextureView y, TextureView u, TextureView v)

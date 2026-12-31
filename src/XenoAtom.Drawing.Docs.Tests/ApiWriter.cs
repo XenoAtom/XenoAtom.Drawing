@@ -227,8 +227,33 @@ internal sealed class ApiWriter
                 return true;
         }
 
-        static bool IsNews(ISymbol member, ISymbol overridden, ITypeSymbol type, ITypeSymbol overriddenType)
-            => member.IsSealed && !member.ContainingType.IsSealed || member.IsAbstract || !IsVisible(overridden) || !SymbolEqualityComparer.Default.Equals(type, overriddenType);
+        bool IsNews(ISymbol member, ISymbol overridden, ITypeSymbol type, ITypeSymbol overriddenType)
+        {
+            if (member.IsSealed && !member.ContainingType.IsSealed || member.IsAbstract || !IsVisible(overridden) || !SymbolEqualityComparer.IncludeNullability.Equals(type, overriddenType))
+            {
+                return true;
+            }
+            if (Attributes(member) != Attributes(overridden))
+            {
+                return true;
+            }
+            if (member is IMethodSymbol method && overridden is IMethodSymbol overriddenMethod)
+            {
+                if (Attributes(method.GetReturnTypeAttributes(), "return: ") != Attributes(overriddenMethod.GetReturnTypeAttributes(), "return: ")
+                    || Signature(method, method.TypeParameters) != Signature(overriddenMethod, overriddenMethod.TypeParameters))
+                {
+                    return true;
+                }
+            }
+            else if (member is IPropertySymbol property && overridden is IPropertySymbol overriddenProperty && property.IsIndexer)
+            {
+                if (string.Join(", ", property.Parameters.Select(Parameter)) != string.Join(", ", overriddenProperty.Parameters.Select(Parameter)))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     private static bool IsPlainRecordProperty(IPropertySymbol property)

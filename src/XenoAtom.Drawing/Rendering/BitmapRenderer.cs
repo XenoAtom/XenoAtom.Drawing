@@ -34,8 +34,8 @@ namespace XenoAtom.Drawing;
 /// whole part does not count. A picture is also drawn only up to its first 4,194,304 commands. The ones of a picture that it draws count each time.
 /// </para>
 /// <para>
-/// A <see cref="WritableBitmap"/> in a picture is copied before anything is drawn, and later only what has changed in it. So a picture can also be
-/// drawn into a bitmap that it shows. The renderer keeps the copies, and the smaller levels of images that are drawn below 0.71 of their size: a third more memory for
+/// By default, a <see cref="WritableBitmap"/> in a picture is copied before anything is drawn, and later only what has changed in it. So a picture can also be
+/// drawn into a bitmap that it shows. Set <see cref="ReadsWritableBitmapsDirectly"/> to read its pixels directly under its lock instead. The renderer keeps any copies, and the smaller levels of images that are drawn below 0.71 of their size: a third more memory for
 /// most formats. The ones of a <see cref="Bitmap"/> live as long as the bitmap, and all renderers share them.
 /// </para>
 /// <para>
@@ -65,6 +65,7 @@ public sealed partial class BitmapRenderer
     private ListUse _listUse;
     private OutputPlan? _outputPlan;
     private bool _readsWritableBitmapsDirectly;
+    private bool _isRendering;
 
     // Tests cancel at each check in turn.
     internal Action? OnCancellationCheck { set => _shared.OnCancellationCheck = value; }
@@ -122,31 +123,39 @@ public sealed partial class BitmapRenderer
     }
 
     /// <summary>
-    /// Gets or sets whether each frame reads the pixels of a <see cref="WritableBitmap"/> directly while holding its read lock, instead of copying them.
+    /// Gets or sets whether each frame reads the pixels of a <see cref="WritableBitmap"/> directly while holding its lock, instead of copying them.
     /// At first, this is <see langword="false"/>.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// By default, the renderer copies every <see cref="WritableBitmap"/> before drawing and keeps that copy between frames, so writers on other threads wait
+    /// By default, the renderer copies every <see cref="WritableBitmap"/> before drawing and keeps that copy between frames, so other threads wait
     /// only for the copy. Enable this when the caller already keeps large bitmaps in memory (such as off-screen buffers composited at 1:1 into a display) and
     /// wants to avoid keeping a second full copy of their pixels.
     /// </para>
     /// <para>
     /// Output pixels are identical byte for byte. All referenced bitmaps (and the target when it is a <see cref="WritableBitmap"/>) are locked in a fixed global
-    /// order so concurrent renderers never deadlock. When a picture draws into a <see cref="WritableBitmap"/> that it also shows, that target bitmap is still
+    /// order so concurrent renderers never deadlock with each other. When a picture draws into a <see cref="WritableBitmap"/> that it also shows, that target bitmap is still
     /// copied so the renderer never reads while writing it. Reduced levels for bitmaps drawn smaller are allocated lazily only when needed, and
     /// <see cref="RenderStatistics.ImageCache"/> reports only memory owned by the renderer.
     /// </para>
     /// <para>
-    /// Do not enable this when writers on other threads must not wait until the entire frame finishes, or when frames are slow. <c>VulkanRenderer</c> always
-    /// uploads bitmaps to its own GPU textures and does not have this option. <see cref="Trim"/> preserves this setting.
+    /// A <see cref="WritableBitmap"/> lock is mutually exclusive: while a direct-read frame runs, both writers and other readers (such as <see cref="WritableBitmap.LockRead"/>,
+    /// <see cref="WritableBitmap.Snapshot"/>, or another renderer) on other threads wait until the frame finishes. Do not enable this when other threads cannot wait for a full
+    /// frame, when frames are slow, or when another thread holds locks on multiple <see cref="WritableBitmap"/> instances at once (which can invert the renderer's internal lock order).
+    /// Callbacks invoked during rendering (such as a custom <see cref="GlyphSource"/>) must not lock any <see cref="WritableBitmap"/> used by the frame.
+    /// <c>VulkanRenderer</c> always uploads bitmaps to its own GPU textures and does not have this option. <see cref="Trim"/> preserves this setting.
     /// </para>
     /// </remarks>
+    /// <exception cref="InvalidOperationException">Changed while the renderer is drawing a frame.</exception>
     public bool ReadsWritableBitmapsDirectly
     {
         get => _readsWritableBitmapsDirectly;
         set
         {
+            if (_isRendering)
+            {
+                throw new InvalidOperationException("ReadsWritableBitmapsDirectly cannot be changed while drawing a frame.");
+            }
             _readsWritableBitmapsDirectly = value;
             _shared.ReadsWritableBitmapsDirectly = value;
         }
@@ -156,9 +165,19 @@ public sealed partial class BitmapRenderer
     /// <remarks>
     /// Call it when nothing will be drawn for a while, or when the system asks for memory. A renderer only looks for old things when it draws, so without this
     /// call, it keeps what the last frames had. Complete frames at full quality have the same pixels after a trim. The next frame takes as long as a first one.
-    /// The garbage collector frees the memory when it runs next. <see cref="MaxThreads"/> stays.
+    /// The garbage collector frees the memory when it runs next. <see cref="MaxThreads"/> and <see cref="ReadsWritableBitmapsDirectly"/> stay.
     /// </remarks>
+    /// <exception cref="InvalidOperationException">Called while the renderer is drawing a frame.</exception>
     public void Trim()
+    {
+        if (_isRendering)
+        {
+            throw new InvalidOperationException("The renderer cannot be trimmed while drawing a frame.");
+        }
+        TrimCore();
+    }
+
+    private void TrimCore()
     {
         // A thread that comes too late to help can still have the old objects, so they are not changed.
         _removals = Removals + new CacheRemovals(_shared.Images.EntryCount, _shared.Paintings.Count + GlyphCounts.Kept, CachedLayerBytes > 0 ? 1 : 0);
@@ -456,7 +475,7 @@ public sealed partial class BitmapRenderer
     {
         if (_listUse.EndFrame(_shared.TakeListSize(), extent))
         {
-            Trim();
+            TrimCore();
             return;
         }
         if (_budgets.Images is { } images)

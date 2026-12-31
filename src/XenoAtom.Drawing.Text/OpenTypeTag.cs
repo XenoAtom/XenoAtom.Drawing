@@ -32,12 +32,12 @@ public readonly struct OpenTypeTag : IEquatable<OpenTypeTag>
     /// <summary>Reads a tag from a span of characters.</summary>
     /// <param name="text">One to four printable characters of ASCII. A shorter text is filled with spaces. Upper and lower case differ.</param>
     /// <returns>The tag.</returns>
-    /// <exception cref="ArgumentException"><paramref name="text"/> is empty, longer than four characters, or has other characters.</exception>
+    /// <exception cref="FormatException"><paramref name="text"/> is empty, longer than four characters, or has other characters.</exception>
     public static OpenTypeTag Parse(ReadOnlySpan<char> text)
     {
         if (!TryParse(text, out var tag))
         {
-            throw new ArgumentException($"'{text}' is not a tag of OpenType: it needs one to four printable characters of ASCII.", nameof(text));
+            throw new FormatException($"'{text}' is not a tag of OpenType: it needs one to four printable characters of ASCII.");
         }
         return tag;
     }

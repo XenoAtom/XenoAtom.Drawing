@@ -310,9 +310,6 @@ internal sealed partial class TileCache(TileBatch batch)
     /// <summary>Gets how many paths and strokes got new tiles since the cache was created.</summary>
     public long MadeCount { get; private set; }
 
-    /// <summary>Gets how often tiles were found again since then.</summary>
-    public long FoundCount { get; private set; }
-
     /// <summary>Gets how many tiles, clips and images of glyphs were thrown out since then.</summary>
     public long RemovedCount { get; private set; }
 
@@ -694,7 +691,6 @@ internal sealed partial class TileCache(TileBatch batch)
                         tiles.IsReused = true;
                         tiles.LastUse = _clock.Use(tiles.LastUse);
                     }
-                    FoundCount++;
                     isNew = false;
                     return index;
                 }

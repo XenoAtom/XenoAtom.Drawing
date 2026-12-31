@@ -334,7 +334,7 @@ public sealed class ReusableTextLayoutTests
         AssertSame(expected, layout, "Build(ReusableTextLayout)");
 
         Assert.AreEqual(new OpenTypeTag("wght"), OpenTypeTag.Parse("wght".AsSpan()));
-        Assert.ThrowsExactly<ArgumentException>(() => OpenTypeTag.Parse("".AsSpan()));
+        Assert.ThrowsExactly<FormatException>(() => OpenTypeTag.Parse("".AsSpan()));
         Assert.IsFalse(FontFace.TryLoad(ReadOnlyMemory<byte>.Empty, out _));
         Assert.IsFalse(FontFace.TryLoad(ReadOnlyMemory<byte>.Empty, 0, out _));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => FontFace.TryLoad(ReadOnlyMemory<byte>.Empty, -1, out _));
@@ -407,7 +407,7 @@ public sealed class ReusableTextLayoutTests
         Assert.AreEqual(60, changed);
     }
 
-    /// <summary>One thread fills the layout and records it, and the other one draws what the first one recorded before, as in XenoAtom.UI.</summary>
+    /// <summary>One thread fills the layout and records it, and the other one draws what the first one recorded before.</summary>
     [TestMethod]
     public void OneThreadFills_WhileAnotherOneDraws()
     {

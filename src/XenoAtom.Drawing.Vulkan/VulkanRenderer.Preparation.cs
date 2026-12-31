@@ -59,7 +59,10 @@ public sealed partial class VulkanRenderer
     {
         ArgumentNullException.ThrowIfNull(picture);
         ObjectDisposedException.ThrowIf(_isDisposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled(cancellationToken);
+        }
         var hasModes = (picture.Content.Effects & PictureEffects.Blends) != 0;
         TargetPlan? knownPlan = target is { } wanted ? GetPlan(wanted, options, hasModes, surface, nameof(target)) : null;
         var finder = new PipelineFinder(_slots);

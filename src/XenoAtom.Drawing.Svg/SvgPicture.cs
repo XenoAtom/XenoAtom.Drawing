@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace XenoAtom.Drawing.Svg;
@@ -120,6 +121,7 @@ public sealed class SvgPicture
     /// <summary>Reads the text of an SVG file.</summary>
     /// <param name="text">The text.</param>
     /// <exception cref="InvalidDataException">The text is damaged or no SVG, or needs more than <see cref="SvgOptions.Default"/> allows.</exception>
+    [OverloadResolutionPriority(1)]
     public static SvgPicture Parse(ReadOnlySpan<char> text) => Parse(text, SvgOptions.Default);
 
     /// <summary>Reads the text of an SVG file.</summary>
@@ -127,6 +129,7 @@ public sealed class SvgPicture
     /// <param name="options">The fonts, the color, the images of other files, and the limits.</param>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidDataException">The text is damaged or no SVG, or needs more than the options allow.</exception>
+    [OverloadResolutionPriority(1)]
     public static SvgPicture Parse(ReadOnlySpan<char> text, SvgOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -154,6 +157,7 @@ public sealed class SvgPicture
     /// <param name="picture">The picture, or <see langword="null"/>.</param>
     /// <param name="error">What is wrong, for a person, or <see langword="null"/>.</param>
     /// <returns><see langword="true"/> if there is a picture.</returns>
+    [OverloadResolutionPriority(1)]
     public static bool TryParse(ReadOnlySpan<char> text, [NotNullWhen(true)] out SvgPicture? picture, [NotNullWhen(false)] out string? error)
         => TryParse(text, SvgOptions.Default, out picture, out error);
 
@@ -164,6 +168,7 @@ public sealed class SvgPicture
     /// <param name="error">What is wrong, for a person, or <see langword="null"/>.</param>
     /// <returns><see langword="true"/> if there is a picture.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
+    [OverloadResolutionPriority(1)]
     public static bool TryParse(ReadOnlySpan<char> text, SvgOptions options, [NotNullWhen(true)] out SvgPicture? picture, [NotNullWhen(false)] out string? error)
     {
         try

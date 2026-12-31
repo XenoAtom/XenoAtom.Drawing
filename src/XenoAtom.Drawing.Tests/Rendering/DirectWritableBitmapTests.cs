@@ -444,6 +444,88 @@ public sealed class DirectWritableBitmapTests
         CollectionAssert.AreEqual(expected, targetBytes);
     }
 
+    [TestMethod]
+    public void ReentrantTrimOrRender_ThrowsAndReleasesAllLocks()
+    {
+        var source = CreatePatternBitmap(new Size32(32, 32), seed: 12, BitmapAlpha.Opaque);
+        var target = new WritableBitmap(new Size32(32, 32), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var renderer = new BitmapRenderer { MaxThreads = 1, ReadsWritableBitmapsDirectly = true };
+        var simple = new PictureRecorder();
+        simple.FillRect(new RectF64(0, 0, 8, 8), Drawing.Colors.Red);
+        var simplePicture = simple.Finish();
+
+        foreach (var mode in new[] { "trim", "render", "toggle" })
+        {
+            var glyphSource = new CallbackGlyphSource(() =>
+            {
+                switch (mode)
+                {
+                    case "trim":
+                        renderer.Trim();
+                        break;
+                    case "render":
+                        renderer.Render(target, simplePicture);
+                        break;
+                    case "toggle":
+                        renderer.ReadsWritableBitmapsDirectly = false;
+                        break;
+                }
+            });
+            var run = new GlyphRun(glyphSource, 16, [1], [new PointF64(4, 20)]);
+            var recorder = new PictureRecorder();
+            recorder.DrawImage(source, new RectF64(0, 0, 32, 32), new ImageOptions { Filter = ImageFilter.Nearest });
+            recorder.DrawGlyphs(run, Drawing.Colors.White);
+            var picture = recorder.Finish();
+
+            Assert.ThrowsExactly<InvalidOperationException>(() => renderer.Render(target, picture));
+
+            // Neither source nor target lock may be leaked on this thread or any other.
+            using (source.LockWrite()) { }
+            using (target.LockWrite()) { }
+        }
+    }
+
+    [TestMethod]
+    public void FailedModeTransition_DoesNotOvercountEvicted()
+    {
+        var source = CreatePatternBitmap(new Size32(32, 32), seed: 13, BitmapAlpha.Opaque);
+        var targetBytes = new byte[16 * 16 * 4];
+        var target = new BitmapSpan(new Size32(16, 16), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, targetBytes);
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(source, new RectF64(0, 0, 16, 16));
+        var picture = recorder.Finish();
+
+        var renderer = new BitmapRenderer { MaxThreads = 1, CollectsStatistics = true, ReadsWritableBitmapsDirectly = true };
+        renderer.Render(target, picture, new RenderOptions { Background = Drawing.Colors.Black });
+        var evictedBefore = renderer.LastStatistics!.Value.ImageCache.Evicted;
+
+        // Switch back to copy mode while holding the bitmap's lock on this thread -> UpdateCopied throws.
+        renderer.ReadsWritableBitmapsDirectly = false;
+        using (source.LockWrite())
+        {
+            Assert.ThrowsExactly<InvalidOperationException>(() =>
+                renderer.Render(new BitmapSpan(new Size32(16, 16), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, targetBytes), picture, new RenderOptions { Background = Drawing.Colors.Black }));
+        }
+
+        // Now render again in direct mode; the cached direct entry should not have been falsely counted as evicted.
+        renderer.ReadsWritableBitmapsDirectly = true;
+        renderer.Render(target, picture, new RenderOptions { Background = Drawing.Colors.Black });
+        Assert.AreEqual(evictedBefore, renderer.LastStatistics!.Value.ImageCache.Evicted);
+    }
+
+    private sealed class CallbackGlyphSource(Action callback) : GlyphSource
+    {
+        public override GlyphKind GetKind(uint glyph) => GlyphKind.Outline;
+
+        public override RectF64 GetBounds(uint glyph) => new(0, -0.8, 0.7, 0);
+
+        public override bool TryGetOutline(uint glyph, PathBuilder builder)
+        {
+            callback();
+            return false;
+        }
+    }
+
     private static WritableBitmap CreatePatternBitmap(Size32 size, int seed, BitmapAlpha alpha)
     {
         var bitmap = new WritableBitmap(size, BitmapFormat.Rgba8Srgb, alpha);
