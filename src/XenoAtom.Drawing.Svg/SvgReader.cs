@@ -75,7 +75,7 @@ internal sealed partial class SvgReader : IDisposable
                 }
                 _open.Add(_root);
                 var content = CreateViewport(_root, style, new(PointF64.Zero, Size), isClipped: false);
-                var node = new SvgNode { Style = style, Transform = GetTransform(style, "transform", Size, initialOrigin: Size / 2), Viewport = Size, Children = [content] };
+                var node = new SvgNode { Style = style, Transform = GetTransform(style, Size, initialOrigin: Size / 2), Viewport = Size, Children = [content] };
                 new SvgPainter(this, recorder, Matrix3x2F64.CreateScale(_context.Options.PatternScale)).Draw(node, Matrix3x2F64.Identity);
             }
         }
@@ -124,8 +124,8 @@ internal sealed partial class SvgReader : IDisposable
         return style;
     }
 
-    /// <summary>Gets the element with a name that a link has.</summary>
-    public SvgElement? Find(string id) => _ids.GetValueOrDefault(id);
+    /// <summary>Gets the element with a name that a link has. The letters of the name can be written as in an address, with <c>%</c>.</summary>
+    public SvgElement? Find(string id) => _ids.GetValueOrDefault(id) ?? (id.Contains('%') ? _ids.GetValueOrDefault(Uri.UnescapeDataString(id)) : null);
 
     /// <summary>Gets the element to which another one refers.</summary>
     public SvgElement? GetTarget(SvgElement element)
@@ -155,9 +155,13 @@ internal sealed partial class SvgReader : IDisposable
     }
 
     /// <summary>Gets the matrix of an element, with its <c>transform-origin</c>. The one of the root is its center if it has none, as for a box of CSS.</summary>
-    public static Matrix3x2F64 GetTransform(SvgStyle style, string name, SizeF64 viewport, Matrix3x2F64? own = null, SizeF64 initialOrigin = default)
+    /// <param name="style">The style of the element.</param>
+    /// <param name="box">What 100 % is.</param>
+    /// <param name="own">The matrix, if it is not the property <c>transform</c>.</param>
+    /// <param name="initialOrigin">The origin if the element says none.</param>
+    public static Matrix3x2F64 GetTransform(SvgStyle style, SizeF64 box, Matrix3x2F64? own = null, SizeF64 initialOrigin = default)
     {
-        var matrix = own ?? style.Get(name, Matrix3x2F64.Identity, SvgText.TryParseTransform);
+        var matrix = own ?? style.GetTransform(box);
         if (matrix.IsIdentity)
         {
             return matrix;
@@ -165,24 +169,8 @@ internal sealed partial class SvgReader : IDisposable
         var origin = style.Get("transform-origin", initialOrigin, (string text, SvgStyle style, out SizeF64 origin) =>
         {
             var words = SvgText.Split(text);
-            if (words.Length is 0 or > 2)
-            {
-                origin = default;
-                return false;
-            }
-            var isTurned = words is ["top" or "bottom", ..] or [_, "left" or "right"];
-            var (isX, x) = Get(isTurned ? words.Length > 1 ? words[1] : "center" : words[0], viewport.Width);
-            var (isY, y) = Get(isTurned ? words[0] : words.Length > 1 ? words[1] : "center", viewport.Height);
-            origin = new(x, y);
-            return isX && isY;
-
-            (bool, double) Get(string word, double whole) => word switch
-            {
-                "left" or "top" => (true, 0),
-                "center" => (true, whole / 2),
-                "right" or "bottom" => (true, whole),
-                _ => (SvgText.TryParseLength(word, style, whole, out var value), value),
-            };
+            words = words.Length == 3 && SvgText.TryParseLength(words[2], style, double.NaN, out _) ? words[..2] : words; // How far in front of the picture changes nothing
+            return SvgText.TryParsePosition(words, style, box, canHaveSides: false, out origin);
         });
         return Matrix3x2F64.CreateTranslation(-origin) * matrix * Matrix3x2F64.CreateTranslation(origin);
     }
@@ -248,7 +236,7 @@ internal sealed partial class SvgReader : IDisposable
         var imageTransform = Matrix3x2F64.Identity;
         IReadOnlyList<SvgNode> children = [];
         RectF64? textBounds = null;
-        var transform = GetTransform(style, "transform", viewport);
+        var place = Matrix3x2F64.Identity;
         switch (element.Name)
         {
             case "g" or "a" or "switch":
@@ -259,7 +247,7 @@ internal sealed partial class SvgReader : IDisposable
                 break;
             case "use":
                 // Its place is a part of its own space, in which its clip, its mask and its filter are too
-                transform = GetPlace(element, style, viewport) * transform;
+                place = GetPlace(element, style, viewport);
                 children = GetTarget(element) is { } target && ReadUse(element, target, style, viewport) is { } used ? [used] : [];
                 break;
             case "image":
@@ -273,10 +261,9 @@ internal sealed partial class SvgReader : IDisposable
                 break;
         }
         _open.Remove(element);
-        return new()
+        var node = new SvgNode
         {
             Style = style,
-            Transform = transform,
             Viewport = viewport,
             Path = shape?.Path,
             Shape = shape,
@@ -287,6 +274,61 @@ internal sealed partial class SvgReader : IDisposable
             Children = children,
             TextBounds = textBounds,
         };
+        node.Transform = place * GetTransform(node, style, place);
+        return node;
+    }
+
+    // With `transform-box`, 100 % is the size of the element, and its corner is the origin
+    private Matrix3x2F64 GetTransform(SvgNode node, SvgStyle style, in Matrix3x2F64 place)
+    {
+        var box = style.Has("transform-box") ? style.GetWord("transform-box", "view-box", "fill-box", "content-box", "stroke-box", "border-box") : "view-box";
+        if (box == "view-box" || !style.Has("transform"))
+        {
+            return GetTransform(style, node.Viewport);
+        }
+        var bounds = place.TransformBounds(box is "stroke-box" or "border-box" ? GetStrokeBox(node) : node.GetBounds(_context) ?? default);
+        var corner = (SizeF64)bounds.TopLeft;
+        return Matrix3x2F64.CreateTranslation(-corner) * GetTransform(style, bounds.Size) * Matrix3x2F64.CreateTranslation(corner);
+    }
+
+    /// <summary>Gets the bounds of a node with its lines, in its own space. It is exact for simple shapes, and too large for the others.</summary>
+    public RectF64 GetStrokeBox(SvgNode node)
+    {
+        var bounds = node.GetBounds(_context);
+        Add(node, Matrix3x2F64.Identity);
+        return bounds ?? default;
+
+        void Add(SvgNode node, Matrix3x2F64 matrix)
+        {
+            using var level = _context.Enter();
+            _context.Spend(32);
+            if (node is { Path: { IsEmpty: false } path, Style: { } style } && style.GetText("stroke") != "none" && SvgPainter.GetStrokeWidth(node, style) / 2 is > 0 and var half)
+            {
+                var side = new SizeF64(half, half);
+                var isStraight = matrix is { M12: 0, M21: 0 };
+                var own = new RectF64(path.Bounds.TopLeft - side, path.Bounds.BottomRight + side);
+                var cap = style.GetWord("stroke-linecap", "butt", "round", "square");
+                if (path.TryGetLine(out var start, out var end) && start != end && cap != "round")
+                {
+                    var way = (end - start) * (half / Math.Sqrt((end - start).Width * (end - start).Width + (end - start).Height * (end - start).Height));
+                    var (across, along) = (new SizeF64(-way.Height, way.Width), cap == "square" ? way : default);
+                    own = new PathBuilder().AddPolygon(start - along + across, start - along - across, end + along - across, end + along + across).Build().Transform(matrix).Bounds;
+                }
+                else
+                {
+                    if (path.Shape != PathShape.Rectangle && !(isStraight && path.Shape is PathShape.Ellipse or PathShape.RoundedRectangle))
+                    {
+                        style.Omit("'stroke-box' of a path");
+                    }
+                    own = matrix.TransformBounds(own);
+                }
+                bounds = bounds is { } all ? new(PointF64.Min(all.TopLeft, own.TopLeft), PointF64.Max(all.BottomRight, own.BottomRight)) : own;
+            }
+            foreach (var child in node.Children)
+            {
+                Add(child, child.Transform * matrix);
+            }
+        }
     }
 
     /// <summary>Reads the shapes of a clip. A <c>use</c> can bring one, but no group.</summary>
@@ -328,9 +370,9 @@ internal sealed partial class SvgReader : IDisposable
         var style = GetStyle(marker);
         var size = new SizeF64(GetLength(marker, style, "markerWidth", around.Width) ?? 3, GetLength(marker, style, "markerHeight", around.Height) ?? 3);
         var viewBox = GetViewBox(marker);
-        if (size.IsEmpty || viewBox is { IsEmpty: true } || IsHidden(style))
+        if (size.IsEmpty || viewBox is { IsEmpty: true })
         {
-            return null;
+            return null; // With `display: none`, it can still be used
         }
         var rect = new RectF64(PointF64.Zero, size);
         var viewport = viewBox?.Size ?? size;
@@ -489,7 +531,7 @@ internal sealed partial class SvgReader : IDisposable
             var rect = new RectF64(own.TopLeft, new SizeF64(GetLength(use, style, "width", viewport.Width) ?? own.Width, GetLength(use, style, "height", viewport.Height) ?? own.Height));
             var content = CreateViewport(target, targetStyle, rect);
             _open.Remove(target);
-            return new() { Style = targetStyle, Transform = GetTransform(targetStyle, "transform", viewport), Viewport = viewport, Children = [content] };
+            return new() { Style = targetStyle, Transform = GetTransform(targetStyle, viewport), Viewport = viewport, Children = [content] };
         }
         return target.IsSvg ? Read(target, style, viewport) : null;
     }
@@ -543,6 +585,11 @@ internal sealed partial class SvgReader : IDisposable
     {
         if (element.Name is "path" or "polyline" or "polygon")
         {
+            if (style.Has("d") && style.GetPath() is { } own)
+            {
+                _context.Spend(2 * own.Length);
+                return ReadPath(own); // Its variables can be others in each `use`
+            }
             element.Shape ??= element.Name == "path" ? ReadPath(element.Find("d")) : ReadPolygon(element);
             return element.Shape;
         }
@@ -622,9 +669,26 @@ internal sealed partial class SvgReader : IDisposable
         => RectF64.FromSize(GetLength(element, style, "x", viewport.Width) ?? 0, GetLength(element, style, "y", viewport.Height) ?? 0,
             GetLength(element, style, "width", viewport.Width) ?? viewport.Width, GetLength(element, style, "height", viewport.Height) ?? viewport.Height);
 
-    /// <summary>Gets an attribute with a length, or <c>null</c> if it is missing or wrong.</summary>
+    /// <summary>Gets an attribute with a length, or <c>null</c> if it is missing or wrong. For the size of a shape, a style can say it too.</summary>
     public static double? GetLength(SvgElement element, SvgStyle style, string name, double whole)
-        => element[name] is { } text && SvgText.TryParseLength(text, style, whole, out var value) ? value : null;
+    {
+        var text = element[name];
+        if (SvgStyle.IsSize(element, name))
+        {
+            if (style.Has(name))
+            {
+                var canBeNegative = name is "x" or "y" or "cx" or "cy";
+                return style.Get(name, null, (string text, SvgStyle style, out double? length) =>
+                {
+                    var isLength = SvgText.TryParseLength(text, style, whole, out var number);
+                    length = isLength ? number : null;
+                    return isLength ? canBeNegative || number >= 0 : text is "auto" or "min-content" or "max-content" or "fit-content" && !canBeNegative;
+                });
+            }
+            text = text is null ? null : style.ReplaceVariables(text);
+        }
+        return text is not null && SvgText.TryParseLength(text, style, whole, out var value) ? value : null;
+    }
 
     private SvgStyle CreateStyle(SvgElement element, SvgStyle? parent) => new(_context, element, parent, _sheet.GetValues(element));
 

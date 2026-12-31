@@ -1,0 +1,13 @@
+# The files of web-platform-tests that do not look as their references, although `Omissions` is empty. One line per file: name, how much differs (one pixel, mean square,
+# mean: see SvgComparison), and what. A line goes when the reader learns it: then the test fails until it is removed.
+svg/path/bearing/absolute: 1.00 0.985 0.970: we do not know the command `B` of a path, and `Omissions` does not say so. No browser does.
+svg/path/bearing/relative: 1.00 0.985 0.970: we do not know the command `B` of a path, and `Omissions` does not say so. No browser does.
+svg/path/bearing/zero: 0.99 0.577 0.349: we do not know the command `B` of a path, and `Omissions` does not say so. No browser does.
+svg/path/distance/path-length-css-overrides-presentation-attribute.tentative: 1.00 0.589 0.001: we ignore `path-length` of a style, as all browsers do. It is only a proposal.
+svg/path/distance/path-length-css-property.tentative: 1.00 0.587 0.003: we ignore `path-length` of a style, as all browsers do. It is only a proposal.
+svg/path/distance/path-length-css-zero.tentative: 1.00 0.649 0.421: we ignore `path-length` of a style, as all browsers do. It is only a proposal.
+svg/path/distance/path-length-css-zoom.tentative: 1.00 0.587 0.003: we ignore `path-length` of a style, as all browsers do. It is only a proposal.
+svg/pservers/reftests/gradient-inheritance-not-in-rendertree-01.tentative: 1.00 0.989 0.978: we find a gradient or a pattern inside of a `text`. Chromium and Firefox do not. SVG 2 does not say.
+svg/pservers/reftests/pattern-inheritance-not-in-rendertree-01.tentative: 1.00 0.989 0.978: we find a gradient or a pattern inside of a `text`. Chromium and Firefox do not. SVG 2 does not say.
+svg/render/order/z-index.tentative: 1.00 0.736 0.542: we ignore `z-index`, as all browsers do. SVG 2 leaves it to a later version.
+svg/text/reftests/text-decoration-zero-width-fragment-stroke: 1.00 0.296 0.079: we draw the line of a decoration for a part of a text without a width, as WebKit does. Chromium and Firefox do not.

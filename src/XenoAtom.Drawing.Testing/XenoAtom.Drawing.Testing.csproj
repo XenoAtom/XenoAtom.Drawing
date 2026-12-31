@@ -21,5 +21,8 @@
     <!-- Written by eng/svg/pack.py -->
     <None Include="Svg\Suite\resvg.zip" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Svg\Suite\differences.txt" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Written by eng/svg/pack_wpt.py -->
+    <None Include="Svg\Suite\wpt.zip" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Svg\Suite\wpt-differences.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

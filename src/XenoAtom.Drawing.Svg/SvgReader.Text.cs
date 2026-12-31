@@ -512,7 +512,7 @@ internal sealed partial class SvgReader
 
     /// <summary>Gets whether a part of a text has to be drawn as a group. Browsers ignore its transform.</summary>
     private static bool HasEffect(SvgStyle style)
-        => (style.Has("opacity") && style.Get("opacity", 1.0, SvgText.TryParseShare) < 1) || (style.Has("clip-path") && style.GetText("clip-path") != "none")
+        => (style.Has("opacity") && style.Get("opacity", 1.0, SvgText.TryParseShare) < 1) || (style.Has("clip-path") && SvgClipShape.GetText(style) != "none")
            || (style.Has("mask") && style.GetText("mask") != "none") || (style.Has("filter") && style.GetText("filter") != "none")
            || (style.Has("mix-blend-mode") && SvgPainter.GetBlendMode(style) != BlendMode.SourceOver) || (style.Has("isolation") && SvgPainter.IsIsolated(style));
 

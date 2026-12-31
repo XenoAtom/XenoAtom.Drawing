@@ -47,7 +47,7 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
         }
         var opacity = style.Get("opacity", 1.0, SvgText.TryParseShare);
         var mode = GetBlendMode(style);
-        var (clip, mask) = (style.GetText("clip-path"), style.GetText("mask"));
+        var (clip, mask) = (SvgClipShape.GetText(style), style.GetText("mask"));
 
         // The modes in a group with an effect do not see what is below the group
         var isGroup = IsIsolated(style) || ((clip != "none" || mask != "none" || style.GetText("filter") != "none") && HasBlendMode(node));
@@ -65,7 +65,10 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
                 DrawShape(node, style, path, matrix);
             }
         }
+        var last = _paintContext;
+        _paintContext = style.Element is { IsSvg: true, Name: "use" } ? new(node, style, last) : last;
         DrawChildren(node, matrix);
+        _paintContext = last;
     }
 
     /// <summary>Gets whether an element is a group for the modes in it, whatever else it has.</summary>
@@ -161,7 +164,7 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
         var fill = GetPaint(node, style, "fill", out var pattern);
         if (pattern is not null)
         {
-            DrawPattern(pattern, node, path, null, GetRule(node, style, "fill-rule"), GetOpacity(style, "fill"), matrix);
+            DrawPattern(pattern, path, null, GetRule(node, style, "fill-rule"), GetOpacity(style, "fill"), matrix);
         }
         else if (fill is { } paint)
         {
@@ -182,10 +185,10 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
             return;
         }
         var stroke = GetStroke(node, style, path);
-        var isFixed = style.GetText("vector-effect") == "non-scaling-stroke";
+        var isFixed = HasFixedStroke(style);
         if (pattern is not null)
         {
-            DrawPattern(pattern, node, path, stroke, FillRule.NonZero, GetOpacity(style, "stroke"), matrix);
+            DrawPattern(pattern, path, stroke, FillRule.NonZero, GetOpacity(style, "stroke"), matrix);
         }
         else if (isFixed && line!.Value.Source is null)
         {
@@ -202,13 +205,19 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
         }
     }
 
-    private static double GetStrokeWidth(SvgNode node, SvgStyle style)
-        => style.Get("stroke-width", 1.0, (string text, SvgStyle style, out double value) => SvgText.TryParseLength(text, style, SvgReader.GetDiagonal(node.Viewport), out value) && value >= 0);
+    /// <summary>Gets whether a line has its width in the target, and not in the space of the shape.</summary>
+    private static bool HasFixedStroke(SvgStyle style) => style.GetText("vector-effect") == "non-scaling-stroke";
+
+    internal static double GetStrokeWidth(SvgNode node, SvgStyle style)
+        => style.Get("stroke-width", 1.0, (string text, SvgStyle style, out double value) => TryParseWidth(text, style, SvgReader.GetDiagonal(node.Viewport), out value) && value >= 0);
+
+    // The lengths of a line can be numbers too, also calculated ones
+    private static bool TryParseWidth(string text, SvgStyle style, double whole, out double value) => SvgText.TryParseLength(text, style, whole, out value) || SvgText.TryParseNumber(text, style, out value);
 
     private Stroke GetStroke(SvgNode node, SvgStyle style, GeometryPath path)
     {
         var whole = SvgReader.GetDiagonal(node.Viewport);
-        bool TryParseLength(string text, SvgStyle style, out double value) => SvgText.TryParseLength(text, style, whole, out value);
+        bool TryParseLength(string text, SvgStyle style, out double value) => TryParseWidth(text, style, whole, out value);
         var dashes = style.Get("stroke-dasharray", [], (string text, SvgStyle style, out double[] values) =>
         {
             var parts = text == "none" ? [] : SvgText.SplitList(text);
@@ -256,7 +265,7 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
     {
         var other = new PictureRecorder();
         var start = _context.SpentSteps;
-        draw(new(reader, other, pixels) { _open = open, _markerFill = _markerFill, _markerStroke = _markerStroke, _isInMarker = _isInMarker }, other);
+        draw(new(reader, other, pixels) { _open = open, _paintContext = _paintContext }, other);
         return (other.Finish(), _context.SpentSteps - start);
     }
 }

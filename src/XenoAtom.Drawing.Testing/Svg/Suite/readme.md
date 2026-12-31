@@ -17,3 +17,22 @@
 | GIF, WebP, svgz | 5 |
 | An address on the internet | 2 |
 | A link to another SVG or CSS file | 2 |
+
+# Files of web-platform-tests
+
+`wpt.zip` has 423 tests of [web-platform-tests](https://github.com/web-platform-tests/wpt), the tests that browsers share, at commit `7044bdbb5896c941344bb8807916d4037c2c562e`. They are unchanged, and under the [3-clause BSD license](LICENSE-WPT). The font Ahem is from there too. No package has them.
+
+Each test is a file with a reference: a second file that says the same in a simpler way, and has to look the same (`match`) or not (`mismatch`). `tests.txt` in the archive lists them. We draw both, so no picture of somebody else is needed. But a test finds nothing if both files are wrong in the same way.
+
+`eng/svg/pack_wpt.py` has chosen them from the 492 SVG files with a reference in `svg`, `css/css-masking` and `css/filter-effects`.
+
+[`wpt-differences.txt`](wpt-differences.txt) has a line for each file that fails without a word in `Omissions`. A file that fails and has an omission only counts.
+
+| What the missing files need | Files |
+| :--- | ---: |
+| Scripts | 54 |
+| A reference that is HTML | 7 |
+| HTML in the file | 3 |
+| Names that the server of the tests fills in | 2 |
+| Animations | 2 |
+| A reference that does not exist | 1 |

@@ -10,3 +10,12 @@ echo 'ea1217acbbc07a5260ebf824503cb75d4080493485235cbe67f97e7921b076ba  resvg.ta
 mkdir suite && tar -xzf resvg.tar.gz -C suite
 python3 -I eng/svg/pack.py suite/resvg-0.51.0/crates/resvg/tests/tests
 ```
+
+`pack_wpt.py` writes `wpt.zip` beside it: the files of [web-platform-tests](https://github.com/web-platform-tests/wpt) that have a reference. The readme of the archives has the commit:
+
+```sh
+git clone --filter=blob:none --no-checkout https://github.com/web-platform-tests/wpt.git
+git -C wpt sparse-checkout set svg css/css-masking css/filter-effects fonts images
+git -C wpt checkout 7044bdbb5896c941344bb8807916d4037c2c562e
+python3 -I eng/svg/pack_wpt.py wpt
+```

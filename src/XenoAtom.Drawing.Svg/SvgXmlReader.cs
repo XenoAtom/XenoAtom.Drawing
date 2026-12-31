@@ -84,7 +84,12 @@ internal sealed class SvgXmlReader(string text, SvgContext context)
             }
             else if (TrySkip("<?"))
             {
+                var first = _position;
                 SkipTo("?>", "an instruction");
+                if (root is null)
+                {
+                    OmitStyleSheet(text.AsSpan(first..(_position - 2)), start);
+                }
             }
             else if (TrySkip("<![CDATA["))
             {
@@ -490,6 +495,29 @@ internal sealed class SvgXmlReader(string text, SvgContext context)
         }
         _position += token.Length;
         return true;
+    }
+
+    // The reader never opens another file
+    private void OmitStyleSheet(ReadOnlySpan<char> instruction, int start)
+    {
+        const string name = "xml-stylesheet";
+        if (!instruction.StartsWith(name, StringComparison.Ordinal) || instruction.Length == name.Length || !SvgText.Spaces.Contains(instruction[name.Length]))
+        {
+            return;
+        }
+        var type = GetValue(instruction, "type");
+        var media = GetValue(instruction, "media");
+        if (type is "" or "text/css" && (media.IsEmpty || media.Contains("screen", StringComparison.OrdinalIgnoreCase) || media.Contains("all", StringComparison.OrdinalIgnoreCase) || media.Contains('(')))
+        {
+            context.Omit("a style sheet in another file", GetLine(start));
+        }
+
+        static ReadOnlySpan<char> GetValue(ReadOnlySpan<char> instruction, string name)
+        {
+            var start = instruction.IndexOf(name, StringComparison.Ordinal);
+            var rest = start < 0 ? default : instruction[(start + name.Length)..].TrimStart(SvgText.Spaces);
+            return rest is ['=', ..] && rest[1..].TrimStart(SvgText.Spaces) is ['"' or '\'', ..] value && value[1..].IndexOf(value[0]) is >= 0 and var end ? value.Slice(1, end) : default;
+        }
     }
 
     private void SkipTo(string token, string what)

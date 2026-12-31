@@ -7,13 +7,8 @@ namespace XenoAtom.Drawing.Svg;
 // Markers: a small picture at each point of a path.
 internal sealed partial class SvgPainter
 {
-    private bool _isInMarker;
-
-    /// <summary>What <c>context-fill</c> means in a marker.</summary>
-    private MarkerPaint _markerFill;
-
-    /// <summary>What <c>context-stroke</c> means in a marker.</summary>
-    private MarkerPaint _markerStroke;
+    /// <summary>What has the paints that <c>context-fill</c> and <c>context-stroke</c> mean: the path of a marker, or a <c>use</c>.</summary>
+    private PaintContext? _paintContext;
 
     private void DrawMarkers(SvgNode node, SvgStyle style, in Matrix3x2F64 matrix)
     {
@@ -38,7 +33,7 @@ internal sealed partial class SvgPainter
 
     private void DrawMarker(SvgNode node, SvgStyle style, string link, ReadOnlySpan<SvgShape.Vertex> vertices, bool isStart, in Matrix3x2F64 matrix)
     {
-        if (vertices.IsEmpty || !TryOpen(link, "marker", out var element, out var open) || reader.ReadMarker(element, node.Viewport) is not { } content)
+        if (vertices.IsEmpty || !TryOpen(link, "marker", style, out var element, out var open) || reader.ReadMarker(element, node.Viewport) is not { } content)
         {
             return;
         }
@@ -48,11 +43,17 @@ internal sealed partial class SvgPainter
             return;
         }
 
+        if (element["markerUnits"] != "userSpaceOnUse" && HasFixedStroke(style))
+        {
+            // The width is one of the target. If the shape is not scaled evenly, all browsers take this one
+            scale /= Math.Sqrt((matrix.M11 * matrix.M11 + matrix.M12 * matrix.M12 + matrix.M21 * matrix.M21 + matrix.M22 * matrix.M22) / 2);
+        }
+
         var size = Matrix3x2F64.CreateScale(scale);
-        var (fill, stroke) = (GetMarkerPaint("fill"), GetMarkerPaint("stroke"));
+        var context = new PaintContext(node, style, _paintContext);
         var (picture, steps) = Record(size * matrix * toPixels, open, (painter, _) =>
         {
-            (painter._isInMarker, painter._markerFill, painter._markerStroke) = (true, fill, stroke);
+            painter._paintContext = context;
             painter.Draw(content, Matrix3x2F64.Identity);
         });
 
@@ -68,16 +69,36 @@ internal sealed partial class SvgPainter
                 recorder.Draw(picture, place);
             }
         }
+    }
 
-        MarkerPaint GetMarkerPaint(string name)
+    /// <summary>Gets the color that a marker takes from its path, or that the content of a <c>use</c> takes from it. It can be <c>null</c> for none.</summary>
+    /// <param name="context">The path or the <c>use</c>.</param>
+    /// <param name="name">The property.</param>
+    /// <param name="style">The style of the shape that asks.</param>
+    /// <param name="color">The color.</param>
+    /// <returns>Whether there is one. A gradient or a pattern would have another matrix at each place.</returns>
+    private bool TryGetContextColor(PaintContext context, string name, SvgStyle style, out Color? color)
+    {
+        using var level = _context.Enter();
+        var last = _paintContext;
+        _paintContext = context.Outside; // Its paint can be the one of something around it
+        try
         {
-            var paint = GetPaint(node, style, name, out var pattern, hasOpacity: false); // The opacity is another property, and the marker has its own
-            return pattern is null && paint is null or { Source: null } ? new(paint?.Color, true) : new(null, false);
+            if (context.Node.Path is null)
+            {
+                (var link, color) = GetLinkAndColor(context.Style, name, style); // A `currentColor` is the one of who asks
+                return link is null || reader.Find(link) is null;
+            }
+            var paint = GetPaint(context.Node, context.Style, name, out var pattern, hasOpacity: false); // The opacity is another property, and the marker has its own
+            color = paint?.Color;
+            return pattern is null && paint is null or { Source: null };
+        }
+        finally
+        {
+            _paintContext = last;
         }
     }
 
-    /// <summary>What a marker can take from its path.</summary>
-    /// <param name="Color">The color, or <c>null</c> for nothing.</param>
-    /// <param name="IsColor">Whether that is all. A gradient or a pattern would have another matrix at each point.</param>
-    private readonly record struct MarkerPaint(Color? Color, bool IsColor);
+    /// <summary>A shape with markers, or a <c>use</c>, while its content is drawn.</summary>
+    private sealed record PaintContext(SvgNode Node, SvgStyle Style, PaintContext? Outside);
 }

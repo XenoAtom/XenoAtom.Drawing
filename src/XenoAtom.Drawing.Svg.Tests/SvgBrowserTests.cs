@@ -75,6 +75,47 @@ public sealed class SvgBrowserTests
         Assert.IsTrue(svg.Omissions.IsEmpty);
     }
 
+    // What cannot be drawn leaves the color after the link. A gradient without stops is none of these: it paints nothing
+    [TestMethod]
+    [DataRow("<pattern id='p' width='0' height='9'><rect width='9' height='9'/></pattern>", "00ff00", "-")]
+    [DataRow("<pattern id='p' width='-9' height='9' patternUnits='userSpaceOnUse'><rect width='9' height='9'/></pattern>", "00ff00", "-")]
+    [DataRow("<pattern id='p' width='9' height='9'/>", "00ff00", "-")]
+    [DataRow("<pattern id='p' width='9' height='9' viewBox='0 0 0 9'><rect width='9' height='9'/></pattern>", "00ff00", "-")]
+    [DataRow("<pattern id='p' width='9' height='9' patternTransform='scale(0)'><rect width='9' height='9'/></pattern>", "00ff00", "-")]
+    [DataRow("<linearGradient id='p' gradientTransform='scale(0)'><stop/><stop offset='1'/></linearGradient>", "00ff00", "-")]
+    [DataRow("<radialGradient id='p' gradientTransform='matrix(1 1 1 1 0 0)'><stop/></radialGradient>", "00ff00", "-")]
+    [DataRow("<linearGradient id='p'/>", "-", "-")]
+    public void Paint_ThatCannotBeDrawn_IsTheColorAfterTheLink(string paint, string color, string without)
+    {
+        foreach (var shape in new[] { "stroke='none' fill", "stroke-width='200' fill='none' stroke" })
+        {
+            Assert.AreEqual(color, SvgFile.Draw($"{paint}<rect width='100' height='100' {shape}='url(#p) lime'/>").GetHex(50, 50));
+            Assert.AreEqual(without, SvgFile.Draw($"{paint}<rect width='100' height='100' {shape}='url(#p)'/>").GetHex(50, 50));
+        }
+    }
+
+    [TestMethod]
+    public void Pattern_ThatDrawsItself_HasTheColorAfterTheLink()
+        => Assert.AreEqual("00ff00", SvgFile.Draw("<pattern id='p' width='1' height='1'><rect width='100' height='100' fill='url(#p) lime'/></pattern><rect width='100' height='100' fill='url(#p) red'/>").GetHex(50, 50));
+
+    // One that is wrong hides the matrix of the other element, but one without anything in it is as none
+    [TestMethod]
+    [DataRow("", "ff0000")]
+    [DataRow(" \n", "ff0000")]
+    [DataRow("none", "00ff00")]
+    [DataRow("bogus", "00ff00")]
+    public void EmptyTransform_IsTheOneOfTheLink(string transform, string color)
+    {
+        Assert.AreEqual(color, SvgFile.Draw($"""
+            <linearGradient id="a" gradientTransform="translate(-1 0)"><stop stop-color="lime"/><stop offset="0.9" stop-color="lime"/><stop offset="0.9" stop-color="red"/></linearGradient>
+            <linearGradient id="b" href="#a" gradientTransform="{transform}"/><rect width="100" height="100" fill="url(#b)"/>
+            """).GetHex(50, 50));
+        Assert.AreEqual(color, SvgFile.Draw($"""
+            <pattern id="a" width="1" height="1" patternTransform="translate(50 0)"><rect width="50" height="100" fill="red"/><rect x="50" width="50" height="100" fill="lime"/></pattern>
+            <pattern id="b" href="#a" patternTransform="{transform}"/><rect width="100" height="100" fill="url(#b)"/>
+            """).GetHex(75, 50));
+    }
+
     [TestMethod]
     public void Link_CanHaveSpacesAround()
         => Assert.AreEqual("ff0000", SvgFile.Draw("<defs><rect id='a' width='100' height='100' fill='red'/></defs><use href=' #a\n'/>").GetHex(50, 50));
@@ -342,4 +383,112 @@ public sealed class SvgBrowserTests
     [DataRow("<svg>\r\n\r\n<script/></svg>", 3)]
     [DataRow("<svg>\n<defs><g id='a'><script/></g></defs>\n<script/><use href='#a'/></svg>", 2)]
     public void Omissions_HaveTheFirstLine(string text, int line) => Assert.AreEqual(line, SvgPicture.Parse(text).Omissions[0].Line);
+
+    // Where a line turns back, both sides are half way. WebKit does not always take the one of the others
+    [TestMethod]
+    [DataRow("M0 0L50 50L0 0", 80, 20)]
+    [DataRow("M100 100L50 50L100 100", 20, 80)]
+    [DataRow("M0 50H50H0", 50, 20)]
+    [DataRow("M100 50H50H100", 50, 80)]
+    [DataRow("M50 0V50V0", 80, 50)]
+    [DataRow("M50 100V50V100", 20, 50)]
+    public void Marker_WhereTheLineTurnsBack_IsOnOneSide(string path, int x, int y)
+    {
+        var pixels = SvgFile.Draw($"<marker id='m' orient='auto' overflow='visible' markerUnits='userSpaceOnUse' markerWidth='9' markerHeight='9'><rect y='-5' width='60' height='10' fill='lime'/></marker><path d='{path}' marker-mid='url(#m)' fill='none'/>");
+        Assert.AreEqual("00ff00 -", $"{pixels.GetHex(x, y)} {pixels.GetHex(100 - x, 100 - y)}");
+    }
+
+    [TestMethod]
+    [DataRow("scale(10)", 10, 10)]
+    [DataRow("scale(.1)", 10, 10)]
+    [DataRow("scale(3 1)", 13, 4)] // By the square root of (3² + 1²) / 2
+    public void Marker_OfALineThatDoesNotScale_DoesNotScale(string transform, int width, int height)
+    {
+        var pixels = SvgFile.Draw($"<marker id='m' overflow='visible' markerWidth='9' markerHeight='9'><rect width='10' height='10' fill='lime'/></marker><path d='M0 0H1' marker-start='url(#m)' vector-effect='non-scaling-stroke' stroke-width='1' transform='{transform}'/>");
+        Assert.AreEqual("00ff00 - -", $"{pixels.GetHex(width - 1, height - 1)} {pixels.GetHex(width + 1, height - 1)} {pixels.GetHex(width - 1, height + 1)}");
+    }
+
+    [TestMethod]
+    public void Marker_ThatIsNotShown_CanBeUsed()
+        => Assert.AreEqual("00ff00", SvgFile.Draw("<marker id='m' display='none' markerWidth='99' markerHeight='99'><rect width='99' height='99' fill='lime'/></marker><path d='M0 0H1' marker-start='url(#m)'/>").GetHex(50, 50));
+
+    [TestMethod]
+    [DataRow("marker-end", "marker")]
+    [DataRow("mask", "mask")]
+    [DataRow("filter", "filter")]
+    public void Link_ToAnotherFile_IsTold(string property, string name)
+        => Assert.AreEqual($"a {name} in another file", string.Join(", ", SvgFile.GetOmissions($"<path d='M0 0H9' {property}='url(other.svg#a)'/>")));
+
+    // Chromium has both, WebKit only the one to fill, and Firefox none
+    [TestMethod]
+    [DataRow("<use href='#a' fill='lime' stroke='red'/>", "00ff00")]
+    [DataRow("<use href='#b' fill='red' stroke='lime'/>", "00ff00")]
+    [DataRow("<g fill='lime'><use href='#a'/></g>", "00ff00")]
+    [DataRow("<use href='#a' fill='none'/>", "-")]
+    [DataRow("<use href='#a' fill='lime' fill-opacity='0'/>", "-")] // It is inherited
+    [DataRow("<g color='red'><use href='#d' fill='currentColor'/></g>", "00ff00")]
+    [DataRow("<use href='#c' fill='lime' stroke='red'/>", "00ff00")]
+    [DataRow("<marker id='m' overflow='visible'><use href='#a' fill='context-stroke'/></marker><path d='M0 0H1' stroke='lime' marker-end='url(#m)'/>", "00ff00")]
+    public void ContextPaint_IsTheOneOfTheUse(string use, string color)
+    {
+        var svg = SvgFile.Read($"<defs><rect id='a' width='100' height='100' fill='context-fill' stroke='none'/><rect id='b' width='100' height='100' fill='context-stroke' stroke='none'/><use id='c' href='#b' stroke='context-fill'/><g id='d' color='lime'><rect width='100' height='100' fill='context-fill' stroke='none'/></g></defs>{use}");
+        Assert.AreEqual(color, SvgFile.Draw(svg).GetHex(50, 50));
+        Assert.IsTrue(svg.Omissions.IsEmpty);
+    }
+
+    [TestMethod]
+    [DataRow("<rect width='9' height='9' fill='context-fill'/>", "'context-fill' outside of a marker and a 'use'")]
+    [DataRow("<linearGradient id='g'><stop/></linearGradient><defs><rect id='a' width='9' height='9' fill='context-fill'/></defs><use href='#a' fill='url(#g)'/>", "'context-fill' of a gradient or a pattern")]
+    public void ContextPaint_ThatIsMissing_IsTold(string content, string omission)
+        => Assert.AreEqual(omission, string.Join(", ", SvgFile.GetOmissions(content)));
+
+    // The number that is not negative still counts
+    [TestMethod]
+    [DataRow("-4 -4", "0 0")]
+    [DataRow("4 -4", "4 0")]
+    [DataRow("-4 4", "0 4")]
+    [DataRow("-4", "0")]
+    public void Blur_WithANegativeNumber_IsWithoutIt(string negative, string expected)
+        => CollectionAssert.AreEqual(DrawBlur($"stdDeviation='{expected}'").Values, DrawBlur($"stdDeviation='{negative}'").Values);
+
+    // Only WebKit does it, as Filter Effects 1 asks
+    [TestMethod]
+    [DataRow("duplicate", 255)]
+    [DataRow("wrap", 255)]
+    [DataRow("none", 140)] // A bit more than the half, as it is the middle of a pixel
+    [DataRow("", 140)]
+    public void Blur_CanGoOnAtItsEdges(string mode, int alpha)
+        => Assert.AreEqual(alpha, DrawBlur($"stdDeviation='4' {(mode == "" ? "" : $"edgeMode='{mode}'")}")[20, 50].A, 3.0);
+
+    private static SvgFile.Pixels DrawBlur(string attributes)
+        => SvgFile.Draw($"<filter id='f' filterUnits='userSpaceOnUse' x='20' y='20' width='60' height='60'><feGaussianBlur {attributes}/></filter><rect x='20' y='20' width='60' height='60' filter='url(#f)'/>");
+
+    // The region of the filter cuts the image, and does not make it smaller
+    [TestMethod]
+    public void StepImage_KeepsItsSize()
+    {
+        const string image = "data:image/svg+xml,&lt;svg xmlns=&quot;http://www.w3.org/2000/svg&quot; width=&quot;100&quot; height=&quot;100&quot;>&lt;rect width=&quot;50&quot; height=&quot;100&quot; fill=&quot;lime&quot;/>&lt;/svg>";
+        var pixels = SvgFile.Draw($"<filter id='f' filterUnits='userSpaceOnUse' x='0' y='0' width='60' height='100'><feImage href='{image}' x='0' y='0' width='100' height='100'/></filter><rect width='100' height='100' filter='url(#f)'/>");
+        Assert.AreEqual("00ff00 00ff00 - -", $"{pixels.GetHex(5, 50)} {pixels.GetHex(45, 50)} {pixels.GetHex(55, 50)} {pixels.GetHex(65, 50)}");
+    }
+
+    [TestMethod]
+    [DataRow("a b", "<use href='#a%20b'/>")]
+    [DataRow("é", "<use href='#%C3%A9'/>")]
+    [DataRow("a%20b", "<use href='#a%20b'/>")]
+    [DataRow("100%", "<use href='#100%'/>")]
+    [DataRow("a b", "<rect width='100' height='100' fill='lime' clip-path='url(#c%20d)'/>")]
+    public void Link_CanBeEncoded(string id, string content)
+    {
+        var pixels = SvgFile.Draw($"<defs><rect id='{id}' width='60' height='100' fill='lime'/><clipPath id='c d'><rect width='60' height='100'/></clipPath></defs>{content}");
+        Assert.AreEqual("00ff00 -", $"{pixels.GetHex(50, 50)} {pixels.GetHex(70, 50)}");
+    }
+
+    [TestMethod]
+    [DataRow("<?xml-stylesheet href='a.css'?>", "a style sheet in another file")]
+    [DataRow("<?xml-stylesheet href='a.css' media='print'?>", "")]
+    [DataRow("<?xml-stylesheet href='a.xsl' type='text/xsl'?>", "")]
+    [DataRow("<?other href='a.css'?>", "")]
+    public void StyleSheet_OfAnotherFile_IsTold(string instruction, string omission)
+        => Assert.AreEqual(omission, string.Join(", ", SvgPicture.Parse($"<?xml version='1.0'?>{instruction}<svg xmlns='http://www.w3.org/2000/svg'/>").Omissions.ToArray().Select(item => item.Feature)));
 }

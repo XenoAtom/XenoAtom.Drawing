@@ -29,7 +29,10 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
     ];
 
     /// <summary>Properties that only a style sheet can set.</summary>
-    private static readonly HashSet<string> s_onlyStyle = ["background-color", "isolation", "mix-blend-mode"];
+    private static readonly HashSet<string> s_onlyStyle = ["background-color", "isolation", "mix-blend-mode", "transform-box"];
+
+    /// <summary>Properties with the place, the size or the path of some elements.</summary>
+    private static readonly HashSet<string> s_geometry = ["cx", "cy", "d", "height", "r", "rx", "ry", "width", "x", "y"];
 
     private static readonly string[] s_sizes = ["xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large"];
 
@@ -63,6 +66,20 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
         return (size > 0 && double.IsFinite(size)) || SvgText.TryParseLength(text, around, around.FontSize, out size) && size >= 0;
     });
 
+    /// <summary>Gets the size of the font at the root of the file. In the root itself, a <c>font-size</c> has the usual size.</summary>
+    public double RootFontSize
+    {
+        get
+        {
+            var style = this;
+            for (; style.Element?.Parent is not null && style.Parent is { } around; style = around)
+            {
+                _context.Spend(1);
+            }
+            return style.FontSize;
+        }
+    }
+
     private double MediumFontSize => _context.Options.MediumFontSize;
 
     // The values around the root are those of a style with nothing in it
@@ -72,7 +89,28 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
     public static bool IsAttribute(string name) => s_inherited.Contains(name) || s_other.Contains(name);
 
     /// <summary>Gets whether the reader understands a property of a style sheet.</summary>
-    public static bool IsKnown(string name) => IsAttribute(name) || s_onlyStyle.Contains(name);
+    public static bool IsKnown(string name) => IsAttribute(name) || s_onlyStyle.Contains(name) || s_geometry.Contains(name) || IsVariable(name);
+
+    /// <summary>Gets whether an element has a property. Only those with a place or a size are not for all.</summary>
+    public static bool IsFor(SvgElement element, string name) => !s_geometry.Contains(name) || (name == "d" ? element.Name == "path" : IsSize(element, name));
+
+    /// <summary>Gets whether a property is a length that needs a unit in a style sheet. The lengths of a line can be numbers.</summary>
+    public static bool NeedsUnit(string name) => name is "font-size" or "letter-spacing" or "word-spacing" or "baseline-shift" or "transform-origin" || (name != "d" && s_geometry.Contains(name));
+
+    /// <summary>Gets whether a property is one that the file invents, for <c>var</c>.</summary>
+    public static bool IsVariable(string name) => name.StartsWith("--", StringComparison.Ordinal);
+
+    /// <summary>Gets whether an attribute with the place or the size of an element is a property of CSS too. For other elements than these, it is only an attribute.</summary>
+    public static bool IsSize(SvgElement element, string name) => element.Name switch
+    {
+        "rect" => name is "x" or "y" or "width" or "height" or "rx" or "ry",
+        "circle" => name is "cx" or "cy" or "r",
+        "ellipse" => name is "cx" or "cy" or "rx" or "ry",
+        "image" => name is "x" or "y" or "width" or "height",
+        "svg" => name is "width" or "height" && element.Parent is null,
+        "use" => name is "x" or "y",
+        _ => false,
+    };
 
     /// <summary>Says that something of the element is not in the picture.</summary>
     public void Omit(string feature) => _context.Omit(feature, element?.Line ?? 1);
@@ -109,6 +147,38 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
         return words[0];
     }
 
+    /// <summary>Gets the property <c>transform</c>, without its origin.</summary>
+    /// <param name="box">What 100 % is.</param>
+    public Matrix3x2F64 GetTransform(SizeF64 box)
+    {
+        for (var search = new Search(this, "transform"); search.TryGetNext(out var style, out var text);)
+        {
+            if (search.IsAttribute ? SvgText.TryParseTransform(text, out var matrix) : SvgText.TryParseTransform(text, style, box, out matrix))
+            {
+                return matrix;
+            }
+        }
+        return Matrix3x2F64.Identity;
+    }
+
+    /// <summary>Gets the path that the property <c>d</c> has, or <c>null</c> if it says nothing that is valid.</summary>
+    public string? GetPath() => Get<string?>("d", null, static (string text, SvgStyle _, out string? path) =>
+    {
+        var rest = text.AsSpan();
+        path = "";
+        if (text == "none")
+        {
+            return true;
+        }
+        if (!SvgText.TryReadFunction(ref rest, out var name, out var value) || !name.Equals("path", StringComparison.OrdinalIgnoreCase) || !rest.IsEmpty)
+        {
+            return false;
+        }
+        value = value.Trim(SvgText.Spaces);
+        path = value is ['"' or '\'', _, ..] && value[^1] == value[0] ? value[1..^1].ToString() : null;
+        return path is not null;
+    });
+
     /// <summary>Gets a property as it is written, or <c>none</c>.</summary>
     public string GetText(string name)
     {
@@ -122,17 +192,37 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
         return "none";
     }
 
+    /// <summary>Puts the values of the variables into an attribute that is no property, or gives <c>null</c> if one of them has none.</summary>
+    public string? ReplaceVariables(string text) => SvgVariables.IsIn(text) ? SvgVariables.Replace(text, this, null) : text;
+
+    /// <summary>Gets a variable as it is written, or <c>null</c> if it has no value.</summary>
+    /// <param name="name">The name, with its <c>--</c>.</param>
+    /// <param name="open">The variables whose values are being read.</param>
+    public string? FindVariable(string name, SvgVariables.Open? open) => new Search(this, name, open).TryGetNext(out _, out var text) ? text : null;
+
+    /// <summary>Counts work, as the context does.</summary>
+    public void Spend(long steps) => _context.Spend(steps);
+
     /// <summary>What an element says about a property.</summary>
     /// <param name="Text">The value.</param>
     /// <param name="Weaker">What counts if the value is not valid, as for a browser that does not know it: what the element says elsewhere.</param>
-    public sealed record Declared(string Text, Declared? Weaker);
+    public sealed record Declared(string Text, Declared? Weaker)
+    {
+        /// <summary>Gets whether it is an attribute, and not a style.</summary>
+        public bool IsAttribute { get; init; }
+    }
 
     /// <summary>Goes through the values that a property can have, until one of them is valid: those of the element, and then those that it inherits.</summary>
-    private struct Search(SvgStyle start, string name)
+    private struct Search(SvgStyle start, string name, SvgVariables.Open? open = null)
     {
-        private readonly bool _isInherited = s_inherited.Contains(name);
+        private readonly bool _isVariable = IsVariable(name);
+        private readonly bool _isInherited = IsVariable(name) || s_inherited.Contains(name);
         private SvgStyle? _style;
         private Declared? _value;
+        private bool _isReplaced;
+
+        /// <summary>Gets whether the last value is the one of an attribute.</summary>
+        public readonly bool IsAttribute => _value is { IsAttribute: true };
 
         public bool TryGetNext([NotNullWhen(true)] out SvgStyle? style, out string text)
         {
@@ -159,6 +249,7 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
                     }
                     levels++;
                     goesUp = _isInherited;
+                    _isReplaced = false;
                     _value = _style._values.GetValueOrDefault(name);
                     continue;
                 }
@@ -166,13 +257,26 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
                 {
                     break;
                 }
-                if (_value.Text is not ("inherit" or "unset" or "revert" or "revert-layer"))
+                if (_value.Text is "inherit" or "unset" or "revert" or "revert-layer")
                 {
-                    context.Spend(1 + levels + (_value.Text.Length > 64 ? _value.Text.Length : 0));
-                    (style, text) = (_style!, _value.Text);
-                    return true;
+                    (_value, goesUp) = (null, true);
+                    continue;
                 }
-                (_value, goesUp) = (null, true);
+                context.Spend(1 + levels + (_value.Text.Length > 64 ? _value.Text.Length : 0));
+                if (!_isReplaced && SvgVariables.IsIn(_value.Text))
+                {
+                    // A browser only knows now whether the value is valid. If it is not, nothing that is weaker counts, and the property is as `unset`
+                    var replaced = SvgVariables.Replace(_value.Text, _style!, _isVariable ? new(_style!, name, open) : null);
+                    if (replaced is null && _isVariable)
+                    {
+                        break;
+                    }
+                    _value = replaced is null ? null : new(_isVariable ? replaced : SvgText.GetValue(replaced), null);
+                    _isReplaced = true;
+                    continue;
+                }
+                (style, text) = (_style!, _value.Text);
+                return true;
             }
             context.Spend(levels);
             (_value, style, text) = (null, null, "");

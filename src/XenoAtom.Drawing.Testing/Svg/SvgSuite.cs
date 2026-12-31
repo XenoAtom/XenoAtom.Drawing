@@ -16,7 +16,7 @@ public enum SvgOutcome
     /// <summary>The picture is the one of resvg, except for the errors that both have at edges.</summary>
     Same,
 
-    /// <summary>The picture differs, and <c>Suite/differences.txt</c> says why.</summary>
+    /// <summary>The picture differs, and <c>Suite/differences.txt</c> or <c>Suite/wpt-differences.txt</c> says why.</summary>
     Explained,
 
     /// <summary>The picture differs, or that list says so and it does not.</summary>

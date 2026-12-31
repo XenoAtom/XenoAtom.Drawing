@@ -13,8 +13,8 @@ internal sealed class SvgNode
     /// <summary>Gets the properties, or <c>null</c> for a group that only moves or cuts what is in it.</summary>
     public SvgStyle? Style { get; init; }
 
-    /// <summary>Gets the matrix to the space around the node.</summary>
-    public Matrix3x2F64 Transform { get; init; } = Matrix3x2F64.Identity;
+    /// <summary>Gets or sets the matrix to the space around the node. It can depend on what is in the node.</summary>
+    public Matrix3x2F64 Transform { get; set; } = Matrix3x2F64.Identity;
 
     /// <summary>Gets what can be seen of the node, in the space around it.</summary>
     public RectF64? View { get; init; }

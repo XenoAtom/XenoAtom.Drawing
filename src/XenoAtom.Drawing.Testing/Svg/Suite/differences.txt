@@ -96,27 +96,32 @@ filters/filter/on-group-with-child-outside-of-canvas: 1.00 0.981 0.140: resvg mo
 filters/filter/path-bbox: 0.99 0.124 0.012: the region ends inside of a pixel. resvg rounds it, and we take all pixels that it touches. Filter Effects 1 only suggests that authors choose other regions.
 filters/filter/some-attributes-via-xlink-href: 1.00 0.961 0.264: resvg takes the place of the filter in the link. Filter Effects 1 supports us: a filter has no link.
 filters/filter/transform-on-shape-with-filter-region: 0.45 0.183 0.053: at the slanted edges of the region, resvg is up to 72 of 255 away from an exact blur, we are up to 4. Filter Effects 1 supports us.
+masking/clipPath/circle-shorthand: 1.00 0.930 0.866: resvg ignores the shape. CSS Masking 1 supports us, and all browsers draw it.
+masking/clipPath/circle-shorthand-with-stroke-box: 1.00 0.876 0.770: resvg ignores the shape. CSS Masking 1 supports us, and all browsers draw it.
+masking/clipPath/circle-shorthand-with-view-box: 1.00 0.674 0.459: resvg ignores the shape. CSS Masking 1 supports us, and all browsers draw it.
 masking/mask/recursive-on-child: 1.00 0.959 0.938: resvg removes one link of a circle of two masks for the whole file, we ignore a link to a mask that is being drawn. SVG 2 says that such links are invalid, but not which of them.
 masking/mask/recursive-on-inherited-marker: 1.00 0.809 0.648: resvg removes one link of a circle for the whole file, we ignore a link to what is being drawn. SVG 2 says that such links are invalid, but not which of them.
 masking/mask/recursive-on-self: 1.00 0.975 0.965: resvg removes one link of a circle of two masks for the whole file, we ignore a link to a mask that is being drawn. SVG 2 says that such links are invalid, but not which of them.
+paint-servers/linearGradient/empty-gradientTransform-via-href: 0.99 0.911 0.000: resvg takes an empty matrix for one that changes nothing. We take it for none, and look at the element of the link, as all browsers do. SVG 2 does not say.
 paint-servers/linearGradient/gradientTransform=none-via-href: 0.99 0.911 0.000: resvg takes the matrix of the other gradient. SVG 2 supports us: the attribute is there, with a wrong value, so nothing is copied from the other one.
 paint-servers/linearGradient/invalid-coordinates-via-href: 0.99 0.911 0.000: resvg takes the end of the other gradient. SVG 2 supports us: the attributes are there, with wrong values, so nothing is copied from the other one.
 paint-servers/linearGradient/invalid-gradientTransform-via-href: 0.99 0.911 0.000: resvg takes the matrix of the other gradient. SVG 2 supports us: the attribute is there, with a wrong value, so nothing is copied from the other one.
-paint-servers/linearGradient/invalid-gradientTransform: 0.99 0.957 0.945: resvg ignores a matrix without an inverse, we fill with the last color. SVG 2 does not say.
+paint-servers/linearGradient/invalid-gradientTransform: 0.99 0.992 0.984: resvg ignores a matrix without an inverse, we paint nothing, as all browsers do. SVG 2 does not say.
 paint-servers/pattern/invalid-patternTransform-via-href: 1.00 0.904 0.001: resvg takes the matrix of the other pattern. SVG 2 supports us: the attribute is there, with a wrong value, so nothing is copied from the other one.
-paint-servers/pattern/invalid-patternTransform: 1.00 0.870 0.752: resvg ignores a matrix without an inverse, we paint nothing. SVG 2 does not say.
+paint-servers/pattern/invalid-patternTransform: 1.00 0.870 0.752: resvg ignores a matrix without an inverse, we paint nothing, as all browsers do. SVG 2 does not say.
 paint-servers/pattern/patternUnits=userSpaceOnUse-with-percent: 0.58 0.238 0.001: resvg moves the tiles to whole pixels. SVG 2 supports us: they start at half a pixel.
 paint-servers/pattern/recursive-on-child: 0.24 0.095 0.030: resvg removes one link of a circle of two patterns for the whole file, we ignore a link to a pattern that is being drawn. SVG 2 says that such links are invalid, but not which of them.
 paint-servers/pattern/with-x-and-y: 0.63 0.236 0.001: resvg moves the tiles to whole pixels. SVG 2 supports us: they start at half a pixel.
 paint-servers/radialGradient/fr=0.5: 1.00 0.972 0.945: resvg draws a circle with an edge. SVG 2 supports us: nothing is drawn if the start circle is the end circle.
-paint-servers/radialGradient/invalid-gradientTransform: 0.99 0.878 0.863: resvg ignores a matrix without an inverse, we fill with the last color. SVG 2 does not say.
+paint-servers/radialGradient/invalid-gradientTransform: 1.00 0.992 0.984: resvg ignores a matrix without an inverse, we paint nothing, as all browsers do. SVG 2 does not say.
 paint-servers/radialGradient/negative-r: 1.00 0.697 0.776: resvg fills with the last color. SVG 2 supports us: a wrong value is as none, which is 50 %.
 painting/fill/invalid-FuncIRI-with-a-currentColor-fallback: 1.00 0.992 0.984: resvg takes the color after the link. SVG 2 supports us: a gradient without stops is a valid link and paints nothing.
 painting/fill/invalid-FuncIRI-with-a-fallback-color: 1.00 0.992 0.984: resvg takes the color after the link. SVG 2 supports us: a gradient without stops is a valid link and paints nothing.
 painting/fill/rgba-0-127-0-50percent: 1.00 0.946 0.952: resvg reads the alpha of 50% as 1 and the color as black. CSS Color 4 supports us.
 painting/marker/on-ArcTo: 1.00 0.337 0.123: resvg makes several curves of an arc, and draws a marker between them. SVG 2 supports us: markers are at the ends of the segments of the path.
-painting/marker/orient=auto-on-M-C-C-4: 1.00 0.210 0.002: the path goes back the way it came, so the middle between its directions is on either side. SVG 2 does not say on which. Ours is the one of browsers.
+painting/marker/orient=auto-on-M-C-C-4: 1.00 0.060 0.002: the markers are the same. Where the two sides of the thin line nearly touch, some pixels differ, because resvg counts 4 × 4 points of a pixel.
 painting/marker/orient=auto-on-M-C-C-5: 1.00 0.061 0.001: the markers are the same. Where the two sides of the thin line nearly touch, some pixels differ, because resvg counts 4 × 4 points of a pixel.
+painting/marker/orient=auto-on-M-L-Z: 1.00 0.308 0.000: where the line turns back, resvg turns the marker to the other side, and we to the one of Chromium and Firefox. SVG 2 only asks for half way between both directions.
 painting/marker/recursive-5: 1.00 0.331 0.105: resvg removes one link of a circle for the whole file, we ignore a link to what is being drawn. SVG 2 says that such links are invalid, but not which of them.
 painting/marker/recursive-via-mask: 1.00 0.831 0.655: resvg removes one link of a circle for the whole file, we ignore a link to what is being drawn. SVG 2 says that such links are invalid, but not which of them.
 painting/marker/recursive-via-pattern: 1.00 0.529 0.276: resvg removes one link of a circle for the whole file, we ignore a link to what is being drawn. SVG 2 says that such links are invalid, but not which of them.
@@ -133,6 +138,8 @@ painting/stroke/control-points-clamping-1: 1.00 0.122 0.012: resvg draws a corne
 painting/stroke/line-as-curve-1: 1.00 0.302 0.102: resvg cuts the ends across the line. SVG 2 supports us: the curve starts and ends horizontally, so its ends are vertical.
 painting/stroke/line-as-curve-2: 1.00 0.300 0.081: resvg cuts the ends across the line. SVG 2 supports us: the curve starts and ends horizontally, so its ends are vertical.
 shapes/path/M-A-trimmed: 0.60 0.082 0.008: resvg's line is up to half a pixel beside the long and flat ellipse. SVG 2 supports us: next to an exact line, our largest error of a pixel is 0.14, and the one of resvg 0.5.
+shapes/rect/q-values: 1.00 0.991 0.981: resvg does not know the unit `Q`, and draws nothing. SVG 2 supports us: it has the units of CSS.
+shapes/rect/rem-values: 1.00 0.990 0.981: resvg does not know the unit `rem`, and draws nothing. SVG 2 supports us: it has the units of CSS.
 structure/image/no-height-non-square: 1.00 0.220 0.190: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
 structure/image/preserveAspectRatio=none: 1.00 0.313 0.178: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
 structure/image/preserveAspectRatio=xMaxYMax-meet: 1.00 0.249 0.125: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
@@ -141,6 +148,8 @@ structure/image/preserveAspectRatio=xMidYMid-meet: 1.00 0.242 0.120: resvg mixes
 structure/image/preserveAspectRatio=xMidYMid-slice: 0.94 0.318 0.184: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
 structure/image/preserveAspectRatio=xMinYMin-meet: 1.00 0.247 0.125: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
 structure/image/preserveAspectRatio=xMinYMin-slice: 1.00 0.362 0.213: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
+structure/style-attribute/non-presentational-attribute: 1.00 0.992 0.984: resvg follows SVG 1.1 and ignores the size of a shape in a style. SVG 2 supports us.
+structure/style/non-presentational-attribute: 1.00 0.992 0.984: resvg follows SVG 1.1 and ignores the size of a shape in a style. SVG 2 supports us.
 structure/svg/negative-size: 1.00 0.991 0.982: resvg does not draw the file. We take the size that a browser gives to a picture without one.
 structure/svg/no-size: 1.00 0.979 0.538: resvg takes the size of what is in the file. CSS supports us: it is 300 x 150.
 structure/svg/zero-size: 1.00 0.991 0.982: resvg does not draw the file. We take the size that a browser gives to a picture without one.

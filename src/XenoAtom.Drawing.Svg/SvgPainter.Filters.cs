@@ -16,7 +16,7 @@ internal sealed partial class SvgPainter
     /// <summary>Draws a node with the property <c>filter</c>.</summary>
     private void DrawFiltered(SvgNode node, SvgStyle style, in Matrix3x2F64 matrix)
     {
-        var inner = new SvgPainter(reader, recorder, matrix * toPixels) { _open = _open, _markerFill = _markerFill, _markerStroke = _markerStroke, _isInMarker = _isInMarker };
+        var inner = new SvgPainter(reader, recorder, matrix * toPixels) { _open = _open, _paintContext = _paintContext };
         var steps = style.Get<List<Func<LayerFilter, LayerFilter>>>("filter", [], (string text, SvgStyle own, out List<Func<LayerFilter, LayerFilter>> value) => inner.TryParseFilter(text, own, node, out value));
         if (steps.Count == 0)
         {
@@ -51,7 +51,12 @@ internal sealed partial class SvgPainter
             }
             if (name.Equals("url", StringComparison.OrdinalIgnoreCase))
             {
-                if (!SvgText.TryParseLink(start[..^rest.Length].ToString(), out var id, out _) || reader.Find(id) is not { IsSvg: true, Name: "filter" } filter)
+                var isHere = SvgText.TryParseLink(start[..^rest.Length].ToString(), out var id, out _);
+                if (!isHere)
+                {
+                    style.Omit("a filter in another file");
+                }
+                if (!isHere || reader.Find(id) is not { IsSvg: true, Name: "filter" } filter)
                 {
                     return false;
                 }
@@ -214,7 +219,8 @@ internal sealed partial class SvgPainter
             var area = inputs.Length == 0 || name == "feTile" ? region : inputs.Select(input => input.Region!.Value).Aggregate(RectF64.Union);
             var (x, y) = (SvgReader.GetLength(step, own, "x", stepViewport.Width) * units.M11 + units.M31, SvgReader.GetLength(step, own, "y", stepViewport.Height) * units.M22 + units.M32);
             var (areaWidth, areaHeight) = (SvgReader.GetLength(step, own, "width", stepViewport.Width) * units.M11, SvgReader.GetLength(step, own, "height", stepViewport.Height) * units.M22);
-            area = RectF64.Intersect(region, RectF64.FromSize(x ?? area.Left, y ?? area.Top, Math.Max(0, areaWidth ?? area.Width), Math.Max(0, areaHeight ?? area.Height)));
+            var whole = RectF64.FromSize(x ?? area.Left, y ?? area.Top, Math.Max(0, areaWidth ?? area.Width), Math.Max(0, areaHeight ?? area.Height));
+            area = RectF64.Intersect(region, whole);
             BlendSpace? space = own.GetWord("color-interpolation-filters", "linearRGB", "sRGB", "auto") == "linearRGB" ? BlendSpace.Linear : BlendSpace.EncodedSrgb;
 
             double GetNumber(string attribute, double initial) => GetNumberOf(step, own, attribute, initial);
@@ -226,7 +232,7 @@ internal sealed partial class SvgPainter
                 "feFlood" => new FloodFilter(GetFloodColor()) { Region = area },
                 "feMerge" => new MergeFilter(inputs) { Region = area, BlendSpace = space },
                 "feOffset" => new OffsetFilter(GetOffset(0)) { Input = inputs[0], Region = area },
-                "feGaussianBlur" => new BlurFilter(GetBlur(step, units, 0)) { Input = inputs[0], Region = area, BlendSpace = space },
+                "feGaussianBlur" => new BlurFilter(GetBlur(step, units, 0)) { Input = inputs[0], Region = area, BlendSpace = space, Edges = ReadEdges(step, ImageTile.None) },
                 "feDropShadow" => new DropShadowFilter(GetOffset(2), GetBlur(step, units, 2), GetFloodColor()) { Input = inputs[0], Region = area, BlendSpace = space },
                 "feColorMatrix" => new ColorMatrixFilter(ReadMatrix(step)) { Input = inputs[0], Region = area, BlendSpace = space },
                 "feComponentTransfer" => new ColorCurveFilter { Input = inputs[0], Region = area, BlendSpace = space, Red = ReadCurve("feFuncR"), Green = ReadCurve("feFuncG"), Blue = ReadCurve("feFuncB"), Alpha = ReadCurve("feFuncA") },
@@ -241,7 +247,7 @@ internal sealed partial class SvgPainter
                     Input = inputs[0], Region = area, BlendSpace = space, ChannelX = ReadChannel(step["xChannelSelector"]), ChannelY = ReadChannel(step["yChannelSelector"]),
                 },
                 "feTurbulence" => ReadNoise(step, own, area, space),
-                "feImage" => new PictureFilter(ReadStepImage(step, node, area)) { Region = area },
+                "feImage" => new PictureFilter(ReadStepImage(step, node, whole)) { Region = area },
                 "feDiffuseLighting" => ReadLight(step, units) is { } light ? new DiffuseLightFilter(light)
                 {
                     Input = inputs[0], Region = area, BlendSpace = space, Color = GetColor("lighting-color", Colors.White), SurfaceScale = GetNumber("surfaceScale", 1), Strength = Math.Max(GetNumber("diffuseConstant", 1), 0),
@@ -277,9 +283,9 @@ internal sealed partial class SvgPainter
     }
 
     // An element that has the same filter shows nothing in it
-    private Picture ReadStepImage(SvgElement step, SvgNode node, RectF64 area)
+    private Picture ReadStepImage(SvgElement step, SvgNode node, RectF64 rect)
     {
-        if (Contains(_open, step) || reader.ReadStepImage(step, node.Viewport, area) is not { } content)
+        if (Contains(_open, step) || reader.ReadStepImage(step, node.Viewport, rect) is not { } content)
         {
             return Picture.Empty;
         }
@@ -295,8 +301,10 @@ internal sealed partial class SvgPainter
     private static SizeF64 GetBlur(SvgElement step, in Matrix3x2F64 units, double initial)
     {
         var deviation = step["stdDeviation"] is null ? new(initial, initial) : GetTwoNumbers(step, "stdDeviation") ?? default;
-        return deviation.Width < 0 || deviation.Height < 0 ? default : new(2 * deviation.Width * units.M11, 2 * deviation.Height * units.M22);
+        return new(2 * Math.Max(0, deviation.Width) * units.M11, 2 * Math.Max(0, deviation.Height) * units.M22);
     }
+
+    private static ImageTile ReadEdges(SvgElement step, ImageTile initial) => step["edgeMode"] switch { "none" => ImageTile.None, "duplicate" => ImageTile.Clamp, "wrap" => ImageTile.Repeat, _ => initial };
 
     private static ColorCurve ReadCurve(SvgElement function, SvgStyle style)
     {
@@ -348,7 +356,7 @@ internal sealed partial class SvgPainter
         return new ConvolutionFilter(columns, rows, kernel)
         {
             Input = input, Region = area, BlendSpace = space, Target = new(GetTarget("targetX", columns), GetTarget("targetY", rows)), Divisor = GetNumberOf(step, style, "divisor", 0), Bias = GetNumberOf(step, style, "bias", 0),
-            Edges = step["edgeMode"] switch { "none" => ImageTile.None, "wrap" => ImageTile.Repeat, _ => ImageTile.Clamp }, PreservesAlpha = step["preserveAlpha"] == "true",
+            Edges = ReadEdges(step, ImageTile.Clamp), PreservesAlpha = step["preserveAlpha"] == "true",
         };
 
         // A target beside the table is no target

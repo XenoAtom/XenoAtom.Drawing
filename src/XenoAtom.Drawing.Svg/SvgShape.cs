@@ -124,8 +124,12 @@ internal sealed class SvgShape(GeometryPath path, IReadOnlyList<int> innerVerbs)
                 return GetAngle(In == default ? Out : In);
             }
             var (first, second) = (GetAngle(In), GetAngle(Out));
+            if (Math.Abs(In.Width * Out.Height - In.Height * Out.Width) <= 1e-12 * -(In.Width * Out.Width + In.Height * Out.Height))
+            {
+                return first - Math.PI / 2; // The path goes back the way it came, so both sides are as long. Chromium and Firefox take this one
+            }
 
-            // On the shorter side. Where the path goes back the way it came, both sides are as long, and browsers take this one
+            // On the shorter side
             return Math.Abs(first - second) > Math.PI ? (first + second) / 2 + Math.PI : (first + second) / 2;
         }
 

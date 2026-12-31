@@ -21,11 +21,18 @@ internal sealed partial class SvgPainter
     /// <param name="draw">Draws what is cut.</param>
     private void DrawClipped(SvgNode node, SvgStyle? owner, string link, Matrix3x2F64 matrix, Action draw)
     {
+        if (owner is not null && link != "none" && !SvgClipShape.IsLink(link))
+        {
+            SvgClipShape.TryRead(link, owner, GetBox, out var path, out var rule);
+            using var clip = recorder.Clip(path, rule, matrix);
+            draw();
+            return;
+        }
         if (link != "none" && !SvgText.TryParseLink(link, out _, out _))
         {
-            owner?.Omit("a clip that is a shape of CSS, or in another file");
+            owner?.Omit("a clip in another file");
         }
-        if (!TryOpen(link, "clipPath", out var element, out var open))
+        if (!TryOpen(link, "clipPath", null, out var element, out var open))
         {
             draw();
             return;
@@ -34,10 +41,10 @@ internal sealed partial class SvgPainter
         using var level = _context.Enter();
         var style = reader.GetStyle(element);
         var isRelative = element["clipPathUnits"] == "objectBoundingBox";
-        var space = GetUnits(isRelative, node) * SvgReader.GetTransform(style, "transform", node.Viewport) * matrix;
+        var space = GetUnits(isRelative, node) * SvgReader.GetTransform(style, node.Viewport) * matrix;
         var shapes = reader.ReadClip(element, node.Viewport);
         var outside = _open;
-        With(open, () => DrawClipped(node, style, style.GetText("clip-path"), matrix, () =>
+        With(open, () => DrawClipped(node, style, SvgClipShape.GetText(style), matrix, () =>
         {
             var parts = new List<ClipShape>();
             if (shapes.TrueForAll(shape => TryAddShapes(shape, Matrix3x2F64.Identity, parts)))
@@ -56,11 +63,18 @@ internal sealed partial class SvgPainter
                 }
             });
         }));
+
+        RectF64 GetBox(string name) => name switch
+        {
+            "fill-box" => node.GetBounds(_context) ?? default,
+            "view-box" => new(PointF64.Zero, node.Viewport),
+            _ => reader.GetStrokeBox(node),
+        };
     }
 
     private static bool TryAddShapes(SvgNode node, Matrix3x2F64 matrix, List<ClipShape> shapes)
     {
-        if (!node.IsPiece && node.Style?.GetText("clip-path") is { } link && link != "none")
+        if (!node.IsPiece && node.Style is { } owner && SvgClipShape.GetText(owner) != "none")
         {
             return false;
         }
@@ -84,7 +98,7 @@ internal sealed partial class SvgPainter
         using var level = _context.Enter();
         _context.Spend(SvgContext.StepsOfElement);
         var space = node.Transform * matrix;
-        DrawClipped(node, node.Style, node.IsPiece ? "none" : node.Style?.GetText("clip-path") ?? "none", space, () =>
+        DrawClipped(node, node.Style, node.IsPiece || node.Style is null ? "none" : SvgClipShape.GetText(node.Style), space, () =>
         {
             if (node is { Path: { } path, Style: { } style } && IsVisible(style))
             {
@@ -104,7 +118,7 @@ internal sealed partial class SvgPainter
     /// <param name="draw">Draws what is masked.</param>
     private void DrawMasked(SvgNode node, string link, Matrix3x2F64 matrix, Action draw)
     {
-        if (!TryOpen(link, "mask", out var element, out var open))
+        if (!TryOpen(link, "mask", node.Style, out var element, out var open))
         {
             draw();
             return;
@@ -154,32 +168,25 @@ internal sealed partial class SvgPainter
         drawMask();
     }
 
-    /// <summary>
-    /// Fills a shape or its line with a pattern. Its tile is a picture that repeats as an image. If the shape sees only one tile, or if something reaches out
-    /// of the tiles, they are drawn themselves, and the shape cuts them.
-    /// </summary>
+    /// <summary>Reads what a pattern repeats, or <c>null</c> if it cannot be drawn.</summary>
     /// <param name="element">The pattern.</param>
     /// <param name="node">The shape that has it.</param>
-    /// <param name="path">Its path.</param>
-    /// <param name="stroke">The line, or <c>null</c> to fill the shape.</param>
-    /// <param name="rule">What is inside of the shape.</param>
-    /// <param name="opacity">The opacity of the paint.</param>
-    /// <param name="matrix">The matrix of the shape.</param>
-    private void DrawPattern(SvgElement element, SvgNode node, GeometryPath path, Stroke? stroke, FillRule rule, double opacity, Matrix3x2F64 matrix)
+    private PatternTile? ReadPattern(SvgElement element, SvgNode node)
     {
         var chain = reader.GetChain(element, "pattern");
-        var style = reader.GetStyle(element);
         var isRelative = IsRelative(chain, "patternUnits", true);
+        if ((isRelative && node.PaintBounds is not { Width: > 0, Height: > 0 }) || Contains(_open, element) || chain.Find(static item => item.Elements.Any()) is not { } source)
+        {
+            return null;
+        }
+        var style = reader.GetStyle(element);
         var viewport = isRelative ? new SizeF64(1, 1) : node.Viewport;
         double Get(string name, double whole) => GetFirst<double?>(chain, name, text => SvgText.TryParseLength(text, style, whole, out var value) ? value : null) ?? 0;
-        var tile = GetUnits(isRelative, node).TransformBounds(RectF64.FromSize(Get("x", viewport.Width), Get("y", viewport.Height), Get("width", viewport.Width), Get("height", viewport.Height)));
-        var own = GetFirst<Matrix3x2F64?>(chain, "patternTransform", text => SvgText.TryParseTransform(text, style, out var value) ? value : null) ?? Matrix3x2F64.Identity;
-        var transform = SvgReader.GetTransform(style, "", node.Viewport, own);
-        var source = chain.Find(static item => item.Elements.Any());
-        var toTarget = transform * matrix * toPixels;
-        if (tile.IsEmpty || !SvgReader.IsFinite(tile) || !toTarget.IsFinite || source is null || Contains(_open, element) || !transform.TryInvert(out var inverse))
+        var area = GetUnits(isRelative, node).TransformBounds(RectF64.FromSize(Get("x", viewport.Width), Get("y", viewport.Height), Get("width", viewport.Width), Get("height", viewport.Height)));
+        var transform = GetTransform(chain, "patternTransform", style, node.Viewport);
+        if (area.IsEmpty || !SvgReader.IsFinite(area) || !transform.TryInvert(out _))
         {
-            return;
+            return null;
         }
 
         RectF64? viewBox = null;
@@ -187,21 +194,33 @@ internal sealed partial class SvgPainter
         {
             viewBox = SvgReader.GetViewBox(chain[i]);
         }
-        Matrix3x2F64 content;
         if (viewBox is { } box)
         {
-            if (box.IsEmpty)
-            {
-                return;
-            }
-            content = SvgReader.FitViewBox(element, box, tile, GetFirst(chain, "preserveAspectRatio", text => text));
+            return box.IsEmpty ? null : new(element, source, area, transform, SvgReader.FitViewBox(element, box, area, GetFirst(chain, "preserveAspectRatio", text => text)), box.Size);
         }
-        else
+        var scale = IsRelative(chain, "patternContentUnits", false) ? node.GetBounds(_context)?.Size ?? default : new(1, 1);
+        return new(element, source, area, transform, Matrix3x2F64.CreateScale(scale.Width, scale.Height) * Matrix3x2F64.CreateTranslation((SizeF64)area.TopLeft), node.Viewport);
+    }
+
+    /// <summary>
+    /// Fills a shape or its line with a pattern. Its tile is a picture that repeats as an image. If the shape sees only one tile, or if something reaches out
+    /// of the tiles, they are drawn themselves, and the shape cuts them.
+    /// </summary>
+    /// <param name="pattern">The pattern.</param>
+    /// <param name="path">The path of the shape.</param>
+    /// <param name="stroke">The line, or <c>null</c> to fill the shape.</param>
+    /// <param name="rule">What is inside of the shape.</param>
+    /// <param name="opacity">The opacity of the paint.</param>
+    /// <param name="matrix">The matrix of the shape.</param>
+    private void DrawPattern(PatternTile pattern, GeometryPath path, Stroke? stroke, FillRule rule, double opacity, Matrix3x2F64 matrix)
+    {
+        var (element, source, tile, transform, content, size) = pattern;
+        var style = reader.GetStyle(element);
+        var toTarget = transform * matrix * toPixels;
+        if (!toTarget.IsFinite || !transform.TryInvert(out var inverse))
         {
-            var scale = IsRelative(chain, "patternContentUnits", false) ? node.GetBounds(_context)?.Size ?? default : new(1, 1);
-            content = Matrix3x2F64.CreateScale(scale.Width, scale.Height) * Matrix3x2F64.CreateTranslation((SizeF64)tile.TopLeft);
+            return;
         }
-        var size = viewBox?.Size ?? node.Viewport;
 
         // Which tiles the shape can see. A line reaches out of the path by its miters or its square ends
         var reach = stroke is { } line ? line.Width / 2 * Math.Max(line.Join == LineJoin.Miter ? line.MiterLimit : 1, Math.Sqrt(2)) : 0;
@@ -319,10 +338,14 @@ internal sealed partial class SvgPainter
     }
 
     /// <summary>Gets the element to which a property links, and the open elements inside of it. A link to nothing, or to an element that is open, does nothing.</summary>
-    private bool TryOpen(string link, string name, out SvgElement element, out OpenElement? open)
+    private bool TryOpen(string link, string name, SvgStyle? owner, out SvgElement element, out OpenElement? open)
     {
         element = null!;
         open = _open;
+        if (link.StartsWith("url(", StringComparison.OrdinalIgnoreCase) && !SvgText.TryParseLink(link, out _, out _))
+        {
+            owner?.Omit($"a {name} in another file");
+        }
         if (link == "none" || !SvgText.TryParseLink(link, out var id, out _) || reader.Find(id) is not { IsSvg: true } target || target.Name != name || Contains(_open, target))
         {
             return false;
@@ -366,6 +389,15 @@ internal sealed partial class SvgPainter
 
     /// <summary>An element whose content is being drawn, with those around it.</summary>
     private sealed record OpenElement(SvgElement Element, OpenElement? Outside);
+
+    /// <summary>What a pattern repeats for a shape.</summary>
+    /// <param name="Element">The pattern.</param>
+    /// <param name="Source">The one that has its content: itself, or one to which it links.</param>
+    /// <param name="Tile">The tile, in the space of the pattern.</param>
+    /// <param name="Transform">The matrix from there to the space of the shape.</param>
+    /// <param name="Content">The matrix from the elements of the pattern to its space.</param>
+    /// <param name="Viewport">What 100 % is for them.</param>
+    private sealed record PatternTile(SvgElement Element, SvgElement Source, RectF64 Tile, Matrix3x2F64 Transform, Matrix3x2F64 Content, SizeF64 Viewport);
 
     /// <summary>What makes the image of a tile.</summary>
     /// <param name="Element">The pattern.</param>
