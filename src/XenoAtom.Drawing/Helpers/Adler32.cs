@@ -2,7 +2,6 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.Arm;
@@ -18,7 +17,9 @@ internal static class Adler32
 
     private const uint Prime = 65521;
 
-    // The largest block that never overflows a 32-bit sumOfSums (NMAX = 5552 for 16-byte chunks, aligned down to 64 bytes = 5504).
+    // Even with unreduced 16-bit sums, 65535 * (n + 1) + 255 * n * (n + 1) / 2 fits in uint through n = 5552.
+    // Round down to whole vectors. Before scaling by the vector width, the largest horizontal sum
+    // of preceding bytes is 16 * 255 * 347 * 346 / 2; the largest weighted sum is 86 * 255 * (64 * 65 / 2).
     private const int BlockLength64 = 5504;
     private const int BlockLength32 = 5536;
     private const int BlockLength16 = 5552;

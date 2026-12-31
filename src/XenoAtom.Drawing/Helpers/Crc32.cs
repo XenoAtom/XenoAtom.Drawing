@@ -29,7 +29,9 @@ internal static class Crc32
     /// <param name="crc">The checksum until now, 0 at the start.</param>
     /// <param name="bytes">The next bytes.</param>
     public static uint Append(uint crc, ReadOnlySpan<byte> bytes)
-        => ArmCrc32.Arm64.IsSupported ? AppendArm64(crc, bytes)
+        // The hardware paths read native words with the first byte in the least significant bits.
+        => !BitConverter.IsLittleEndian ? AppendTables(crc, bytes)
+            : ArmCrc32.Arm64.IsSupported ? AppendArm64(crc, bytes)
             : Avx512F.IsSupported && Pclmulqdq.V512.IsSupported && bytes.Length >= MinVector512Length ? AppendX64V512(crc, bytes)
             : Avx2.IsSupported && Pclmulqdq.V256.IsSupported && bytes.Length >= MinVector256Length ? AppendX64V256(crc, bytes)
             : Pclmulqdq.IsSupported && bytes.Length >= MinVectorLength ? AppendX64(crc, bytes)
@@ -121,6 +123,13 @@ internal static class Crc32
     /// <summary>Folds four 256-bit vectors (128 bytes) per iteration using VPCLMULQDQ, then reduces to 128 bits.</summary>
     internal static uint AppendX64V256(uint crc, ReadOnlySpan<byte> bytes)
     {
+        // .NET 11 NativeAOT with AVX-512 but no 512-bit VPCLMULQDQ can assign a multiply to
+        // ymm16 and encode it as ymm0. Use the 128-bit fold until the compiler handles that combination.
+        if (Avx512F.IsSupported && !Pclmulqdq.V512.IsSupported)
+        {
+            return AppendX64(crc, bytes);
+        }
+
         var vectors = MemoryMarshal.Cast<byte, Vector256<ulong>>(bytes);
         var rest = bytes[(vectors.Length * 32)..];
         var (v0, v1, v2, v3) = (vectors[0] ^ Vector256.CreateScalar((ulong)~crc), vectors[1], vectors[2], vectors[3]);

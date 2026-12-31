@@ -16,7 +16,8 @@ public sealed class PngTests
         var random = new Random(1);
         foreach (var bytesPerPixel in s_bytesPerPixel)
         {
-            for (var count = 1; count <= 70; count++)
+            // Even one-byte pixels cross two 64-byte vectors and leave a tail.
+            for (var count = 1; count <= 135; count++)
             {
                 for (var filter = 0; filter < PngFilters.Count; filter++)
                 {
@@ -50,6 +51,41 @@ public sealed class PngTests
             }
         }
         Assert.IsFalse(PngFilters.TryRemove(5, new byte[4], new byte[4], 4));
+    }
+
+    [TestMethod]
+    public void ThreeByteFilters_KeepTheTailAndStayInsideTheRow()
+    {
+        var random = new Random(2);
+        // Include partial pixels around the seven-byte preload and the end of a batch of 255 vectors after the first pixel.
+        foreach (var length in Enumerable.Range(0, 33).Concat([4082, 4083, 4084]))
+        {
+            var expected = new byte[length + 2];
+            var above = new byte[length];
+            random.NextBytes(expected);
+            random.NextBytes(above);
+            var row = expected.AsSpan(1, length);
+            foreach (var filter in new[] { PngFilters.Sub, PngFilters.Average, PngFilters.Paeth })
+            {
+                var buffer = (byte[])expected.Clone();
+                var filtered = buffer.AsSpan(1, length);
+                PngFilters.Apply(filter, row, above, 3, filtered);
+                // TryRemove requires whole pixels. Exercise the kernels directly for every possible tail.
+                switch (filter)
+                {
+                    case PngFilters.Sub:
+                        PngFilters.RemoveSub(filtered, 3);
+                        break;
+                    case PngFilters.Average:
+                        PngFilters.RemoveAverage(filtered, above, 3);
+                        break;
+                    case PngFilters.Paeth:
+                        PngFilters.RemovePaeth(filtered, above, 3);
+                        break;
+                }
+                CollectionAssert.AreEqual(expected, buffer, $"filter {filter}, {length} bytes");
+            }
+        }
     }
 
     [TestMethod]
@@ -361,46 +397,55 @@ public sealed class PngTests
     {
         Assert.AreEqual(0x11E60398u, Adler32.Append(Adler32.Start, "Wikipedia"u8));
         Assert.AreEqual(1u, Adler32.Append(Adler32.Start, []));
+    }
 
-        // The largest sums come from 255. Two parts give the same as the whole, across every SIMD path supported on this CPU.
+    [TestMethod]
+    [DataRow(Adler32.Start)]
+    [DataRow(0xFFF0FFF0u)] // Both sums are one less than the modulus.
+    [DataRow(uint.MaxValue)] // Neither sum has been reduced.
+    public void Adler_AllPathsMatchDefinition(uint checksum)
+    {
+        // The largest sums come from 255. Also test unaligned spans and splits inside a block.
         var random = new Random(16);
         var full = new byte[70_000];
         full.AsSpan().Fill(255);
         var other = new byte[70_000];
         random.NextBytes(other);
-        int[] edgeLengths = [0, 1, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 5503, 5504, 5505, 5535, 5536, 5537, 5551, 5552, 5553, 11_104, 65_536];
+        int[] edgeLengths = [4095, 4096, 4097, 5503, 5504, 5505, 5535, 5536, 5537, 5551, 5552, 5553, 5567, 11_104, 65_536];
+        var offset = checksum == Adler32.Start ? 0 : 1;
         foreach (var bytes in new[] { full, other })
         {
-            for (var i = 0; i < 300 + edgeLengths.Length; i++)
+            var randomLengths = Enumerable.Range(0, 200).Select(_ => random.Next(bytes.Length - offset + 1));
+            foreach (var length in Enumerable.Range(0, 129).Concat(edgeLengths).Concat(randomLengths))
             {
-                var length = i < edgeLengths.Length ? edgeLengths[i] : i < edgeLengths.Length + 100 ? i - edgeLengths.Length : random.Next(bytes.Length);
                 var part = random.Next(length + 1);
-                var slice = bytes.AsSpan(0, length);
-                var (s1, s2) = (1L, 0L);
+                var slice = bytes.AsSpan(offset, length);
+                var (s1, s2) = (checksum & 0xFFFF, checksum >> 16);
                 foreach (var value in slice)
                 {
                     s1 = (s1 + value) % 65521;
                     s2 = (s2 + s1) % 65521;
                 }
-                var expected = (uint)(s2 << 16 | s1);
-                Assert.AreEqual(expected, Adler32.AppendScalar(Adler32.Start, slice), $"Scalar {length}");
-                Assert.AreEqual(expected, Adler32.Append(Adler32.Append(Adler32.Start, slice[..part]), slice[part..]), $"{part} of {length}");
-                Assert.AreEqual(expected, Adler32.AppendVector128(Adler32.Start, slice), $"Vector128 {length}");
+                var expected = s2 << 16 | s1;
+                Assert.AreEqual(expected, Adler32.Append(checksum, slice), $"Append {length}");
+                Assert.AreEqual(expected, Adler32.AppendScalar(checksum, slice), $"Scalar {length}");
+                Assert.AreEqual(expected, Adler32.Append(Adler32.Append(checksum, slice[..part]), slice[part..]), $"{part} of {length}");
+                Assert.AreEqual(expected, Adler32.AppendVector128(checksum, slice), $"Vector128 {length}");
                 if (System.Runtime.Intrinsics.X86.Ssse3.IsSupported)
                 {
-                    Assert.AreEqual(expected, Adler32.AppendSsse3(Adler32.Start, slice), $"SSSE3 {length}");
+                    Assert.AreEqual(expected, Adler32.AppendSsse3(checksum, slice), $"SSSE3 {length}");
                 }
                 if (System.Runtime.Intrinsics.X86.Avx2.IsSupported)
                 {
-                    Assert.AreEqual(expected, Adler32.AppendAvx2(Adler32.Start, slice), $"AVX2 {length}");
+                    Assert.AreEqual(expected, Adler32.AppendAvx2(checksum, slice), $"AVX2 {length}");
                 }
                 if (System.Runtime.Intrinsics.X86.Avx512BW.IsSupported)
                 {
-                    Assert.AreEqual(expected, Adler32.AppendAvx512(Adler32.Start, slice), $"AVX512 {length}");
+                    Assert.AreEqual(expected, Adler32.AppendAvx512(checksum, slice), $"AVX512 {length}");
                 }
                 if (System.Runtime.Intrinsics.Arm.Dp.IsSupported)
                 {
-                    Assert.AreEqual(expected, Adler32.AppendArm64DotProd(Adler32.Start, slice), $"Arm64DotProd {length}");
+                    Assert.AreEqual(expected, Adler32.AppendArm64DotProd(checksum, slice), $"Arm64DotProd {length}");
                 }
             }
         }
@@ -412,33 +457,41 @@ public sealed class PngTests
         Assert.AreEqual(0xCBF43926, Crc32.Compute("123456789"u8));
         Assert.AreEqual(0u, Crc32.Compute([]));
         Assert.AreEqual(0xAE426082, Crc32.Compute("IEND"u8));
+    }
 
+    [TestMethod]
+    [DataRow(0u)]
+    [DataRow(0x89ABCDEFu)]
+    [DataRow(uint.MaxValue)]
+    public void Crc_AllPathsMatchTables(uint crc)
+    {
         var random = new Random(8);
-        var bytes = new byte[10_000];
+        var bytes = new byte[10_001];
         random.NextBytes(bytes);
-        int[] extraLengths = [300, 511, 512, 513, 767, 768, 769, 1024, 3071, 3072, 3073, 4096, 6144, 9999, 10_000];
-        foreach (var length in Enumerable.Range(0, 300).Concat(extraLengths))
+        // Every tail after the first and second 256-byte fold, then the ARM64 three-stream boundaries.
+        int[] extraLengths = [767, 768, 769, 1024, 3071, 3072, 3073, 3839, 3840, 3841, 4096, 6144, 9999, 10_000];
+        foreach (var length in Enumerable.Range(0, 512 + 64).Concat(extraLengths))
         {
-            // Two parts give the same as the whole, with every SIMD path supported on this CPU and with tables.
             var part = random.Next(length + 1);
-            var slice = bytes.AsSpan(0, length);
-            var expected = Crc32.AppendTables(0, slice);
-            Assert.AreEqual(expected, Crc32.Append(Crc32.Append(0, slice[..part]), slice[part..]), $"split {part}/{length}");
-            if (System.Runtime.Intrinsics.Arm.Crc32.Arm64.IsSupported)
+            var slice = bytes.AsSpan(crc == 0 ? 0 : 1, length);
+            var expected = Crc32.AppendTables(crc, slice);
+            Assert.AreEqual(expected, Crc32.Append(crc, slice), $"Append {length}");
+            Assert.AreEqual(expected, Crc32.Append(Crc32.Append(crc, slice[..part]), slice[part..]), $"split {part}/{length}");
+            if (BitConverter.IsLittleEndian && System.Runtime.Intrinsics.Arm.Crc32.Arm64.IsSupported)
             {
-                Assert.AreEqual(expected, Crc32.AppendArm64(0, slice), $"Arm64 {length}");
+                Assert.AreEqual(expected, Crc32.AppendArm64(crc, slice), $"Arm64 {length}");
             }
             if (System.Runtime.Intrinsics.X86.Pclmulqdq.IsSupported && length >= Crc32.MinVectorLength)
             {
-                Assert.AreEqual(expected, Crc32.AppendX64(0, slice), $"X64 {length}");
+                Assert.AreEqual(expected, Crc32.AppendX64(crc, slice), $"X64 {length}");
             }
             if (System.Runtime.Intrinsics.X86.Avx2.IsSupported && System.Runtime.Intrinsics.X86.Pclmulqdq.V256.IsSupported && length >= Crc32.MinVector256Length)
             {
-                Assert.AreEqual(expected, Crc32.AppendX64V256(0, slice), $"X64V256 {length}");
+                Assert.AreEqual(expected, Crc32.AppendX64V256(crc, slice), $"X64V256 {length}");
             }
             if (System.Runtime.Intrinsics.X86.Avx512F.IsSupported && System.Runtime.Intrinsics.X86.Pclmulqdq.V512.IsSupported && length >= Crc32.MinVector512Length)
             {
-                Assert.AreEqual(expected, Crc32.AppendX64V512(0, slice), $"X64V512 {length}");
+                Assert.AreEqual(expected, Crc32.AppendX64V512(crc, slice), $"X64V512 {length}");
             }
         }
     }

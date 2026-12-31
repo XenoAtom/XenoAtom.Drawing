@@ -441,11 +441,12 @@ internal static class PngFilters
             ref var x = ref MemoryMarshal.GetReference(row);
             ref var b = ref MemoryMarshal.GetReference(above);
             ref var to = ref MemoryMarshal.GetReference(result);
-            while (i + 16 <= row.Length)
+            var lastVectorStart = row.Length - 16;
+            while (i <= lastVectorStart)
             {
                 // Two bytes of up to 128 are added each time, so 16 bits are enough for 255 times.
                 var sums = Vector128<ushort>.Zero;
-                for (var count = 0; count < 255 && i + 16 <= row.Length; count++, i += 16)
+                for (var count = 0; count < 255 && i <= lastVectorStart; count++, i += 16)
                 {
                     var left = Vector128.LoadUnsafe(ref x, (nuint)(i - bytesPerPixel));
                     var up = Vector128.LoadUnsafe(ref b, (nuint)i);
@@ -486,7 +487,7 @@ internal static class PngFilters
         };
     }
 
-    // Stores the first 12 bytes without writing past index 11 (which holds undecoded bytes of the next pixels).
+    // Bytes 12 to 15 still hold filtered data for the next step.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Store12Bytes(Vector128<byte> value, ref byte destination)
     {
