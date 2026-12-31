@@ -108,7 +108,6 @@ public sealed class SvgCssTests
     [DataRow("<rect width='var(--a)' height='100' fill='lime'/>")]
     [DataRow("<rect width='calc(var(--a) + 0px)' height='100' fill='lime'/>")]
     [DataRow("<circle cx='0' cy='50' r='var(--a)' fill='lime'/>")]
-    [DataRow("<svg width='var(--a)' height='100'><rect width='100' height='100' fill='lime'/></svg>")]
     public void Variable_CanBeInTheSizeOfAShape(string shape) => AssertRow($"{Lime} {Lime} {None}", $"<g style='--a:60px'>{shape}</g>");
 
     // Neither in Firefox nor in WebKit
@@ -136,4 +135,56 @@ public sealed class SvgCssTests
     [TestMethod]
     public void Font_WithAVariable_IsTold()
         => Assert.AreEqual("the property 'font' with a variable", string.Join(", ", SvgFile.GetOmissions("<text style='font:var(--a)'>a</text>")));
+
+    [TestMethod]
+    [DataRow("<rect style='width:60px;height:100%'/>")]
+    [DataRow("<rect width='9' height='9' style='width:60px;height:100px'/>")]
+    [DataRow("<rect width='9' height='100' style='width:calc(50% + 10px)'/>")]
+    [DataRow("<rect width='60' height='100' style='width:-5px'/>")]
+    [DataRow("<rect width='60' height='100' style='width:bogus'/>")]
+    [DataRow("<rect width='60' height='100' x='9' style='x:0;cx:50px'/>")]
+    [DataRow("<rect width='160' height='100' x='9' style='x:-100px'/>")]
+    [DataRow("<circle cy='50' r='9' style='r:60px'/>")]
+    [DataRow("<ellipse style='cy:50px;rx:60px;ry:auto'/>")]
+    [DataRow("<svg width='60' height='100' style='width:9px;x:50px'><rect width='100' height='100'/></svg>")]
+    [DataRow("<style>rect { width: 60px; height: 100px }</style><rect width='9'/>")]
+    [DataRow("<style>rect { width: 50 }</style><rect width='60' height='100'/>")]
+    [DataRow("<g style='width:20px'><rect width='60' height='100'/></g>")]
+    [DataRow("<path style='d:path(\"M0 0H60V100H0\")'/>")]
+    [DataRow("<path d='M0 0H9' style='d:path( \"M0 0H60V100H0\" )'/>")]
+    [DataRow("<path d='M0 0H60V100H0' style='d:M0 0H9'/>")]
+    public void Size_CanBeInAStyle(string shape) => AssertRow($"{Lime} {Lime} {None}", $"<g fill='lime'>{shape}</g>");
+
+    [TestMethod]
+    [DataRow("<rect width='100' height='100' style='width:auto'/>")]
+    [DataRow("<rect width='100' height='100' style='width:initial'/>")]
+    [DataRow("<path d='M0 0H100V100H0' style='d:none'/>")]
+    [DataRow("<path d='path(\"M0 0H100V100H0\")'/>")]
+    [DataRow("<symbol id='a'><rect width='100' height='100'/></symbol><use href='#a' width='0' height='100' style='width:60px'/>")]
+    public void Size_OfAStyle_CanBeNothing(string shape) => AssertRow($"{None} {None} {None}", shape);
+
+    [TestMethod]
+    public void Root_HasTheSizeOfItsStyle()
+        => Assert.AreEqual(new SizeF64(60, 30), SvgPicture.Parse("<svg xmlns='http://www.w3.org/2000/svg' style='width:60px' viewBox='0 0 20 10'/>").Size);
+
+    [TestMethod]
+    public void Use_HasThePlaceOfItsStyle() // Not in WebKit
+        => AssertRow($"{None} {Lime} {Lime}", "<defs><rect id='a' width='100' height='100' fill='lime'/></defs><use href='#a' style='x:40px'/>");
+
+    // In a style sheet, and in `font`, a length needs a unit. Chromium and WebKit let the attribute `style` go without
+    [TestMethod]
+    [DataRow("<style>g g { font-size: 5 }</style><g>", 60)]
+    [DataRow("<style>g g { font-size: 0 }</style><g>", 0)]
+    [DataRow("<g style='font: 5 serif'>", 60)]
+    [DataRow("<g style='font-size: 50'>", 50)]
+    [DataRow("<g font-size='50'>", 50)]
+    public void Length_OfAStyleSheet_NeedsAUnit(string group, int size)
+        => AssertRow(string.Join(' ', new[] { 10, 50, 90 }.Select(x => x < size ? Lime : None)), $"<g font-size='60'>{group}<rect width='1em' height='100' fill='lime'/></g></g>");
+
+    [TestMethod]
+    [DataRow("-webkit-clip-path:url(#c)")]
+    [DataRow("-webkit-mask:url(#m)")]
+    [DataRow("-webkit-transform:scale(.6,1)")]
+    public void Prefix_IsLeftOut(string style)
+        => AssertRow($"{Lime} {Lime} {None}", $"<clipPath id='c'><rect width='60' height='100'/></clipPath><mask id='m'><rect width='60' height='100' fill='#fff'/></mask><rect width='100' height='100' fill='lime' style='{style}'/>");
 }

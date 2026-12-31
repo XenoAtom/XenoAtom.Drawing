@@ -1,6 +1,5 @@
 # The files of web-platform-tests that do not look as their references, although `Omissions` is empty. One line per file: name, how much differs (one pixel, mean square,
 # mean: see SvgComparison), and what. A line goes when the reader learns it: then the test fails until it is removed.
-css/css-masking/clip-path-svg-content/clip-path-on-svg-005: 1.00 0.986 0.971: we do not know the name `-webkit-clip-path`, and `Omissions` does not say so. All browsers take it for `clip-path`.
 css/filter-effects/feGaussianBlur-edgeMode-duplicate: 1.00 0.718 0.487: we ignore `edgeMode` of a blur, and `Omissions` does not say so. Filter Effects 1 supports the test, but only WebKit draws it.
 css/filter-effects/feGaussianBlur-negative-deviation: 0.29 0.150 0.007: with one negative number of two, we blur in the other direction. Filter Effects 1 supports the test: a negative value disables the filter primitive.
 svg/painting/marker-007: 1.00 0.902 0.808: we leave out a `marker` that has `display="none"` itself. SVG 2 supports the test: it can still be referenced.
@@ -16,7 +15,6 @@ svg/path/distance/path-length-css-overrides-presentation-attribute.tentative: 1.
 svg/path/distance/path-length-css-property.tentative: 1.00 0.587 0.003: we ignore `path-length` of a style, as all browsers do. It is only a proposal.
 svg/path/distance/path-length-css-zero.tentative: 1.00 0.649 0.421: we ignore `path-length` of a style, as all browsers do. It is only a proposal.
 svg/path/distance/path-length-css-zoom.tentative: 1.00 0.587 0.003: we ignore `path-length` of a style, as all browsers do. It is only a proposal.
-svg/path/property/d-none: 1.00 0.989 0.978: we ignore `d: none` of a style, and `Omissions` does not say so. SVG 2 supports the test, and so do Chromium and Firefox.
 svg/pservers/reftests/gradient-inheritance-not-in-rendertree-01.tentative: 1.00 0.989 0.978: we find a gradient or a pattern inside of a `text`. Chromium and Firefox do not. SVG 2 does not say.
 svg/pservers/reftests/pattern-inheritance-not-in-rendertree-01.tentative: 1.00 0.989 0.978: we find a gradient or a pattern inside of a `text`. Chromium and Firefox do not. SVG 2 does not say.
 svg/render/order/z-index.tentative: 1.00 0.736 0.542: we ignore `z-index`, as all browsers do. SVG 2 leaves it to a later version.

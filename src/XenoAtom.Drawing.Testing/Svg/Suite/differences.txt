@@ -144,6 +144,8 @@ structure/image/preserveAspectRatio=xMidYMid-meet: 1.00 0.242 0.120: resvg mixes
 structure/image/preserveAspectRatio=xMidYMid-slice: 0.94 0.318 0.184: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
 structure/image/preserveAspectRatio=xMinYMin-meet: 1.00 0.247 0.125: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
 structure/image/preserveAspectRatio=xMinYMin-slice: 1.00 0.362 0.213: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
+structure/style-attribute/non-presentational-attribute: 1.00 0.992 0.984: resvg follows SVG 1.1 and ignores the size of a shape in a style. SVG 2 supports us.
+structure/style/non-presentational-attribute: 1.00 0.992 0.984: resvg follows SVG 1.1 and ignores the size of a shape in a style. SVG 2 supports us.
 structure/svg/negative-size: 1.00 0.991 0.982: resvg does not draw the file. We take the size that a browser gives to a picture without one.
 structure/svg/no-size: 1.00 0.979 0.538: resvg takes the size of what is in the file. CSS supports us: it is 300 x 150.
 structure/svg/zero-size: 1.00 0.991 0.982: resvg does not draw the file. We take the size that a browser gives to a picture without one.

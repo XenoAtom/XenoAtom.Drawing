@@ -12,9 +12,12 @@ internal sealed class SvgStyleSheet
     /// <summary>Properties that change a picture in a browser, and that the reader does not know. All others that it does not know are ignored without a word.</summary>
     private static readonly HashSet<string> s_unknown =
     [
-        "animation", "animation-name", "background", "background-image", "clip", "cx", "cy", "d", "font-size-adjust", "font-variation-settings", "height", "mask-border", "mask-image", "offset-path",
-        "perspective", "r", "rotate", "rx", "ry", "scale", "text-decoration-line", "text-overflow", "text-shadow", "text-transform", "translate", "white-space", "width", "x", "y",
+        "animation", "animation-name", "background", "background-image", "clip", "font-size-adjust", "font-variation-settings", "mask-border", "mask-image", "offset-path", "perspective", "rotate", "scale",
+        "text-decoration-line", "text-overflow", "text-shadow", "text-transform", "translate", "white-space",
     ];
+
+    // Names with `-webkit-` before them that all browsers know. They are the same properties
+    private static readonly HashSet<string> s_prefixed = ["clip-path", "filter", "mask", "transform", "transform-origin"];
 
     // Classes that an element only has while somebody uses it. Without a mouse, it never has them.
     private static readonly HashSet<string> s_states = ["active", "focus", "focus-visible", "focus-within", "hover", "target", "visited"];
@@ -61,7 +64,7 @@ internal sealed class SvgStyleSheet
         }
         if (element.Find("style") is { } style)
         {
-            foreach (var declaration in ParseDeclarations(RemoveComments(style), element.Line))
+            foreach (var declaration in ParseDeclarations(RemoveComments(style), element.Line, isSheet: false))
             {
                 Set(declaration);
             }
@@ -87,8 +90,13 @@ internal sealed class SvgStyleSheet
 
         void Add(string name, string value)
         {
+            if (!SvgStyle.IsFor(element, name))
+            {
+                return;
+            }
             values ??= [];
-            values[name] = new(value, values.GetValueOrDefault(name));
+            var weaker = values.GetValueOrDefault(name) ?? (SvgStyle.IsSize(element, name) && element.Find(name) is { } attribute ? new(attribute, null) : null);
+            values[name] = new(value, weaker);
         }
     }
 
@@ -162,7 +170,7 @@ internal sealed class SvgStyleSheet
             end = SvgText.IndexOfOutside(rest, '}');
             var block = end < 0 ? rest : rest[..end];
             rest = end < 0 ? default : rest[(end + 1)..];
-            var declarations = ParseDeclarations(block, line);
+            var declarations = ParseDeclarations(block, line, isSheet: true);
             for (var next = 0; next >= 0;)
             {
                 next = SvgText.IndexOfOutside(selectors, ',');
@@ -224,9 +232,9 @@ internal sealed class SvgStyleSheet
         return builder.Append(text, start, text.Length - start).ToString();
     }
 
-    private List<Declaration> ParseDeclarations(ReadOnlySpan<char> text, int line)
+    private List<Declaration> ParseDeclarations(ReadOnlySpan<char> text, int line, bool isSheet)
     {
-        const string importantWord = "important";
+        const string importantWord = "important", prefix = "-webkit-";
         var declarations = new List<Declaration>();
         for (var next = 0; next >= 0;)
         {
@@ -241,6 +249,7 @@ internal sealed class SvgStyleSheet
             }
             var name = part[..colon].Trim(SvgText.Spaces).ToString();
             name = SvgStyle.IsVariable(name) ? name : name.ToLowerInvariant();
+            name = name.StartsWith(prefix, StringComparison.Ordinal) && s_prefixed.Contains(name[prefix.Length..]) ? name[prefix.Length..] : name;
             var value = part[(colon + 1)..].Trim(SvgText.Spaces);
             var isImportant = value.EndsWith(importantWord, StringComparison.OrdinalIgnoreCase) && value[..^importantWord.Length].TrimEnd(SvgText.Spaces) is [.., '!'];
             value = isImportant ? value[..value.LastIndexOf('!')].TrimEnd(SvgText.Spaces) : value;
@@ -256,6 +265,10 @@ internal sealed class SvgStyleSheet
             else if (name == "font")
             {
                 AddFont(value, isImportant, declarations);
+            }
+            else if (isSheet && SvgStyle.NeedsUnit(name) && SvgText.ParseNumbers(value, out var isWhole) is { Length: > 0 } numbers && isWhole && Array.Exists(numbers, static number => number != 0))
+            {
+                // Browsers ignore it. Chromium and WebKit take it in the attribute `style`, so that is allowed
             }
             else if (SvgStyle.IsKnown(name))
             {

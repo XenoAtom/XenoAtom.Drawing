@@ -543,6 +543,11 @@ internal sealed partial class SvgReader : IDisposable
     {
         if (element.Name is "path" or "polyline" or "polygon")
         {
+            if (style.Has("d") && style.GetPath() is { } own)
+            {
+                _context.Spend(2 * own.Length);
+                return ReadPath(own); // Its variables can be others in each `use`
+            }
             element.Shape ??= element.Name == "path" ? ReadPath(element.Find("d")) : ReadPolygon(element);
             return element.Shape;
         }
@@ -622,13 +627,23 @@ internal sealed partial class SvgReader : IDisposable
         => RectF64.FromSize(GetLength(element, style, "x", viewport.Width) ?? 0, GetLength(element, style, "y", viewport.Height) ?? 0,
             GetLength(element, style, "width", viewport.Width) ?? viewport.Width, GetLength(element, style, "height", viewport.Height) ?? viewport.Height);
 
-    /// <summary>Gets an attribute with a length, or <c>null</c> if it is missing or wrong.</summary>
+    /// <summary>Gets an attribute with a length, or <c>null</c> if it is missing or wrong. For the size of a shape, a style can say it too.</summary>
     public static double? GetLength(SvgElement element, SvgStyle style, string name, double whole)
     {
         var text = element[name];
-        if (text is not null && SvgStyle.IsSize(element.Name, name))
+        if (SvgStyle.IsSize(element, name))
         {
-            text = style.ReplaceVariables(text);
+            if (style.Has(name))
+            {
+                var canBeNegative = name is "x" or "y" or "cx" or "cy";
+                return style.Get(name, null, (string text, SvgStyle style, out double? length) =>
+                {
+                    var isLength = SvgText.TryParseLength(text, style, whole, out var number);
+                    length = isLength ? number : null;
+                    return isLength ? canBeNegative || number >= 0 : text is "auto" or "min-content" or "max-content" or "fit-content" && !canBeNegative;
+                });
+            }
+            text = text is null ? null : style.ReplaceVariables(text);
         }
         return text is not null && SvgText.TryParseLength(text, style, whole, out var value) ? value : null;
     }

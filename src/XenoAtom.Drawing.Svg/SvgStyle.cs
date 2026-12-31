@@ -31,6 +31,9 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
     /// <summary>Properties that only a style sheet can set.</summary>
     private static readonly HashSet<string> s_onlyStyle = ["background-color", "isolation", "mix-blend-mode"];
 
+    /// <summary>Properties with the place, the size or the path of some elements.</summary>
+    private static readonly HashSet<string> s_geometry = ["cx", "cy", "d", "height", "r", "rx", "ry", "width", "x", "y"];
+
     private static readonly string[] s_sizes = ["xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large"];
 
     /// <summary>What an element without any property says about them.</summary>
@@ -86,19 +89,25 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
     public static bool IsAttribute(string name) => s_inherited.Contains(name) || s_other.Contains(name);
 
     /// <summary>Gets whether the reader understands a property of a style sheet.</summary>
-    public static bool IsKnown(string name) => IsAttribute(name) || s_onlyStyle.Contains(name) || IsVariable(name);
+    public static bool IsKnown(string name) => IsAttribute(name) || s_onlyStyle.Contains(name) || s_geometry.Contains(name) || IsVariable(name);
+
+    /// <summary>Gets whether an element has a property. Only those with a place or a size are not for all.</summary>
+    public static bool IsFor(SvgElement element, string name) => !s_geometry.Contains(name) || (name == "d" ? element.Name == "path" : IsSize(element, name));
+
+    /// <summary>Gets whether a property is a length that needs a unit in a style sheet. The lengths of a line can be numbers.</summary>
+    public static bool NeedsUnit(string name) => name is "font-size" or "letter-spacing" or "word-spacing" or "baseline-shift" or "transform-origin" || (name != "d" && s_geometry.Contains(name));
 
     /// <summary>Gets whether a property is one that the file invents, for <c>var</c>.</summary>
     public static bool IsVariable(string name) => name.StartsWith("--", StringComparison.Ordinal);
 
     /// <summary>Gets whether an attribute with the place or the size of an element is a property of CSS too. For other elements than these, it is only an attribute.</summary>
-    public static bool IsSize(string element, string name) => element switch
+    public static bool IsSize(SvgElement element, string name) => element.Name switch
     {
         "rect" => name is "x" or "y" or "width" or "height" or "rx" or "ry",
         "circle" => name is "cx" or "cy" or "r",
         "ellipse" => name is "cx" or "cy" or "rx" or "ry",
         "image" => name is "x" or "y" or "width" or "height",
-        "svg" => name is "width" or "height",
+        "svg" => name is "width" or "height" && element.Parent is null,
         "use" => name is "x" or "y",
         _ => false,
     };
@@ -137,6 +146,24 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
         }
         return words[0];
     }
+
+    /// <summary>Gets the path that the property <c>d</c> has, or <c>null</c> if it says nothing that is valid.</summary>
+    public string? GetPath() => Get<string?>("d", null, static (string text, SvgStyle _, out string? path) =>
+    {
+        var rest = text.AsSpan();
+        path = "";
+        if (text == "none")
+        {
+            return true;
+        }
+        if (!SvgText.TryReadFunction(ref rest, out var name, out var value) || !name.Equals("path", StringComparison.OrdinalIgnoreCase) || !rest.IsEmpty)
+        {
+            return false;
+        }
+        value = value.Trim(SvgText.Spaces);
+        path = value is ['"' or '\'', _, ..] && value[^1] == value[0] ? value[1..^1].ToString() : null;
+        return path is not null;
+    });
 
     /// <summary>Gets a property as it is written, or <c>none</c>.</summary>
     public string GetText(string name)
