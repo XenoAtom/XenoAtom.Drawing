@@ -6,7 +6,7 @@ using XenoAtom.Drawing.Testing.Svg;
 
 namespace XenoAtom.Drawing.Svg.Tests;
 
-/// <summary>Changes the files of the suite at random. A file is read, or refused with a reason, in a short time, and what was read can be drawn.</summary>
+/// <summary>Changes the files of both suites at random. A file is read, or refused with a reason, in a short time, and what was read can be drawn.</summary>
 [TestClass]
 public sealed partial class SvgRandomTests
 {
@@ -15,6 +15,15 @@ public sealed partial class SvgRandomTests
 
     private static readonly string[] s_numbers =
         ["0", "-1", "1e308", "-1e308", "1e-308", "5e153", "-1e160", "1e-100", "1e17", "1e39", "4e9", "2147483648", "-2147483649", "NaN", "Infinity", "1e999", "0.000001", "100000", "1000000%", "-50%", "1e20em", "", " ", "1,2,3"];
+
+    private static readonly string[] s_pieces =
+    [
+        "calc(", "min(", "clamp(", "var(--a", "var(--b", "rgb(", "oklch(", "color(xyz-d50", "circle(", "ellipse(", "inset(", "polygon(evenodd", "path('M0 0H9V9'", "translate(", "rotate3d(", "scale(", "url(#a", "(", ")", ")",
+        ")", ",", ",", "/", "*", " + ", " - ", " ", "1px", "50%", "3", "-1e308px", "1e-300", "9turn", "none", "auto", "at", "round", "closest-side", "stroke-box", "currentColor", "'", "0",
+    ];
+
+    private static readonly string[] s_properties =
+        ["fill", "stroke", "clip-path", "transform", "transform-box", "transform-origin", "x", "width", "r", "rx", "d", "font-size", "stroke-width", "stroke-dasharray", "opacity", "filter", "marker-end", "--a", "--a", "--b", "--b"];
 
     private static readonly SvgOptions s_options = new() { Fonts = SvgFile.Fonts, MaxLength = 1 << 20, MaxElements = 5_000, MaxImageBytes = 1 << 24 };
 
@@ -40,7 +49,7 @@ public sealed partial class SvgRandomTests
     [Timeout(15 * 60 * 1000)]
     public void ChangedFiles_AreReadOrRefused()
     {
-        var files = SvgSuite.ReadFiles();
+        List<(string Name, byte[] Data)> files = [.. SvgSuite.ReadFiles(), .. SvgReferenceSuite.ReadFiles()];
         var rounds = int.Parse(Environment.GetEnvironmentVariable("XENOATOM_DRAWING_SVG_ROUNDS") ?? "1", CultureInfo.InvariantCulture);
         var seed = int.Parse(Environment.GetEnvironmentVariable("XENOATOM_DRAWING_SVG_SEED") ?? "1", CultureInfo.InvariantCulture);
         var (read, slowest, slowestName) = (0, TimeSpan.Zero, "");
@@ -93,7 +102,7 @@ public sealed partial class SvgRandomTests
         var text = Encoding.UTF8.GetString(data);
         for (var count = random.Next(1, 5); count > 0; count--)
         {
-            var kind = random.Next(8);
+            var kind = random.Next(10);
             text = kind switch
             {
                 < 3 => Replace(text, Number, _ => s_numbers[random.Next(s_numbers.Length)]),
@@ -101,6 +110,9 @@ public sealed partial class SvgRandomTests
                 4 => Replace(text, Link, _ => Id.Matches(text) is { Count: > 0 } ids ? "#" + ids[random.Next(ids.Count)].Groups[1].Value : "#"),
                 5 => Replace(text, Tag, match => random.Next(3) switch { 0 => "", 1 => match.Value + match.Value, _ => match.Value.Replace("/>", ">") }),
                 6 => Move(text),
+                8 => Replace(text, Value, _ => $"\"{Compose()}\""),
+                9 => Replace(text, Tag, match => match.Value.StartsWith("</") ? match.Value : match.Value.Insert(match.Value.EndsWith("/>") ? match.Value.Length - 2 : match.Value.Length - 1,
+                    $" style=\"{string.Join(';', Enumerable.Range(0, random.Next(1, 6)).Select(_ => $"{s_properties[random.Next(s_properties.Length)]}:{Compose()}"))}\"")),
                 _ => text,
             };
             if (kind == 7)
@@ -114,6 +126,9 @@ public sealed partial class SvgRandomTests
             }
         }
         return Encoding.UTF8.GetBytes(text);
+
+        // A value of CSS, which is hardly ever valid
+        string Compose() => string.Concat(Enumerable.Range(0, random.Next(1, 12)).Select(_ => s_pieces[random.Next(s_pieces.Length)]));
 
         string Replace(string text, Regex what, MatchEvaluator with)
         {
