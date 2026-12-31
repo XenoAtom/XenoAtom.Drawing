@@ -5,7 +5,6 @@ using System.Text.RegularExpressions;
 using BenchmarkDotNet.Environments;
 using SkiaSharp;
 using XenoAtom.Drawing.Benchmarks.Rendering;
-using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Benchmarks;
 

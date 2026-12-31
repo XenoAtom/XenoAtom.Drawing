@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using SkiaSharp;
-using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
 

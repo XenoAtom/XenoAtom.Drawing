@@ -4,9 +4,8 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text;
-using XenoAtom.Graphics;
 
-namespace XenoAtom.Drawing.Vulkan.Tests;
+namespace XenoAtom.Drawing.Gpu.Tests;
 
 /// <summary>
 /// Compares values of all public structs, here because only this project sees all packages. A struct without an equality of its own has the one of

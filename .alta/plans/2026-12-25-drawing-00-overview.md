@@ -84,7 +84,7 @@ Decided with the owner of the project on 2026-12-25, unless it says otherwise.
 | :--- | :--- |
 | Packages | The [packages below](#packages) are all in this repository. |
 | .NET | `net11.0` only |
-| GPU | Vulkan 1.3 through XenoAtom.Graphics, on modern GPUs first. No other GPU interface. On macOS, the driver KosmicKrisp translates to Metal; there is no window support for macOS |
+| GPU | Vulkan 1.3 through XenoAtom.Graphics, on modern GPUs first, and Metal through Pomme on Apple silicon ([plan 21](2026-12-31-drawing-21-metal.md)). Both compile the same source of the renderer. With Vulkan on macOS, a driver translates to Metal, and there is no window support |
 | Blending | **In linear light**, because it is accurate. Blending of encoded sRGB values is an option, for content made for the web |
 | LCD text | Supported, with grayscale as the fallback |
 | Internal collections | `XenoAtom.Collections`, which has no dependency itself. `AGENTS.md` says how to use it |

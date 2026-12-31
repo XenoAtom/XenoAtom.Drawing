@@ -10,10 +10,12 @@ Each package has a project of the same name under [src](../src). The table gives
 | :--- | :--- | :--- |
 | [XenoAtom.Drawing.Primitives](../src/XenoAtom.Drawing.Primitives) | | Geometry, colors, paths, strokes and the contracts for glyphs and text |
 | [XenoAtom.Drawing](../src/XenoAtom.Drawing) | Primitives | Recording, images, shared rendering code, the CPU renderer and messages for another process |
-| [XenoAtom.Drawing.Vulkan](../src/XenoAtom.Drawing.Vulkan) | Drawing | GPU resources, commands and shaders, through XenoAtom.Graphics |
+| [XenoAtom.Drawing.Vulkan](../src/XenoAtom.Drawing.Vulkan) | Drawing | The public renderer for Vulkan, through XenoAtom.Graphics, around the files of [XenoAtom.Drawing.Gpu](../src/XenoAtom.Drawing.Gpu) |
 | [XenoAtom.Drawing.Text](../src/XenoAtom.Drawing.Text) | Primitives | Fonts, Unicode, shaping with HarfBuzz and line layout |
 | [XenoAtom.Drawing.Text.Words](../src/XenoAtom.Drawing.Text.Words) | Text | Dictionary word breaks for Thai, Lao, Khmer and Burmese |
 | [XenoAtom.Drawing.Svg](../src/XenoAtom.Drawing.Svg) | Drawing, Text | SVG files, with their own XML and CSS readers |
+
+`XenoAtom.Drawing.Gpu` is no package: its source files and shaders are the renderer that each GPU backend compiles for itself, with its own types for the device, the commands and the textures.
 
 Primitives and Drawing share the `XenoAtom.Drawing` namespace. A program can lay out text without either renderer. It can also draw glyphs without loading the text package.
 
@@ -53,13 +55,13 @@ Where contours can overlap, 16 samples help decide whether the area is usable. I
 
 ## A frame on the GPU
 
-[VulkanRenderer](../src/XenoAtom.Drawing.Vulkan/VulkanRenderer.cs) asks `FrameBuilder` to walk the commands. It builds lists of draws, instances, clips, shapes and paints. `TileCache` looks up paths by shape and placement. A translation by whole pixels can change the origin alone. `TileBatch` shares new paths between workers.
+[GpuRenderer](../src/XenoAtom.Drawing.Gpu/GpuRenderer.cs), behind the public `VulkanRenderer`, asks `FrameBuilder` to walk the commands. It builds lists of draws, instances, clips, shapes and paints. `TileCache` looks up paths by shape and placement. A translation by whole pixels can change the origin alone. `TileBatch` shares new paths between workers.
 
 `EdgeStore` holds the edges on the GPU. For tiles used again, `Atlas.comp` can write coverage to a texture managed by `AtlasStore`. A later draw can read that coverage instead of walking the edges. The atlas also holds small glyphs.
 
-[Shape.vert](../src/XenoAtom.Drawing.Vulkan/Shaders/Shape.vert) turns each instance into a rectangle. `ShapeColor.glsl` combines the shape, clip and paint at a pixel. With depth, fully covered opaque parts can go first, front to back. Depth rejects what they hide. Transparent parts keep their drawing order.
+[Shape.vert](../src/XenoAtom.Drawing.Gpu/Shaders/Shape.vert) turns each instance into a rectangle. `ShapeColor.glsl` combines the shape, clip and paint at a pixel. With depth, fully covered opaque parts can go first, front to back. Depth rejects what they hide. Transparent parts keep their drawing order.
 
-A pass needs few draw calls, because one call draws many instances. Colors, gradients, clips and edges are in buffers, so a change of them starts no new call. These do: a large transparent area, some blend modes, and shapes that need another shader, such as shadows. [InstanceRuns](../src/XenoAtom.Drawing.Vulkan/InstanceRuns.cs) has the limits: when many of these shapes take turns with small ones, all go into one call.
+A pass needs few draw calls, because one call draws many instances. Colors, gradients, clips and edges are in buffers, so a change of them starts no new call. These do: a large transparent area, some blend modes, and shapes that need another shader, such as shadows. [InstanceRuns](../src/XenoAtom.Drawing.Gpu/InstanceRuns.cs) has the limits: when many of these shapes take turns with small ones, all go into one call.
 
 The shaders are 3.4 MB of SPIR-V, more than the rest of a small native app. So the build compresses each one with zstd, to 0.9 MB in total, and the renderer decompresses it when it creates the shader.
 
@@ -109,7 +111,7 @@ A `GlyphSource` supplies the shapes. `SmallGlyphs` chooses positions within a pi
 
 [Codecs](../src/XenoAtom.Drawing/Codecs) decode files into pixels. `ImageLevels` chooses which smaller copies a draw needs. The CPU uses `ImagePyramid`. On the GPU, `ImageCache` chooses texture pages and `ImageStore` fills them. Small static images can share a page. A changed `WritableBitmap` can update only the dirty rectangle in a free texture.
 
-**Why round to 1/256 of an image pixel?** A texture unit can round the position before mixing four pixels. Adding the offset of an image in a shared texture could then change which way it rounds. [Image.glsl](../src/XenoAtom.Drawing.Vulkan/Shaders/Image.glsl) rounds the position within the image first. Adding an integer offset and dividing by the power-of-two size of a shared texture then stay exact. The shader's individual reads and [ImageSampler](../src/XenoAtom.Drawing/Rendering/ImageSampler.cs) on the CPU use the same steps. Moving an image to another slot keeps its sampling weights.
+**Why round to 1/256 of an image pixel?** A texture unit can round the position before mixing four pixels. Adding the offset of an image in a shared texture could then change which way it rounds. [Image.glsl](../src/XenoAtom.Drawing.Gpu/Shaders/Image.glsl) rounds the position within the image first. Adding an integer offset and dividing by the power-of-two size of a shared texture then stay exact. The shader's individual reads and [ImageSampler](../src/XenoAtom.Drawing/Rendering/ImageSampler.cs) on the CPU use the same steps. Moving an image to another slot keeps its sampling weights.
 
 **Why does the shader mix the pixels on some GPUs?** The texture unit of an NVIDIA GPU loses the light of a pixel with a small weight beside a bright one. In linear light, this turns dark pixels visibly darker. So on these GPUs the shader reads the four pixels and mixes them itself, which `VulkanRenderer.FiltersInShader` decides. Other GPUs keep their faster texture unit. The benchmark `sampler` shows the errors of a GPU.
 

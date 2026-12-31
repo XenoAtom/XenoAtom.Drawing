@@ -16,7 +16,7 @@ For the same inputs, a complete frame at full quality should give the same pixel
 | Move a bitmap to another place in a shared texture | Check the borders, the smaller levels and a crop beside a bright neighbor |
 | Divide a CPU frame or change the thread count | Compare every byte |
 
-See [AreaRenderingTests](../src/XenoAtom.Drawing.Vulkan.Tests/AreaRenderingTests.cs), [ReuseTests](../src/XenoAtom.Drawing.Vulkan.Tests/ReuseTests.cs) and [DividedFrameTests](../src/XenoAtom.Drawing.Tests/Rendering/DividedFrameTests.cs).
+See [AreaRenderingTests](../src/XenoAtom.Drawing.Gpu.Tests/AreaRenderingTests.cs), [ReuseTests](../src/XenoAtom.Drawing.Gpu.Tests/ReuseTests.cs) and [DividedFrameTests](../src/XenoAtom.Drawing.Tests/Rendering/DividedFrameTests.cs).
 
 Compute positions from the pixel and the transform of the whole draw. An interpolation from the corners of a dirty rectangle changes when the rectangle changes. A filter may need source pixels outside it. Limit the final writes and work back to find the required reads.
 
@@ -25,7 +25,7 @@ Compute positions from the pixel and the transform of the whole draw. An interpo
 A change in the last bit of a number can move a pixel across a hard gradient stop. A red pixel can turn blue.
 
 - In GLSL, mark the expression that makes the decision `precise`. A compiler can otherwise change the order or combine a product and a sum in one pipeline only.
-- Use `MultiplyAdd` in [Rounding.glsl](../src/XenoAtom.Drawing.Vulkan/Shaders/Rounding.glsl) when a product and a sum belong together. A driver can still round once or twice. For a test of tangency that needs two rounded squares, keep the products separate.
+- Use `MultiplyAdd` in [Rounding.glsl](../src/XenoAtom.Drawing.Gpu/Shaders/Rounding.glsl) when a product and a sum belong together. A driver can still round once or twice. For a test of tangency that needs two rounded squares, keep the products separate.
 - Keep a division where the quotient decides which side of an edge wins. Multiplying by a rounded reciprocal can split a single ray of a sweep gradient.
 - Test the two endpoints of a mix and two equal colors. `MixColors` starts from the nearer endpoint to avoid losing it when the other color is much larger.
 
@@ -39,7 +39,7 @@ Share decisions such as the filter plan, sample positions and the [rounding of i
 
 Across GPUs and between CPU and GPU, aim for equal pixels. Isolate each unavoidable difference. An 8-bit GPU target can round after every draw. At an exact half step a GPU can store either neighbor. Test for both at that boundary. Keep exact comparisons where the result is defined.
 
-For a new discrepancy, separate the texture read, the shader and the final blend. The [sampler and blend studies](benchmarks.md#investigate-a-difference) help. In [SourceOver.glsl](../src/XenoAtom.Drawing.Vulkan/Shaders/SourceOver.glsl), for example, the shader decides how much background survives a nearly opaque source. This keeps hardware shortcuts from making a partial redraw differ from a full one.
+For a new discrepancy, separate the texture read, the shader and the final blend. The [sampler and blend studies](benchmarks.md#investigate-a-difference) help. In [SourceOver.glsl](../src/XenoAtom.Drawing.Gpu/Shaders/SourceOver.glsl), for example, the shader decides how much background survives a nearly opaque source. This keeps hardware shortcuts from making a partial redraw differ from a full one.
 
 ## Values and loops
 

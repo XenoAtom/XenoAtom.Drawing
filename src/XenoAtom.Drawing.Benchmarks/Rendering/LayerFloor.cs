@@ -1,7 +1,6 @@
 using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Benchmarks.Scenes;
 using XenoAtom.Drawing.Vulkan;
-using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
 
@@ -38,8 +37,8 @@ internal sealed class LayerFloor : IDisposable
         _framebuffer = device.CreateFramebuffer(new FramebufferDescription(null, _texture));
         _shaders =
         [
-            device.CreateShader(new ShaderDescription(ShaderStages.Vertex, CompiledShaders.Shaders.Solid_vert.Decompress())),
-            device.CreateShader(new ShaderDescription(ShaderStages.Fragment, CompiledShaders.Shaders.Solid_frag.Decompress())),
+            device.CreateShader(new ShaderDescription(ShaderStages.Vertex, Gpu.CompiledShaders.Shaders.Solid_vert.Decompress())),
+            device.CreateShader(new ShaderDescription(ShaderStages.Fragment, Gpu.CompiledShaders.Shaders.Solid_frag.Decompress())),
         ];
         _layout = device.CreateResourceLayout(new ResourceLayoutDescription(
             new ResourceLayoutElementDescription("InstanceBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),

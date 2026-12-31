@@ -3,7 +3,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-namespace XenoAtom.Drawing.Vulkan.Tests;
+namespace XenoAtom.Drawing.Gpu.Tests;
 
 /// <summary>Compares the structures in C# with the ones in the compiled shaders.</summary>
 [TestClass]
@@ -121,7 +121,7 @@ public sealed class ShaderStructureTests
     [DataRow(96u, 1u << 20)]
     public void ImageArray_LeavesRoomForAllOtherResources(uint maxTextures, uint maxResources)
     {
-        var images = ImageArray.GetFreeTextures(VulkanRenderer.ResourcesWithImages, maxTextures, maxResources);
+        var images = ImageArray.GetFreeTextures(GpuRenderer.ResourcesWithImages, maxTextures, maxResources);
         var shaders = typeof(CompiledShaders.Shaders).GetProperties().Where(static property => property.Name.EndsWith("WithImages_frag", StringComparison.Ordinal)).ToArray();
         Assert.IsGreaterThan(5, shaders.Length);
         var hasUsedAll = false;

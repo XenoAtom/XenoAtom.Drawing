@@ -1,9 +1,8 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Testing;
-using XenoAtom.Graphics;
 
-namespace XenoAtom.Drawing.Vulkan.Tests;
+namespace XenoAtom.Drawing.Gpu.Tests;
 
 /// <summary>Tests a device with <see cref="GraphicsDeviceOptions.PreferStandardClipSpaceYDirection"/>, whose vertical axis goes up and not down.</summary>
 [TestClass]
@@ -31,7 +30,7 @@ public sealed class ClipSpaceTests
         uint[] Draw(GraphicsDevice device)
         {
             using var target = new GpuTarget(Width, Height, hasDepth: hasArea, format, device: device);
-            using var renderer = new VulkanRenderer(device);
+            using var renderer = new GpuRenderer(device);
             RenderOptions options = new() { Background = Colors.White, Area = hasArea ? new Rect32(5, 5, 90, 100) : PixelArea.Everything };
             return target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, picture, options), RgbaFloat.Black);
         }
@@ -48,7 +47,7 @@ public sealed class ClipSpaceTests
         using var device = CreateDevice();
         using var target = new GpuTarget(Width, Height, device: device);
         using var white = new GpuTarget(Width, Height, device: device);
-        using var renderer = new VulkanRenderer(device);
+        using var renderer = new GpuRenderer(device);
         white.Draw(_ => { }, RgbaFloat.White);
         using var vertexShader = device.CreateShader(new ShaderDescription(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert.Decompress()));
         using var fragmentShader = device.CreateShader(new ShaderDescription(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag.Decompress()));

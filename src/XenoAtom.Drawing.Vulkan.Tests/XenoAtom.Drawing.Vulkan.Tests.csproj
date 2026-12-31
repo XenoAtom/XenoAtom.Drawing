@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <RootNamespace>XenoAtom.Drawing.Vulkan.Tests</RootNamespace>
+    <RootNamespace>XenoAtom.Drawing.Gpu.Tests</RootNamespace>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -9,10 +9,14 @@
   <ItemGroup>
     <PackageReference Include="MSTest" />
     <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+    <Using Include="XenoAtom.Drawing.Vulkan" />
+    <Using Include="XenoAtom.Graphics" />
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="..\XenoAtom.Drawing.Vulkan\Shaders\Image.glsl" LogicalName="Image.glsl" />
+    <!-- The tests of all backends -->
+    <Compile Include="..\XenoAtom.Drawing.Gpu.Tests\*.cs" LinkBase="Gpu" />
+    <EmbeddedResource Include="..\XenoAtom.Drawing.Gpu\Shaders\Image.glsl" LogicalName="Image.glsl" />
 
     <!-- What the shader does, in C#. -->
     <Compile Include="..\XenoAtom.Drawing.Tests\Tiles\TileShader.cs" Link="TileShader.cs" />

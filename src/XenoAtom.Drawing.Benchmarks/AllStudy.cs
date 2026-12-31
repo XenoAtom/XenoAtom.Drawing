@@ -4,8 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using XenoAtom.Drawing.Benchmarks.Rendering;
-using XenoAtom.Drawing.Vulkan.Tests;
-using XenoAtom.Graphics;
+using XenoAtom.Drawing.Gpu.Tests;
 
 namespace XenoAtom.Drawing.Benchmarks;
 

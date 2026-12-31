@@ -3,8 +3,7 @@ using System.Globalization;
 using XenoAtom.Drawing.Benchmarks.Scenes;
 using XenoAtom.Drawing.Benchmarks.Scenes.Web;
 using XenoAtom.Drawing.Vulkan;
-using XenoAtom.Drawing.Vulkan.Tests;
-using XenoAtom.Graphics;
+using XenoAtom.Drawing.Gpu.Tests;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
 
@@ -142,7 +141,7 @@ internal static class ScrollStudy
         }
 
         // Draws the rows that came into the window, before the frame that shows them.
-        public void DrawMissingRows(VulkanRenderer? renderer, CommandBuffer? commands)
+        public void DrawMissingRows(GpuRenderer? renderer, CommandBuffer? commands)
         {
             if (rows is null)
             {
@@ -190,7 +189,7 @@ internal static class ScrollStudy
             return -1;
         }
 
-        public abstract void Draw(int number, PictureRecorder content, in RenderOptions options, VulkanRenderer? renderer, CommandBuffer? commands);
+        public abstract void Draw(int number, PictureRecorder content, in RenderOptions options, GpuRenderer? renderer, CommandBuffer? commands);
 
         protected abstract ImageSource GetImage(int index);
     }
@@ -211,7 +210,7 @@ internal static class ScrollStudy
             })];
         }
 
-        public override void Draw(int number, PictureRecorder content, in RenderOptions options, VulkanRenderer? renderer, CommandBuffer? commands)
+        public override void Draw(int number, PictureRecorder content, in RenderOptions options, GpuRenderer? renderer, CommandBuffer? commands)
             => renderer!.Render(commands!, _rows[number % Count].Framebuffer, content, options);
 
         protected override ImageSource GetImage(int index) => _rows[index].Image;
@@ -231,7 +230,7 @@ internal static class ScrollStudy
     {
         private readonly WritableBitmap[] _rows = [.. Enumerable.Range(0, Count).Select(_ => new WritableBitmap(new(Scene.Width, Height), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque))];
 
-        public override void Draw(int number, PictureRecorder content, in RenderOptions options, VulkanRenderer? _, CommandBuffer? commands) => renderer.Render(_rows[number % Count], content, options);
+        public override void Draw(int number, PictureRecorder content, in RenderOptions options, GpuRenderer? _, CommandBuffer? commands) => renderer.Render(_rows[number % Count], content, options);
 
         protected override ImageSource GetImage(int index) => _rows[index];
     }

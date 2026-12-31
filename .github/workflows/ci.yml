@@ -91,7 +91,7 @@ jobs:
           }
           filter='FullyQualifiedName~XenoAtom.Drawing.'
           if [ "${{ matrix.simd }}" != 'all vectors' ]; then filter+='&FullyQualifiedName!~MachineCodeTests'; fi
-          if [ "$RUNNER_OS" = 'Linux' ]; then filter+='&FullyQualifiedName!~.Vulkan.Tests.'; fi # The other processes run them
+          if [ "$RUNNER_OS" = 'Linux' ]; then filter+='&FullyQualifiedName!~.Gpu.Tests.'; fi # The other processes run them
           add XenoAtom.Drawing.slnx "$filter"
           if [ "$RUNNER_OS" = 'Linux' ]; then
             for part in Part1 Part2 Part3 Part4 Part5 Part6; do

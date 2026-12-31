@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Benchmarks.Scenes;
 using XenoAtom.Drawing.Vulkan;
-using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
 
@@ -12,7 +11,7 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
     private readonly BlendSpace _blendSpace;
     private readonly BlurQuality _blurQuality;
     private readonly RecorderCanvas _canvas = new();
-    private readonly VulkanRenderer _renderer;
+    private readonly GpuRenderer _renderer;
     private readonly Texture _texture;
     private readonly Texture? _depth;
     private readonly Framebuffer _framebuffer;
@@ -75,7 +74,7 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
     /// <param name="recorder">What to draw.</param>
     /// <param name="options">The options of the frame.</param>
     /// <param name="drawBefore">Draws into other textures that the frame shows, or null.</param>
-    public void Submit(PictureRecorder recorder, in RenderOptions options, Action<VulkanRenderer, CommandBuffer>? drawBefore = null)
+    public void Submit(PictureRecorder recorder, in RenderOptions options, Action<GpuRenderer, CommandBuffer>? drawBefore = null)
     {
         Begin(isCleared: false);
         drawBefore?.Invoke(_renderer, _commands);

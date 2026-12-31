@@ -1,6 +1,5 @@
 using System.Globalization;
 using XenoAtom.Drawing.Benchmarks.Scenes;
-using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
 

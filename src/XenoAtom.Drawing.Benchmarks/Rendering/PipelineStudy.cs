@@ -1,8 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using XenoAtom.Drawing.Vulkan;
-using XenoAtom.Drawing.Vulkan.Tests;
-using XenoAtom.Graphics;
+using XenoAtom.Drawing.Gpu.Tests;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
 
@@ -84,7 +83,7 @@ internal static class PipelineStudy
     private static (double First, double Changed, double Longest) Animate(GraphicsDevice device, Action<PictureRecorder> draw)
     {
         using var target = new Target(device);
-        using var renderer = new VulkanRenderer(device);
+        using var renderer = new GpuRenderer(device);
         var recorder = new PictureRecorder();
         var first = DrawFrame(0, hasChanged: false);
         var (changed, longest) = (0.0, 0.0);
@@ -127,7 +126,7 @@ internal static class PipelineStudy
         recorder.FillEllipse(new(0, 0, 64, 64), Colors.Orange);
         draw(recorder);
         var start = Stopwatch.GetTimestamp();
-        var renderer = new VulkanRenderer(device);
+        var renderer = new GpuRenderer(device);
         target.Draw(renderer, recorder);
         var drawn = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         renderer.Dispose();
@@ -170,7 +169,7 @@ internal static class PipelineStudy
             _commands = device.CreateCommandBuffer();
         }
 
-        public void Draw(VulkanRenderer renderer, PictureRecorder recorder)
+        public void Draw(GpuRenderer renderer, PictureRecorder recorder)
         {
             _commands.Begin(CommandBufferBeginFlags.OneTime);
             _commands.SetFramebuffer(_framebuffer);

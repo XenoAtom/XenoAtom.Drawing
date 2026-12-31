@@ -30,7 +30,7 @@ cd src
 XENOATOM_DRAWING_REQUIRE_GPU=1 dotnet test XenoAtom.Drawing.Vulkan.Tests -c Release
 ```
 
-The Vulkan test suite is partitioned into six balanced parts (`Part1` through `Part6`) via `[TestCategory]`, verified by [TestPartitionTests](../src/XenoAtom.Drawing.Vulkan.Tests/TestPartitionTests.cs) to cover every test exactly once. Run any part on its own or several in parallel:
+The Vulkan test suite is partitioned into six balanced parts (`Part1` through `Part6`) via `[TestCategory]`, verified by [TestPartitionTests](../src/XenoAtom.Drawing.Gpu.Tests/TestPartitionTests.cs) to cover every test exactly once. Run any part on its own or several in parallel:
 
 ```sh
 XENOATOM_DRAWING_REQUIRE_GPU=1 dotnet test XenoAtom.Drawing.Vulkan.Tests -c Release --filter TestCategory=Part1

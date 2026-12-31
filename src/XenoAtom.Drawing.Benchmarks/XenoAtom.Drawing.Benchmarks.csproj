@@ -17,6 +17,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The studies measure the internal renderer, below the public one -->
+    <Using Include="XenoAtom.Drawing.Gpu" />
+    <Using Include="XenoAtom.Graphics" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Makes a font with layers, which the test fonts do not have -->
     <Compile Include="..\XenoAtom.Drawing.Text.Tests\ColorTables.cs;..\XenoAtom.Drawing.Text.Tests\FontBuilder.cs" LinkBase="Fonts" />
     <Compile Include="..\XenoAtom.Drawing.Vulkan.Tests\GpuChoice.cs" LinkBase="Rendering" />

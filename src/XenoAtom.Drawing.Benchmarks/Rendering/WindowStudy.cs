@@ -1,8 +1,7 @@
 using System.Diagnostics;
 using XenoAtom.Drawing.Benchmarks.Scenes;
 using XenoAtom.Drawing.Vulkan;
-using XenoAtom.Drawing.Vulkan.Tests;
-using XenoAtom.Graphics;
+using XenoAtom.Drawing.Gpu.Tests;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
 
@@ -52,8 +51,8 @@ internal static class WindowStudy
     {
         using var document = new Window(device, new(Scene.Width, Scene.Height));
         using var player = new Window(device, s_videoSize);
-        using var renderer = new VulkanRenderer(device);
-        using var secondRenderer = hasOwnRenderer ? new VulkanRenderer(device) : null;
+        using var renderer = new GpuRenderer(device);
+        using var secondRenderer = hasOwnRenderer ? new GpuRenderer(device) : null;
         var canvas = new RecorderCanvas();
         scene.Load(canvas);
         canvas.Recorder.Clear();
@@ -125,7 +124,7 @@ internal static class WindowStudy
 
         /// <summary>Draws a frame.</summary>
         /// <returns>The time until the commands are submitted, and until the GPU is done, in milliseconds.</returns>
-        public (double Processor, double All) Draw(VulkanRenderer renderer, PictureRecorder recorder, in RenderOptions options)
+        public (double Processor, double All) Draw(GpuRenderer renderer, PictureRecorder recorder, in RenderOptions options)
         {
             var start = Stopwatch.GetTimestamp();
             _commands.Begin(CommandBufferBeginFlags.OneTime);

@@ -2,8 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Vulkan;
-using XenoAtom.Drawing.Vulkan.Tests;
-using XenoAtom.Graphics;
+using XenoAtom.Drawing.Gpu.Tests;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
 
@@ -41,8 +40,8 @@ internal static class CoverageStudy
         using var framebuffer = device.CreateFramebuffer(new FramebufferDescription(null, texture));
         using var commands = device.CreateCommandBuffer();
         using var queries = device.CreateTimestampQueryPool(2);
-        using var vertexShader = device.CreateShader(new ShaderDescription(ShaderStages.Vertex, CompiledShaders.Shaders.Shape_vert.Decompress()));
-        using var fragmentShader = device.CreateShader(new ShaderDescription(ShaderStages.Fragment, CompiledShaders.Shaders.Shape_frag.Decompress()));
+        using var vertexShader = device.CreateShader(new ShaderDescription(ShaderStages.Vertex, Gpu.CompiledShaders.Shaders.Shape_vert.Decompress()));
+        using var fragmentShader = device.CreateShader(new ShaderDescription(ShaderStages.Fragment, Gpu.CompiledShaders.Shaders.Shape_frag.Decompress()));
         using var layout = device.CreateResourceLayout(new ResourceLayoutDescription(
             new ResourceLayoutElementDescription("InstanceBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
             new ResourceLayoutElementDescription("DrawBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),

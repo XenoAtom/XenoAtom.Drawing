@@ -3,8 +3,7 @@ using System.Globalization;
 using SkiaSharp;
 using XenoAtom.Drawing.Benchmarks.Scenes;
 using XenoAtom.Drawing.Vulkan;
-using XenoAtom.Drawing.Vulkan.Tests;
-using XenoAtom.Graphics;
+using XenoAtom.Drawing.Gpu.Tests;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
 

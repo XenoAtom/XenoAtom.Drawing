@@ -1,6 +1,5 @@
-using XenoAtom.Graphics;
 
-namespace XenoAtom.Drawing.Vulkan.Tests;
+namespace XenoAtom.Drawing.Gpu.Tests;
 
 /// <summary>
 /// The device of all tests, with the validation layer. The variable of <see cref="GpuChoice"/> chooses it on a computer with several GPUs. Without

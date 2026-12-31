@@ -1,8 +1,7 @@
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Tests;
-using XenoAtom.Graphics;
 
-namespace XenoAtom.Drawing.Vulkan.Tests;
+namespace XenoAtom.Drawing.Gpu.Tests;
 
 /// <summary>Tests that a device can get the pipelines of an earlier run, and that a damaged file with them does no harm.</summary>
 [TestClass]
@@ -36,7 +35,7 @@ public sealed class PipelineCacheTests
         {
             using var device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions { PipelineCacheData = data });
             byte[] pixels;
-            using (var renderer = new VulkanRenderer(device))
+            using (var renderer = new GpuRenderer(device))
             {
                 pixels = renderer.RenderToBitmap(picture, new(Width, Height), new RenderOptions { Background = Colors.White }).Pixels.ToArray();
             }

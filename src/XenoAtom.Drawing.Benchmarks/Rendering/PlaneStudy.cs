@@ -7,8 +7,7 @@ using System.Globalization;
 using XenoAtom.Drawing.Benchmarks.Scenes;
 using XenoAtom.Drawing.Text;
 using XenoAtom.Drawing.Vulkan;
-using XenoAtom.Drawing.Vulkan.Tests;
-using XenoAtom.Graphics;
+using XenoAtom.Drawing.Gpu.Tests;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
 
@@ -189,7 +188,7 @@ internal static class PlaneStudy
 
     private static (double WallMs, double GpuMs) MeasureGpu(GraphicsDevice device, Picture picture)
     {
-        using var renderer = new VulkanRenderer(device);
+        using var renderer = new GpuRenderer(device);
         using var texture = device.CreateTexture(TextureDescription.Texture2D(Width, Height, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.RenderTarget));
         using var depth = device.CreateTexture(TextureDescription.Texture2D(Width, Height, 1, 1, PixelFormat.D32_Float_S8_UInt, TextureUsage.DepthStencil));
         using var fb = device.CreateFramebuffer(new FramebufferDescription(depth, texture));
@@ -243,7 +242,7 @@ internal static class PlaneStudy
             cmd.WriteTimestamp(queries, 0, GraphicsPipelineStage.TopOfPipe);
             for (var c = 0; c < count; c++)
             {
-                VulkanRenderer.CopyPageWithPadding(cmd, src, dst, contentSize, pageSize);
+                GpuRenderer.CopyPageWithPadding(cmd, src, dst, contentSize, pageSize);
             }
             cmd.WriteTimestamp(queries, 1, GraphicsPipelineStage.BottomOfPipe);
             cmd.End();
@@ -426,7 +425,7 @@ internal static class PlaneStudy
 
     private static (double WallMs, double GpuMs, long BytesPerFrame) MeasureTurningSpaceGpu(GraphicsDevice device, Action<PictureRecorder, double> record)
     {
-        using var renderer = new VulkanRenderer(device);
+        using var renderer = new GpuRenderer(device);
         using var texture = device.CreateTexture(TextureDescription.Texture2D(SpaceWidth, SpaceHeight, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.RenderTarget));
         using var depth = device.CreateTexture(TextureDescription.Texture2D(SpaceWidth, SpaceHeight, 1, 1, PixelFormat.D32_Float_S8_UInt, TextureUsage.DepthStencil));
         using var fb = device.CreateFramebuffer(new FramebufferDescription(depth, texture));
@@ -535,7 +534,7 @@ internal static class PlaneStudy
 
     private static void WarmupCrossingGpu(GraphicsDevice device, TextLayout[] titles, TextLayout[] bodies, LinearGradient[] gradients)
     {
-        using var renderer = new VulkanRenderer(device);
+        using var renderer = new GpuRenderer(device);
         using var texture = device.CreateTexture(TextureDescription.Texture2D(SpaceWidth, SpaceHeight, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.RenderTarget));
         using var depth = device.CreateTexture(TextureDescription.Texture2D(SpaceWidth, SpaceHeight, 1, 1, PixelFormat.D32_Float_S8_UInt, TextureUsage.DepthStencil));
         using var fb = device.CreateFramebuffer(new FramebufferDescription(depth, texture));
@@ -648,7 +647,7 @@ internal static class PlaneStudy
         var avgPagePixels = totalPagePixels / pixelFrames;
 
         // GPU: 20 warmup + 40 measured frames (wide enough to cross step boundaries!).
-        using var renderer = new VulkanRenderer(device);
+        using var renderer = new GpuRenderer(device);
         using var texture = device.CreateTexture(TextureDescription.Texture2D(SpaceWidth, SpaceHeight, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.RenderTarget));
         using var depth = device.CreateTexture(TextureDescription.Texture2D(SpaceWidth, SpaceHeight, 1, 1, PixelFormat.D32_Float_S8_UInt, TextureUsage.DepthStencil));
         using var fb = device.CreateFramebuffer(new FramebufferDescription(depth, texture));

@@ -2,8 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using XenoAtom.Drawing.Benchmarks.Scenes;
 using XenoAtom.Drawing.Vulkan;
-using XenoAtom.Drawing.Vulkan.Tests;
-using XenoAtom.Graphics;
+using XenoAtom.Drawing.Gpu.Tests;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
 
@@ -77,16 +76,16 @@ internal static class StatisticsStudy
         using var depth = device.CreateTexture(description with { Format = PixelFormat.D32_Float_S8_UInt, Usage = TextureUsage.DepthStencil });
         using var framebuffer = device.CreateFramebuffer(new FramebufferDescription(depth, texture));
         using var commands = device.CreateCommandBuffer();
-        var renderers = new List<VulkanRenderer>();
+        var renderers = new List<GpuRenderer>();
         bool canMeasure;
-        using (var renderer = new VulkanRenderer(device))
+        using (var renderer = new GpuRenderer(device))
         {
             canMeasure = renderer.CanMeasureGpuTime;
         }
         var times = new GpuFrameTime[4];
         MeasureTurns(name, "with a GPU", canMeasure ? ["off", "counted", "counted, with the time of the GPU"] : ["off", "counted"], turn =>
         {
-            var renderer = new VulkanRenderer(device);
+            var renderer = new GpuRenderer(device);
             renderers.Add(renderer);
             renderer.CollectsStatistics = turn >= 1;
             renderer.MeasuresGpuTime = turn == 2;

@@ -1,13 +1,26 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="..\Library.props" />
+  <Import Project="..\XenoAtom.Drawing.Gpu\XenoAtom.Drawing.Gpu.props" />
 
   <PropertyGroup>
     <RootNamespace>XenoAtom.Drawing.Vulkan</RootNamespace>
     <Description>Draws the pictures of XenoAtom.Drawing on the GPU with Vulkan, through XenoAtom.Graphics.</Description>
     <PackageTags>graphics;2d;vector;drawing;path;gpu;vulkan;renderer</PackageTags>
+    <ShaderCompilerGlobalOption_root_namespace>XenoAtom.Drawing.Gpu</ShaderCompilerGlobalOption_root_namespace>
     <!-- The compiled shaders are 3.4 MB, more than all other parts of a small native app together. Compressed they are 0.9 MB. -->
     <ShaderCompilerOption_compression>true</ShaderCompilerOption_compression>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- For the files of XenoAtom.Drawing.Gpu. PublicRenderer is the name in an ObjectDisposedException. -->
+    <Using Include="XenoAtom.Graphics" />
+    <Using Include="XenoAtom.Drawing.Vulkan" />
+    <Using Include="XenoAtom.Drawing.Vulkan.VulkanRenderer" Alias="PublicRenderer" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ShaderCompile Include="..\XenoAtom.Drawing.Gpu\Shaders\*.vert;..\XenoAtom.Drawing.Gpu\Shaders\*.frag;..\XenoAtom.Drawing.Gpu\Shaders\*.comp" Link="Shaders\%(Filename)%(Extension)" />
+  </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="XenoAtom.Drawing.Vulkan.Tests" />

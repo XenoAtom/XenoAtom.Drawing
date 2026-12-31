@@ -5,8 +5,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Vulkan;
-using XenoAtom.Drawing.Vulkan.Tests;
-using XenoAtom.Graphics;
+using XenoAtom.Drawing.Gpu.Tests;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
 
@@ -57,7 +56,7 @@ internal static class CanvasStudy
     // The stroke and the frame are the time of the GPU alone. Pixels that are written count until the GPU has them.
     private static string MeasureGpu(GraphicsDevice device, Picture stroke, SurfaceOptions options)
     {
-        using var renderer = new VulkanRenderer(device);
+        using var renderer = new GpuRenderer(device);
         using var clock = new VulkanGpuClock(device, GpuLoad.Layers);
         using var texture = device.CreateTexture(TextureDescription.Texture2D((uint)s_size.Width, (uint)s_size.Height, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.RenderTarget));
         using var framebuffer = device.CreateFramebuffer(new FramebufferDescription(null, texture));

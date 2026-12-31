@@ -1,7 +1,6 @@
 using System.Globalization;
-using XenoAtom.Graphics;
 
-namespace XenoAtom.Drawing.Vulkan.Tests;
+namespace XenoAtom.Drawing.Gpu.Tests;
 
 /// <summary>Chooses the GPU for the tests and for the benchmarks, on a computer with several ones.</summary>
 internal static class GpuChoice
