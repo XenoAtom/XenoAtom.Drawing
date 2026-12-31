@@ -53,6 +53,23 @@ internal static class ExternalTexture
         // A texture of unknown usage can have all.
         bool Has(MTLTextureUsage flag) => usage == MTLTextureUsage.MTLTextureUsageUnknown || (usage & flag) != 0;
     }
+
+    /// <summary>Gets what a view reads as each channel of its texture. Another view of it does not take this over: it has to repeat it.</summary>
+    public static TextureSwizzle GetSwizzle(MTLTextureProtocol texture)
+    {
+        var channels = texture.Swizzle();
+        return new(Get(channels.red), Get(channels.green), Get(channels.blue), Get(channels.alpha));
+
+        static TextureComponent Get(MTLTextureSwizzle channel) => channel switch
+        {
+            MTLTextureSwizzle.MTLTextureSwizzleZero => TextureComponent.Zero,
+            MTLTextureSwizzle.MTLTextureSwizzleOne => TextureComponent.One,
+            MTLTextureSwizzle.MTLTextureSwizzleRed => TextureComponent.Red,
+            MTLTextureSwizzle.MTLTextureSwizzleGreen => TextureComponent.Green,
+            MTLTextureSwizzle.MTLTextureSwizzleBlue => TextureComponent.Blue,
+            _ => TextureComponent.Alpha,
+        };
+    }
 }
 
 /// <summary>Keeps an object of Objective-C for one of .NET that nobody has to dispose.</summary>

@@ -15,7 +15,7 @@ public sealed partial class TextureImage : ImageSource
 {
     private readonly TextureView? _view;
     private readonly PixelFormat _format;
-    private readonly bool _keepsAlphaApart;
+    private readonly TextureSwizzle _swizzle;
     private readonly Lock _lock = new();
     private ColorPrimaries _primaries;
     private bool _isSrgbEncoded;
@@ -25,7 +25,8 @@ public sealed partial class TextureImage : ImageSource
     private Rect32 _changes;
     private bool _isSeen;
 
-    private TextureImage(Texture texture, TextureView? view, BitmapAlpha alpha)
+    // The swizzle is the one of the view, or of the texture if this is a view itself.
+    private TextureImage(Texture texture, TextureView? view, TextureSwizzle swizzle, BitmapAlpha alpha)
     {
         ArgumentNullException.ThrowIfNull(texture);
         var name = view is null ? nameof(texture) : nameof(view);
@@ -43,13 +44,10 @@ public sealed partial class TextureImage : ImageSource
             throw new ArgumentException("The colors of a texture must be multiplied by their alpha, or opaque.", nameof(alpha));
         }
 
-        (Texture, _view, Alpha) = (texture, view, alpha);
+        (Texture, _view, _swizzle, Alpha) = (texture, view, swizzle, alpha);
         var level = (int)(view?.BaseMipLevel ?? 0);
         Size = new(Math.Max(1, (int)texture.Width >> level), Math.Max(1, (int)texture.Height >> level));
         Levels = (int)(view?.MipLevels ?? texture.MipLevels);
-        var swizzle = view?.Swizzle ?? default;
-        _keepsAlphaApart = swizzle.Red != TextureComponent.Alpha && swizzle.Green != TextureComponent.Alpha && swizzle.Blue != TextureComponent.Alpha
-            && swizzle.Alpha is not (TextureComponent.Red or TextureComponent.Green or TextureComponent.Blue);
         CheckSwizzle(Colors, name);
     }
 
@@ -208,7 +206,9 @@ public sealed partial class TextureImage : ImageSource
     // The texture unit decodes RGB before it exchanges channels. Check both construction and each color initializer, before accepting it.
     private void CheckSwizzle(ImageColors colors, string name)
     {
-        if ((colors & ImageColors.DecodedAlpha) == ImageColors.DecodedAlpha && !_keepsAlphaApart)
+        var keepsAlphaApart = _swizzle.Red != TextureComponent.Alpha && _swizzle.Green != TextureComponent.Alpha && _swizzle.Blue != TextureComponent.Alpha
+            && _swizzle.Alpha is not (TextureComponent.Red or TextureComponent.Green or TextureComponent.Blue);
+        if ((colors & ImageColors.DecodedAlpha) == ImageColors.DecodedAlpha && !keepsAlphaApart)
         {
             throw new ArgumentException("Use a view without sRGB to exchange alpha and color channels of encoded products.", name);
         }
@@ -225,9 +225,7 @@ public sealed partial class TextureImage : ImageSource
     {
         get
         {
-            // The view of the application can have a swizzle already.
-            var swizzle = _view?.Swizzle ?? default;
-            var isOne = swizzle.Alpha switch
+            var isOne = _swizzle.Alpha switch
             {
                 TextureComponent.One => true,
                 TextureComponent.Identity or TextureComponent.Alpha => !HasAlpha(_format),
@@ -240,7 +238,7 @@ public sealed partial class TextureImage : ImageSource
             var description = _view is null
                 ? new TextureViewDescription(Texture)
                 : new(Texture, _format, _view.BaseMipLevel, _view.MipLevels, _view.BaseArrayLayer, _view.ArrayLayers);
-            description.Swizzle = swizzle with { Alpha = TextureComponent.One };
+            description.Swizzle = _swizzle with { Alpha = TextureComponent.One };
             return description;
         }
     }

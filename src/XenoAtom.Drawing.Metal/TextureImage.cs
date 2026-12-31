@@ -53,18 +53,12 @@ public sealed partial class TextureImage : IDisposable
     /// A renderer cannot draw such a texture, the alpha is <see cref="BitmapAlpha.Straight"/>, or a view with sRGB and
     /// <see cref="BitmapAlpha.PremultipliedEncoded"/> reads a color as alpha or alpha as a color.
     /// </exception>
-    public TextureImage(MTLTextureProtocol texture, BitmapAlpha alpha) : this(ExternalTexture.Create(texture, nameof(texture)), null, alpha)
+    public TextureImage(MTLTextureProtocol texture, BitmapAlpha alpha) : this(ExternalTexture.Create(texture, nameof(texture)), null, ExternalTexture.GetSwizzle(texture), alpha)
     {
-        var swizzle = texture.Swizzle();
-        _keepsAlphaApart = IsColor(swizzle.red) && IsColor(swizzle.green) && IsColor(swizzle.blue) && !GivesColor(swizzle.alpha);
-        CheckSwizzle(Colors, nameof(texture));
-
-        static bool IsColor(MTLTextureSwizzle channel) => channel != MTLTextureSwizzle.MTLTextureSwizzleAlpha;
-        static bool GivesColor(MTLTextureSwizzle channel) => channel is MTLTextureSwizzle.MTLTextureSwizzleRed or MTLTextureSwizzle.MTLTextureSwizzleGreen or MTLTextureSwizzle.MTLTextureSwizzleBlue;
     }
 
     /// <summary>Creates an image with a texture of a renderer.</summary>
-    internal TextureImage(Texture texture, BitmapAlpha alpha) : this(texture, null, alpha)
+    internal TextureImage(Texture texture, BitmapAlpha alpha) : this(texture, null, default, alpha)
     {
         if (texture.ArrayLayers != 1)
         {
@@ -73,7 +67,7 @@ public sealed partial class TextureImage : IDisposable
     }
 
     /// <summary>Creates an image with a part of a texture, or with another format, for tests.</summary>
-    internal TextureImage(TextureView view, BitmapAlpha alpha) : this(GetTexture(view), view, alpha)
+    internal TextureImage(TextureView view, BitmapAlpha alpha) : this(GetTexture(view), view, view.Swizzle, alpha)
     {
         if (view.ArrayLayers != 1)
         {

@@ -407,6 +407,53 @@ internal sealed unsafe class MetalRendererTests
         }
     }
 
+    // Metal gives the channels of a view of a view in terms of the texture below both.
+    [TestMethod]
+    [DataRow(MTLPixelFormat.MTLPixelFormatBGRA8Unorm, "BGRA", 0, 0, 255)]
+    [DataRow(MTLPixelFormat.MTLPixelFormatBGRA8Unorm, "RRRA", 255, 255, 255)]
+    [DataRow(MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB, "BGRA", 0, 0, 255)]
+    [DataRow(MTLPixelFormat.MTLPixelFormatRGBA8Unorm, "AR0R", 0, 255, 0)]
+    [DataRow(MTLPixelFormat.MTLPixelFormatBGR10A2Unorm, "G1R0", 0, 255, 255)]
+    [DataRow(MTLPixelFormat.MTLPixelFormatB5G6R5Unorm, "RGB0", 255, 0, 0)]
+    [DataRow(MTLPixelFormat.MTLPixelFormatRG11B10Float, "BGR0", 0, 0, 255)]
+    public void AnOpaqueImage_KeepsTheChannelsOfAView(MTLPixelFormat format, string channels, int red, int green, int blue)
+    {
+        using var application = new TestApplication();
+        using var renderer = new MetalRenderer(application.Queue);
+        using var source = new TestTarget(format, 16, 16);
+        using var target = new TestTarget(MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB, 16, 16);
+        var view = source.Texture.NewTextureViewWithPixelFormatTextureTypeLevelsSlicesSwizzle(format, MTLTextureType.MTLTextureType2D, new(0, 1), new(0, 1), new()
+        {
+            red = GetChannel(channels[0]),
+            green = GetChannel(channels[1]),
+            blue = GetChannel(channels[2]),
+            alpha = GetChannel(channels[3]),
+        });
+        foreach (var isEncoded in format == MTLPixelFormat.MTLPixelFormatRG11B10Float ? new[] { false } : [false, true])
+        {
+            using var image = new TextureImage(view, BitmapAlpha.Opaque) { IsSrgbEncoded = isEncoded };
+            var recorder = new PictureRecorder();
+            recorder.DrawImage(image, RectF64.FromSize(0, 0, 16, 16));
+            application.Submit(commands =>
+            {
+                Clear(commands, source.Texture, MTLClearColorMake(1, 0, 0, 0));
+                renderer.Render(commands, target.Texture, recorder, new() { Background = Colors.Gray });
+            });
+            CollectionAssert.AreEqual(new byte[] { (byte)red, (byte)green, (byte)blue, 255 }, target.GetPixels().AsSpan((8 * 16 + 8) * 4, 4).ToArray(), $"{isEncoded}");
+        }
+        objc_release(new(view.Handle));
+
+        static MTLTextureSwizzle GetChannel(char channel) => channel switch
+        {
+            '0' => MTLTextureSwizzle.MTLTextureSwizzleZero,
+            '1' => MTLTextureSwizzle.MTLTextureSwizzleOne,
+            'R' => MTLTextureSwizzle.MTLTextureSwizzleRed,
+            'G' => MTLTextureSwizzle.MTLTextureSwizzleGreen,
+            'B' => MTLTextureSwizzle.MTLTextureSwizzleBlue,
+            _ => MTLTextureSwizzle.MTLTextureSwizzleAlpha,
+        };
+    }
+
     [TestMethod]
     public void ATenBitP3Capture_IgnoresStoredAlphaThroughThePublicApi()
     {

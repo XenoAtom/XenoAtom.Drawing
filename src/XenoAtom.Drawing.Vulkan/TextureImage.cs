@@ -57,7 +57,7 @@ public sealed partial class TextureImage
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="texture"/> is null.</exception>
     /// <exception cref="ArgumentException">A renderer cannot draw such a texture, or the alpha is <see cref="BitmapAlpha.Straight"/>.</exception>
-    public TextureImage(Texture texture, BitmapAlpha alpha) : this(texture, null, alpha)
+    public TextureImage(Texture texture, BitmapAlpha alpha) : this(texture, null, default, alpha)
     {
         if (texture.ArrayLayers != 1)
         {
@@ -75,7 +75,7 @@ public sealed partial class TextureImage
     /// A renderer cannot draw such a texture, the alpha is <see cref="BitmapAlpha.Straight"/>, or a view with sRGB and
     /// <see cref="BitmapAlpha.PremultipliedEncoded"/> reads a color as alpha or alpha as a color.
     /// </exception>
-    public TextureImage(TextureView view, BitmapAlpha alpha) : this(GetTexture(view), view, alpha)
+    public TextureImage(TextureView view, BitmapAlpha alpha) : this(GetTexture(view), view, view.Swizzle, alpha)
     {
         if (view.ArrayLayers != 1)
         {
