@@ -155,6 +155,6 @@ internal sealed partial class SvgPainter
     private static Matrix3x2F64 GetTransform(List<SvgElement> chain, string name, SvgStyle style, SizeF64 viewport)
     {
         var text = chain.Select(element => element[name]).FirstOrDefault(static text => !string.IsNullOrWhiteSpace(text));
-        return SvgReader.GetTransform(style, "", viewport, text is not null && SvgText.TryParseTransform(text, style, out var own) ? own : Matrix3x2F64.Identity);
+        return SvgReader.GetTransform(style, viewport, text is not null && SvgText.TryParseTransform(text, out var own) ? own : Matrix3x2F64.Identity);
     }
 }

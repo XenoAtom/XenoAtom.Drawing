@@ -75,7 +75,7 @@ internal sealed partial class SvgReader : IDisposable
                 }
                 _open.Add(_root);
                 var content = CreateViewport(_root, style, new(PointF64.Zero, Size), isClipped: false);
-                var node = new SvgNode { Style = style, Transform = GetTransform(style, "transform", Size, initialOrigin: Size / 2), Viewport = Size, Children = [content] };
+                var node = new SvgNode { Style = style, Transform = GetTransform(style, Size, initialOrigin: Size / 2), Viewport = Size, Children = [content] };
                 new SvgPainter(this, recorder, Matrix3x2F64.CreateScale(_context.Options.PatternScale)).Draw(node, Matrix3x2F64.Identity);
             }
         }
@@ -155,9 +155,13 @@ internal sealed partial class SvgReader : IDisposable
     }
 
     /// <summary>Gets the matrix of an element, with its <c>transform-origin</c>. The one of the root is its center if it has none, as for a box of CSS.</summary>
-    public static Matrix3x2F64 GetTransform(SvgStyle style, string name, SizeF64 viewport, Matrix3x2F64? own = null, SizeF64 initialOrigin = default)
+    /// <param name="style">The style of the element.</param>
+    /// <param name="box">What 100 % is.</param>
+    /// <param name="own">The matrix, if it is not the property <c>transform</c>.</param>
+    /// <param name="initialOrigin">The origin if the element says none.</param>
+    public static Matrix3x2F64 GetTransform(SvgStyle style, SizeF64 box, Matrix3x2F64? own = null, SizeF64 initialOrigin = default)
     {
-        var matrix = own ?? style.Get(name, Matrix3x2F64.Identity, SvgText.TryParseTransform);
+        var matrix = own ?? style.GetTransform(box);
         if (matrix.IsIdentity)
         {
             return matrix;
@@ -165,14 +169,15 @@ internal sealed partial class SvgReader : IDisposable
         var origin = style.Get("transform-origin", initialOrigin, (string text, SvgStyle style, out SizeF64 origin) =>
         {
             var words = SvgText.Split(text);
+            words = words.Length == 3 && SvgText.TryParseLength(words[2], style, double.NaN, out _) ? words[..2] : words; // How far in front of the picture changes nothing
             if (words.Length is 0 or > 2)
             {
                 origin = default;
                 return false;
             }
             var isTurned = words is ["top" or "bottom", ..] or [_, "left" or "right"];
-            var (isX, x) = Get(isTurned ? words.Length > 1 ? words[1] : "center" : words[0], viewport.Width);
-            var (isY, y) = Get(isTurned ? words[0] : words.Length > 1 ? words[1] : "center", viewport.Height);
+            var (isX, x) = Get(isTurned ? words.Length > 1 ? words[1] : "center" : words[0], box.Width);
+            var (isY, y) = Get(isTurned ? words[0] : words.Length > 1 ? words[1] : "center", box.Height);
             origin = new(x, y);
             return isX && isY;
 
@@ -248,7 +253,7 @@ internal sealed partial class SvgReader : IDisposable
         var imageTransform = Matrix3x2F64.Identity;
         IReadOnlyList<SvgNode> children = [];
         RectF64? textBounds = null;
-        var transform = GetTransform(style, "transform", viewport);
+        var place = Matrix3x2F64.Identity;
         switch (element.Name)
         {
             case "g" or "a" or "switch":
@@ -259,7 +264,7 @@ internal sealed partial class SvgReader : IDisposable
                 break;
             case "use":
                 // Its place is a part of its own space, in which its clip, its mask and its filter are too
-                transform = GetPlace(element, style, viewport) * transform;
+                place = GetPlace(element, style, viewport);
                 children = GetTarget(element) is { } target && ReadUse(element, target, style, viewport) is { } used ? [used] : [];
                 break;
             case "image":
@@ -273,10 +278,9 @@ internal sealed partial class SvgReader : IDisposable
                 break;
         }
         _open.Remove(element);
-        return new()
+        var node = new SvgNode
         {
             Style = style,
-            Transform = transform,
             Viewport = viewport,
             Path = shape?.Path,
             Shape = shape,
@@ -287,6 +291,25 @@ internal sealed partial class SvgReader : IDisposable
             Children = children,
             TextBounds = textBounds,
         };
+        node.Transform = place * GetTransform(node, style, place);
+        return node;
+    }
+
+    // With `transform-box`, 100 % is the size of the element, and its corner is the origin
+    private Matrix3x2F64 GetTransform(SvgNode node, SvgStyle style, in Matrix3x2F64 place)
+    {
+        var box = style.Has("transform-box") ? style.GetWord("transform-box", "view-box", "fill-box", "content-box", "stroke-box", "border-box") : "view-box";
+        if (box == "view-box" || !style.Has("transform"))
+        {
+            return GetTransform(style, node.Viewport);
+        }
+        if (box is "stroke-box" or "border-box")
+        {
+            style.Omit($"'transform-box: {box}'");
+        }
+        var bounds = node.GetBounds(_context) is { } own ? place.TransformBounds(own) : default;
+        var corner = (SizeF64)bounds.TopLeft;
+        return Matrix3x2F64.CreateTranslation(-corner) * GetTransform(style, bounds.Size) * Matrix3x2F64.CreateTranslation(corner);
     }
 
     /// <summary>Reads the shapes of a clip. A <c>use</c> can bring one, but no group.</summary>
@@ -489,7 +512,7 @@ internal sealed partial class SvgReader : IDisposable
             var rect = new RectF64(own.TopLeft, new SizeF64(GetLength(use, style, "width", viewport.Width) ?? own.Width, GetLength(use, style, "height", viewport.Height) ?? own.Height));
             var content = CreateViewport(target, targetStyle, rect);
             _open.Remove(target);
-            return new() { Style = targetStyle, Transform = GetTransform(targetStyle, "transform", viewport), Viewport = viewport, Children = [content] };
+            return new() { Style = targetStyle, Transform = GetTransform(targetStyle, viewport), Viewport = viewport, Children = [content] };
         }
         return target.IsSvg ? Read(target, style, viewport) : null;
     }

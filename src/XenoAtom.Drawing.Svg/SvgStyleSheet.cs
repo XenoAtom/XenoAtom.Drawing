@@ -45,7 +45,7 @@ internal sealed class SvgStyleSheet
         {
             if (SvgStyle.IsAttribute(name))
             {
-                (values ??= [])[name] = new(SvgText.GetValue(value), null);
+                (values ??= [])[name] = new(SvgText.GetValue(value), null) { IsAttribute = true };
             }
         }
 
@@ -266,7 +266,7 @@ internal sealed class SvgStyleSheet
             {
                 AddFont(value, isImportant, declarations);
             }
-            else if (isSheet && SvgStyle.NeedsUnit(name) && SvgText.ParseNumbers(value, out var isWhole) is { Length: > 0 } numbers && isWhole && Array.Exists(numbers, static number => number != 0))
+            else if ((isSheet || name == "transform-origin") && SvgStyle.NeedsUnit(name) && SvgText.ParseNumbers(value, out var isWhole) is { Length: > 0 } numbers && isWhole && Array.Exists(numbers, static number => number != 0))
             {
                 // Browsers ignore it. Chromium and WebKit take it in the attribute `style`, so that is allowed
             }

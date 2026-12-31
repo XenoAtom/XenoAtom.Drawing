@@ -29,7 +29,7 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
     ];
 
     /// <summary>Properties that only a style sheet can set.</summary>
-    private static readonly HashSet<string> s_onlyStyle = ["background-color", "isolation", "mix-blend-mode"];
+    private static readonly HashSet<string> s_onlyStyle = ["background-color", "isolation", "mix-blend-mode", "transform-box"];
 
     /// <summary>Properties with the place, the size or the path of some elements.</summary>
     private static readonly HashSet<string> s_geometry = ["cx", "cy", "d", "height", "r", "rx", "ry", "width", "x", "y"];
@@ -147,6 +147,20 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
         return words[0];
     }
 
+    /// <summary>Gets the property <c>transform</c>, without its origin.</summary>
+    /// <param name="box">What 100 % is.</param>
+    public Matrix3x2F64 GetTransform(SizeF64 box)
+    {
+        for (var search = new Search(this, "transform"); search.TryGetNext(out var style, out var text);)
+        {
+            if (search.IsAttribute ? SvgText.TryParseTransform(text, out var matrix) : SvgText.TryParseTransform(text, style, box, out matrix))
+            {
+                return matrix;
+            }
+        }
+        return Matrix3x2F64.Identity;
+    }
+
     /// <summary>Gets the path that the property <c>d</c> has, or <c>null</c> if it says nothing that is valid.</summary>
     public string? GetPath() => Get<string?>("d", null, static (string text, SvgStyle _, out string? path) =>
     {
@@ -192,7 +206,11 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
     /// <summary>What an element says about a property.</summary>
     /// <param name="Text">The value.</param>
     /// <param name="Weaker">What counts if the value is not valid, as for a browser that does not know it: what the element says elsewhere.</param>
-    public sealed record Declared(string Text, Declared? Weaker);
+    public sealed record Declared(string Text, Declared? Weaker)
+    {
+        /// <summary>Gets whether it is an attribute, and not a style.</summary>
+        public bool IsAttribute { get; init; }
+    }
 
     /// <summary>Goes through the values that a property can have, until one of them is valid: those of the element, and then those that it inherits.</summary>
     private struct Search(SvgStyle start, string name, SvgVariables.Open? open = null)
@@ -202,6 +220,9 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
         private SvgStyle? _style;
         private Declared? _value;
         private bool _isReplaced;
+
+        /// <summary>Gets whether the last value is the one of an attribute.</summary>
+        public readonly bool IsAttribute => _value is { IsAttribute: true };
 
         public bool TryGetNext([NotNullWhen(true)] out SvgStyle? style, out string text)
         {

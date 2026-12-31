@@ -187,4 +187,75 @@ public sealed class SvgCssTests
     [DataRow("-webkit-transform:scale(.6,1)")]
     public void Prefix_IsLeftOut(string style)
         => AssertRow($"{Lime} {Lime} {None}", $"<clipPath id='c'><rect width='60' height='100'/></clipPath><mask id='m'><rect width='60' height='100' fill='#fff'/></mask><rect width='100' height='100' fill='lime' style='{style}'/>");
+
+    [TestMethod]
+    [DataRow("translate(40px)")]
+    [DataRow("TRANSLATE(40px, 0)")]
+    [DataRow("translate(40%, 0px)")]
+    [DataRow("translate(calc(10% + 30px))")]
+    [DataRow("translateX(40px)")]
+    [DataRow("translate3d(40px, 0, 0)")]
+    [DataRow("translateY(100%) translate(40px, -100px)")]
+    [DataRow("translate(40px) scale(1, 1) rotate(0)")]
+    [DataRow("translate(40px) scaleX(2) scaleX(.5) scaleY(100%)")]
+    [DataRow("translate(140px, 100px) rotate(180deg)")]
+    [DataRow("translate(100px) rotate(.25turn) translate(0, -40px)")]
+    [DataRow("translate(100px) rotateZ(calc(45deg * 2)) translateY(-40px)")]
+    [DataRow("translate(40px) skew(45deg) skewX(-45deg)")]
+    [DataRow("matrix(1, 0, 0, 1, 40, 0)")]
+    public void Transform_CanHaveUnits(string transform)
+        => AssertRow($"{None} {Lime} {Lime}", $"<rect width='100' height='100' fill='lime' style='transform:{transform}'/>");
+
+    // An attribute has the syntax of SVG 1.1, and a style the one of CSS
+    [TestMethod]
+    [DataRow("transform='translate(40px, 0px)'")]
+    [DataRow("transform='translateX(40)'")]
+    [DataRow("transform='rotate(180deg)'")]
+    [DataRow("style='transform:translate(40, 0)'")]
+    [DataRow("style='transform:translate(40px 0px)'")]
+    [DataRow("style='transform:rotate(180)'")]
+    [DataRow("style='transform:rotate(180deg, 50px, 50px)'")]
+    [DataRow("style='transform:scale(1px)'")]
+    [DataRow("transform='translate(40 0)' style='transform:none'")]
+    [DataRow("transform='translate(40 0)' style='transform:initial'")]
+    public void Transform_ThatIsNotValid_ChangesNothing(string attributes)
+        => AssertRow($"{Lime} {Lime} {None}", $"<rect width='60' height='100' fill='lime' {attributes}/>");
+
+    [TestMethod]
+    [DataRow("transform='translate(40 0)' style='transform:translate(9)'")]
+    [DataRow("transform='translate(40 0)' style='transform-origin:9 9'")]
+    public void Transform_OfTheAttribute_IsTheWeakerOne(string attributes)
+        => AssertRow($"{None} {Lime} {Lime}", $"<rect width='100' height='100' fill='lime' {attributes}/>");
+
+    [TestMethod]
+    public void Transform_InThreeDimensions_IsTold()
+        => Assert.AreEqual("the transform 'rotateY'", string.Join(", ", SvgFile.GetOmissions("<rect width='9' height='9' style='transform:rotateY(9deg)'/>")));
+
+    // Turned around its own middle, each shape stays where it is. Around the one of the picture, it goes to the other side
+    [TestMethod]
+    [DataRow("<rect width='30' height='100' {0}/>")]
+    [DataRow("<g {0}><rect width='10' height='10'/><rect x='20' width='10' height='100'/><rect width='30' height='100'/></g>")]
+    [DataRow("<use href='#a' x='-50' {0}/>")]
+    public void TransformBox_CanBeTheOneOfTheShape(string shape)
+    {
+        const string turned = "transform:rotate(180deg);transform-origin:center";
+        var content = $"<defs><rect id='a' x='50' width='30' height='100'/></defs><g fill='lime'>{shape}</g>";
+        AssertRow($"{Lime} {None} {None}", string.Format(null, content, $"style='{turned};transform-box:fill-box'"));
+        AssertRow($"{Lime} {None} {None}", string.Format(null, content, $"style='{turned};transform-box:content-box'"));
+        AssertRow($"{None} {None} {Lime}", string.Format(null, content, $"style='{turned};transform-box:view-box'"));
+        AssertRow($"{None} {None} {Lime}", string.Format(null, content, $"style='{turned}'"));
+    }
+
+    [TestMethod]
+    [DataRow(5, "transform:translate(100%, 0)")]
+    [DataRow(75, "transform:translateX(-100%)")]
+    [DataRow(5, "transform-origin:100% 0;transform:scale(-1, 1)")]
+    [DataRow(5, "transform-origin:right;transform:rotate(180deg)")]
+    [DataRow(65, "transform:rotate(180deg) translateY(-100%)")] // Its origin is at the corner of the shape
+    public void TransformBox_IsWhatAPercentageCounts(int x, string style)
+        => AssertRow($"{None} {Lime} {None}", $"<rect x='{x}' width='30' height='100' fill='lime' style='transform-box:fill-box;{style}'/>");
+
+    [TestMethod]
+    public void TransformBox_WithTheLine_IsTold()
+        => Assert.AreEqual("'transform-box: stroke-box'", string.Join(", ", SvgFile.GetOmissions("<rect width='9' height='9' stroke='red' style='transform-box:stroke-box;transform:scale(2)'/>")));
 }

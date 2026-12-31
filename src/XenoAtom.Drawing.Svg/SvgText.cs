@@ -275,7 +275,7 @@ internal static class SvgText
         name = text[..start].TrimEnd(Spaces);
         foreach (var letter in name)
         {
-            if (!char.IsAsciiLetter(letter) && letter != '-')
+            if (!char.IsAsciiLetterOrDigit(letter) && letter != '-')
             {
                 return false;
             }
@@ -300,7 +300,8 @@ internal static class SvgText
         return false;
     }
 
-    public static bool TryParseTransform(string text, SvgStyle style, out Matrix3x2F64 matrix)
+    /// <summary>Reads the transform of an attribute, whose numbers have no units.</summary>
+    public static bool TryParseTransform(string text, out Matrix3x2F64 matrix)
     {
         matrix = Matrix3x2F64.Identity;
         var rest = text.AsSpan().Trim(Spaces);
@@ -330,15 +331,87 @@ internal static class SvgText
             };
             if (step is null || !isWhole)
             {
-                if (values.ContainsAnyInRange('a', 'z') || values.Contains('%'))
+                return false;
+            }
+            matrix = step.Value * matrix;
+        }
+        return matrix.IsFinite;
+    }
+
+    /// <summary>Reads the transform of a style, whose lengths and angles have units.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="style">The style with the size of the font.</param>
+    /// <param name="box">What 100 % is.</param>
+    /// <param name="matrix">The transform.</param>
+    public static bool TryParseTransform(string text, SvgStyle style, SizeF64 box, out Matrix3x2F64 matrix)
+    {
+        matrix = Matrix3x2F64.Identity;
+        var rest = text.AsSpan().Trim(Spaces);
+        if (rest is "none")
+        {
+            return true;
+        }
+        var arguments = new List<string>();
+        for (; !rest.IsEmpty; rest = rest.TrimStart(Spaces))
+        {
+            if (!TryReadFunction(ref rest, out var function, out var values))
+            {
+                return false;
+            }
+            var name = function.ToString().ToLowerInvariant();
+            arguments.Clear();
+            for (var next = 0; next >= 0; values = values[(next + 1)..])
+            {
+                next = IndexOfOutside(values, ',');
+                arguments.Add((next < 0 ? values : values[..next]).Trim(Spaces).ToString());
+            }
+            Matrix3x2F64? step = (name, arguments.Count) switch
+            {
+                ("translate", 1) or ("translatex", 1) when IsLength(0, box.Width, out var x) => Matrix3x2F64.CreateTranslation(x, 0),
+                ("translate", 2) or ("translate3d", 3) when IsLength(0, box.Width, out var x) && IsLength(1, box.Height, out var y) => Matrix3x2F64.CreateTranslation(x, y),
+                ("translatey", 1) when IsLength(0, box.Height, out var y) => Matrix3x2F64.CreateTranslation(0, y),
+                ("scale", 1) when IsFactor(0, out var x) => Matrix3x2F64.CreateScale(x),
+                ("scale", 2) or ("scale3d", 3) when IsFactor(0, out var x) && IsFactor(1, out var y) => Matrix3x2F64.CreateScale(x, y),
+                ("scalex", 1) when IsFactor(0, out var x) => Matrix3x2F64.CreateScale(x, 1),
+                ("scaley", 1) when IsFactor(0, out var y) => Matrix3x2F64.CreateScale(1, y),
+                ("translatez" or "scalez", 1) => Matrix3x2F64.Identity, // Nothing is in front of the picture
+                ("rotate" or "rotatez", 1) when IsAngle(0, out var angle) => Matrix3x2F64.CreateRotation(angle),
+                ("skew" or "skewx", 1) when IsAngle(0, out var x) => Matrix3x2F64.CreateSkew(x, 0),
+                ("skew", 2) when IsAngle(0, out var x) && IsAngle(1, out var y) => new(1, Math.Tan(y), Math.Tan(x), 1, 0, 0),
+                ("skewy", 1) when IsAngle(0, out var y) => Matrix3x2F64.CreateSkew(0, y),
+                ("matrix", 6) when IsFactor(0, out var a) && IsFactor(1, out var b) && IsFactor(2, out var c) && IsFactor(3, out var d) && IsFactor(4, out var e) && IsFactor(5, out var f) => new(a, b, c, d, e, f),
+                _ => null,
+            };
+            if (step is null)
+            {
+                if (name is "rotate3d" or "rotatex" or "rotatey" or "matrix3d" or "perspective")
                 {
-                    style.Omit("a transform with units");
+                    style.Omit($"the transform '{function}'");
                 }
                 return false;
             }
             matrix = step.Value * matrix;
         }
         return matrix.IsFinite;
+
+        // Only 0 needs no unit
+        bool IsLength(int index, double whole, out double value) => TryParseLength(arguments[index], style, whole, out value) && (value == 0 || !TryParseNumber(arguments[index], out _));
+
+        bool IsFactor(int index, out double value)
+        {
+            var isPercentage = arguments[index].EndsWith('%');
+            var isNumber = isPercentage ? TryParseNumber(arguments[index].AsSpan(0, arguments[index].Length - 1), out value) : TryParseNumber(arguments[index], style, out value);
+            value = isPercentage ? value / 100 : value;
+            return isNumber;
+        }
+
+        bool IsAngle(int index, out double radians)
+        {
+            var isAngle = TryParseAngle(arguments[index], allowsNumber: false, out var degrees)
+                || (arguments[index].Contains('(') && new SvgCalculator(arguments[index], style, double.NaN, default).TryRead(SvgUnitKind.Angle, out degrees));
+            radians = double.DegreesToRadians(degrees);
+            return isAngle;
+        }
     }
 
     /// <summary>Reads a color of CSS, with <c>rgb</c>, <c>hsl</c> and <c>currentColor</c>.</summary>

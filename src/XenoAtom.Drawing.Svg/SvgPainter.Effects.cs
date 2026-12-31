@@ -34,7 +34,7 @@ internal sealed partial class SvgPainter
         using var level = _context.Enter();
         var style = reader.GetStyle(element);
         var isRelative = element["clipPathUnits"] == "objectBoundingBox";
-        var space = GetUnits(isRelative, node) * SvgReader.GetTransform(style, "transform", node.Viewport) * matrix;
+        var space = GetUnits(isRelative, node) * SvgReader.GetTransform(style, node.Viewport) * matrix;
         var shapes = reader.ReadClip(element, node.Viewport);
         var outside = _open;
         With(open, () => DrawClipped(node, style, style.GetText("clip-path"), matrix, () =>
