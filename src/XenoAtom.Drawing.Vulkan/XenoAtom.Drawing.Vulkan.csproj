@@ -17,6 +17,7 @@
   <ItemGroup>
     <PackageReference Include="XenoAtom.Collections" />
     <PackageReference Include="XenoAtom.Graphics" />
+    <PackageReference Include="XenoAtom.Interop.moltenvk" />
     <PackageReference Include="XenoAtom.ShaderCompiler.Build">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
