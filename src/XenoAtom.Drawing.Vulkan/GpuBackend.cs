@@ -4,9 +4,12 @@
 
 namespace XenoAtom.Drawing.Gpu;
 
-/// <summary>What Vulkan says about textures of the application.</summary>
+/// <summary>What only Vulkan needs, or knows about textures of the application.</summary>
 internal static class GpuBackend
 {
+    /// <summary>Begins calls of the device that do not come from the public renderer. Vulkan leaves nothing behind on the thread.</summary>
+    public static Calls BeginCalls() => default;
+
     /// <summary>Gets whether the commands of a device can read a texture.</summary>
     public static bool CanRead(GraphicsDevice? device, Texture texture) => texture.Device == device;
 
@@ -21,5 +24,12 @@ internal static class GpuBackend
     /// <summary>Lets go of the planes of a video that no renderer reads any more. The application disposes them.</summary>
     public static void Release(in VideoTextures textures)
     {
+    }
+
+    public readonly struct Calls : IDisposable
+    {
+        public void Dispose()
+        {
+        }
     }
 }

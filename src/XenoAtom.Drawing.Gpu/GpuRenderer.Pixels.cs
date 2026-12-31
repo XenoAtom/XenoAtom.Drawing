@@ -13,6 +13,7 @@ internal sealed partial class GpuRenderer
     {
         protected override void Write(SurfacePixels previous, SurfacePixels target, Rect32 area, ReadOnlySpan<byte> pixels, int stride, in SurfaceTransfer transfer)
         {
+            using var calls = GpuBackend.BeginCalls();
             using var bytes = new PooledBuffer<byte>(transfer.StorageRowLength * area.Height);
             transfer.Write(pixels, stride, bytes.Span, transfer.StorageRowLength);
             var next = ((SurfaceTexture)target).Target.Texture;
@@ -93,6 +94,7 @@ internal sealed partial class GpuRenderer
 
         protected override void Begin(SurfacePixels source, Rect32 area)
         {
+            using var calls = GpuBackend.BeginCalls();
             var texture = ((SurfaceTexture)source).Target.Texture;
             _staging ??= store.CreateStaging(area.Size, texture.Format);
             var commands = store.Commands;

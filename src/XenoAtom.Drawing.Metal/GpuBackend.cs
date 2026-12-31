@@ -2,15 +2,19 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using Pomme;
 using XenoAtom.Drawing.Metal.Graphics;
 using static Pomme.IOSurface;
 using static Pomme.Metal;
 
 namespace XenoAtom.Drawing.Gpu;
 
-/// <summary>What Metal says about textures of the application.</summary>
+/// <summary>What only Metal needs, or knows about textures of the application.</summary>
 internal static class GpuBackend
 {
+    /// <summary>Begins calls of the device that do not come from the public renderer. The thread can have no pool, and Metal also leaves objects of its own.</summary>
+    public static AutoreleasePool BeginCalls() => new();
+
     /// <summary>Gets whether the commands of a device can read a texture. One of the application only needs the same GPU, because Metal has no other limits.</summary>
     public static bool CanRead(GraphicsDevice? device, Texture texture)
         => texture.IsExternal ? device is not null && texture.Native.AsMTLResourceProtocol.Device().RegistryID() == device.Native.RegistryID() : texture.Device == device;

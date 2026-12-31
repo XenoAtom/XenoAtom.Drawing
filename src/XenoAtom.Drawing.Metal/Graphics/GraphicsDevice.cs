@@ -328,6 +328,7 @@ internal sealed unsafe class GraphicsDevice : IDisposable
     /// <summary>Finds the recordings that the GPU has finished. The next recording does it too.</summary>
     public void Refresh()
     {
+        using var pool = new AutoreleasePool();
         lock (_lock)
         {
             Collect();
@@ -401,16 +402,13 @@ internal sealed unsafe class GraphicsDevice : IDisposable
     internal RecordingToken BeginRecording(MTLCommandBufferProtocol external = default)
     {
         ThrowIfUnusable();
-        MTLCommandBufferProtocol native;
-        using (new AutoreleasePool())
+        using var pool = new AutoreleasePool();
+        var native = external.Handle != 0 ? external : Queue.CommandBuffer();
+        if (native.Handle == 0)
         {
-            native = external.Handle != 0 ? external : Queue.CommandBuffer();
-            if (native.Handle == 0)
-            {
-                throw CreateMemoryException("for a command buffer");
-            }
-            objc_retain(new(native.Handle));
+            throw CreateMemoryException("for a command buffer");
         }
+        objc_retain(new(native.Handle));
         lock (_lock)
         {
             Collect();
@@ -447,6 +445,7 @@ internal sealed unsafe class GraphicsDevice : IDisposable
         {
             return true;
         }
+        using var pool = new AutoreleasePool();
         lock (_lock)
         {
             if (recording.Generation == generation && recording.IsCompleted())
@@ -461,6 +460,7 @@ internal sealed unsafe class GraphicsDevice : IDisposable
     /// <summary>Waits for a submitted recording.</summary>
     internal void Wait(CommandRecording recording, long generation)
     {
+        using var pool = new AutoreleasePool();
         nint native = 0;
         lock (_lock)
         {

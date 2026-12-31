@@ -227,6 +227,7 @@ internal sealed unsafe class MetalRendererTests
         using var target = new TestTarget(MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB, Width, Height);
         using var source = new TestTarget(MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB, Width, Height);
         using var image = new TextureImage(source.Texture, BitmapAlpha.Opaque);
+        using var surface = renderer.CreateSurface(new Size32(Width, Height));
         var recorder = new PictureRecorder();
         recorder.DrawImage(image, RectF64.FromSize(0, 0, Width, Height));
         var picture = recorder.Finish();
@@ -244,6 +245,14 @@ internal sealed unsafe class MetalRendererTests
             Check("SurfaceTexture", () => new SurfaceTexture(renderer.Device, new Size32(Width, Height)).Dispose());
             Check("TextureImage", () => new TextureImage(source.Texture, BitmapAlpha.Opaque).Dispose());
             Check("DrawingSurface", () => renderer.CreateSurface(new Size32(Width, Height)).Dispose());
+            Check("DrawingSurface.Render", () => surface.Render(i == 1 ? CreatePicture(i) : picture));
+            Check("DrawingSurface.Write", () => surface.Write(new Rect32(1, 1, 3, 3), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedEncoded, new byte[36]));
+            Check("DrawingSurface.BeginRead", () =>
+            {
+                using var read = surface.BeginRead(new Rect32(1, 1, 3, 3), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedEncoded);
+                read.CopyTo(new byte[36]);
+                Assert.IsTrue(read.IsCompleted);
+            });
         }
 
         static void Check(string name, Action action)

@@ -32,6 +32,7 @@ internal sealed partial class GpuRenderer
             {
                 throw new ArgumentOutOfRangeException(nameof(size), size, $"This device can draw into at most {limit} pixels in each direction.");
             }
+            using var calls = GpuBackend.BeginCalls();
             _renderer = renderer;
             _store = renderer._surfaces ??= renderer._objects.Add(new SurfaceStore(renderer._device));
             var pixels = CreatePixels();
@@ -60,6 +61,7 @@ internal sealed partial class GpuRenderer
 
         protected override RenderResult Render(SurfacePixels previous, SurfacePixels target, in PictureContent content)
         {
+            using var calls = GpuBackend.BeginCalls();
             var next = ((SurfaceTexture)target).Target;
             var commands = _store.Commands;
             try
