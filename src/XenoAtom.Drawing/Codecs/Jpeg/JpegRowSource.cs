@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.Intrinsics.X86;
+
 namespace XenoAtom.Drawing.Codecs.Jpeg;
 
 /// <summary>
@@ -72,7 +74,9 @@ internal sealed class JpegRowSource : RowSource
         var output = _output;
         var parts = _parts;
         Span<short> block = stackalloc short[64];
+        Span<short> secondBlock = stackalloc short[64];
         block.Clear();
+        secondBlock.Clear();
         for (var unit = 0; unit < output.UnitsPerRow; unit++)
         {
             if (!restarts.TryNext(ref bits, previousDc))
@@ -87,7 +91,27 @@ internal sealed class JpegRowSource : RowSource
                 var (stride, size) = (plane.Stride, plane.BlockSize);
                 for (var y = 0; y < part.Vertical; y++)
                 {
-                    for (var x = 0; x < part.Horizontal; x++)
+                    var x = 0;
+                    if (Avx512BW.IsSupported && size == 8)
+                    {
+                        for (; x + 1 < part.Horizontal; x += 2)
+                        {
+                            var last0 = bits.ReadBlock(block, ref previousDc[i], part.DcTable!, part.AcTable!);
+                            if (last0 < 0)
+                            {
+                                return JpegDecoder.NoCode;
+                            }
+                            var last1 = bits.ReadBlock(secondBlock, ref previousDc[i], part.DcTable!, part.AcTable!);
+                            if (last1 < 0)
+                            {
+                                return JpegDecoder.NoCode;
+                            }
+                            JpegInverseTransform.TransformTwo(block, secondBlock, part.Factors, last0, last1, samples[((y * stride + unit * part.Horizontal + x) * 8)..], stride);
+                            ClearBlock(block, last0);
+                            ClearBlock(secondBlock, last1);
+                        }
+                    }
+                    for (; x < part.Horizontal; x++)
                     {
                         var last = bits.ReadBlock(block, ref previousDc[i], part.DcTable!, part.AcTable!);
                         if (last < 0)
@@ -95,18 +119,28 @@ internal sealed class JpegRowSource : RowSource
                             return JpegDecoder.NoCode;
                         }
                         JpegInverseTransform.Transform(block, part.Factors, last, size, samples[((y * stride + unit * part.Horizontal + x) * size)..], stride);
-                        if (last == 0)
-                        {
-                            block[0] = 0;
-                        }
-                        else
-                        {
-                            block.Clear();
-                        }
+                        ClearBlock(block, last);
                     }
                 }
             }
         }
         return bits.IsExhausted ? JpegDecoder.NoPixels : null;
+    }
+
+    private static void ClearBlock(Span<short> block, int last)
+    {
+        if (last == 0)
+        {
+            block[0] = 0;
+        }
+        else if (last < 10)
+        {
+            // All zigzag indices 0..9 lie in rows 0..3 (indices 0..24).
+            block[..32].Clear();
+        }
+        else
+        {
+            block.Clear();
+        }
     }
 }

@@ -301,6 +301,54 @@ public sealed class JpegTests
     }
 
     [TestMethod]
+    public void InverseTransformTwo_MatchesSingleAndStaysInItsArea()
+    {
+        var random = new Random(19);
+        var (first, second, factors) = (new short[64], new short[64], new short[64]);
+        for (var i = 0; i < 4000; i++)
+        {
+            var kind = i % 3;
+            var lastFirst = i % 4 == 0 ? 0 : i % 4 == 1 ? 9 : 63;
+            var lastSecond = (i / 4) % 4 == 0 ? 0 : (i / 4) % 4 == 1 ? 9 : 63;
+            Array.Clear(first);
+            Array.Clear(second);
+            for (var j = 0; j < 64; j++)
+            {
+                factors[j] = (short)(kind == 0 ? random.Next(1, 100) : 1);
+                var (row, column) = (j / 8, j % 8);
+                if (lastFirst == 63 || (lastFirst == 9 && row < 4 && column < 4) || (lastFirst == 0 && j == 0))
+                {
+                    first[j] = kind switch
+                    {
+                        0 => (short)random.Next(-20, 21),
+                        1 => (short)random.Next(short.MinValue, short.MaxValue + 1),
+                        _ => random.Next(2) == 0 ? short.MinValue : short.MaxValue,
+                    };
+                }
+                if (lastSecond == 63 || (lastSecond == 9 && row < 4 && column < 4) || (lastSecond == 0 && j == 0))
+                {
+                    second[j] = kind switch
+                    {
+                        0 => (short)random.Next(-20, 21),
+                        1 => (short)random.Next(short.MinValue, short.MaxValue + 1),
+                        _ => random.Next(2) == 0 ? short.MinValue : short.MaxValue,
+                    };
+                }
+            }
+
+            const int stride = 23;
+            var expected = new byte[8 * stride];
+            var actual = new byte[8 * stride];
+            Array.Fill(expected, (byte)77);
+            Array.Fill(actual, (byte)77);
+            JpegInverseTransform.Transform(first, factors, lastFirst, 8, expected.AsSpan(0, 7 * stride + 8), stride);
+            JpegInverseTransform.Transform(second, factors, lastSecond, 8, expected.AsSpan(8, 7 * stride + 8), stride);
+            JpegInverseTransform.TransformTwo(first, second, factors, lastFirst, lastSecond, actual.AsSpan(0, 7 * stride + 16), stride);
+            CollectionAssert.AreEqual(expected, actual, $"pair {i}, last ({lastFirst}, {lastSecond})");
+        }
+    }
+
+    [TestMethod]
     public void Info_IsReadFromTheHeader()
     {
         foreach (var (name, isGray) in new[] { ("420.jpg", false), ("gray.jpg", true), ("progressive-420.jpg", false), ("cmyk.jpg", false) })
