@@ -349,6 +349,26 @@ public sealed class GlyphTests
     }
 
     [TestMethod]
+    public void PathBuilder_AddGlyphsSpan_MatchesGlyphRun()
+    {
+        var font = CreateFont();
+        uint[] glyphs = [Square, 0, Square];
+        PointF64[] positions = [new(10, 20), new(20, 20), new(30, 25)];
+        GlyphRotation[] rotations = [default, default, new(Math.PI / 4)];
+        var run = new GlyphRun(font, 16, glyphs, positions, rotations);
+        var span = new GlyphSpan(font, 16, glyphs, positions, rotations);
+
+        var fromRun = new PathBuilder().AddGlyphs(run).Build();
+        var fromSpan = new PathBuilder().AddGlyphs(span).Build();
+        CollectionAssert.AreEqual(fromRun.Verbs.ToArray(), fromSpan.Verbs.ToArray());
+        CollectionAssert.AreEqual(fromRun.Points.ToArray(), fromSpan.Points.ToArray());
+
+        // Default and zero-size spans add nothing.
+        var empty = new PathBuilder().AddGlyphs(default(GlyphSpan)).AddGlyphs(new GlyphSpan(font, 0, glyphs, positions)).Build();
+        Assert.IsTrue(empty.IsEmpty);
+    }
+
+    [TestMethod]
     public void Layers_HaveColorsAndTheOneOfTheText()
     {
         // The upper half of the square is moved to the right by half of its width.

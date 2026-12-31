@@ -7,7 +7,7 @@ using XenoAtom.Drawing.Text.Unicode;
 
 namespace XenoAtom.Drawing.Text.Layout;
 
-/// <summary>Answers what is where in a layout, for a <see cref="TextLayout"/> and a <see cref="ReusableTextLayout"/>. Their methods say what each one does.</summary>
+/// <summary>Answers what is where in a <see cref="TextLayoutBase"/>. Its methods say what each one does.</summary>
 /// <param name="text">The whole text.</param>
 /// <param name="boundaries">What is at each place, one more than the text has units.</param>
 /// <param name="advances">The space of each unit, 0 for what is not shown.</param>

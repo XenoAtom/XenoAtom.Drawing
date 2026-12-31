@@ -178,6 +178,7 @@ public sealed class ReusableTextLayoutTests
         builder.Append("One two \u05E9\u05DC\u05D5\u05DD ", s_wide).Append("three", s_latin).Build(new TextLayoutOptions { MaxWidth = 60 }, layout);
         var recorder = new PictureRecorder();
         var target = recorder.CreateTextTarget(new LinearGradient(new(0, 0), new(100, 0), Colors.Red, Colors.Blue));
+        TextLayoutBase common = layout;
         AssertAllocatesNothing(Ask);
 
         void Ask()
@@ -186,17 +187,98 @@ public sealed class ReusableTextLayoutTests
             for (var i = 0; i < 20; i++)
             {
                 recorder.Clear();
-                layout.Draw(recorder, new PointF64(1, 2));
-                layout.Draw(recorder, new PointF64(1, 2), Colors.Teal);
-                layout.Draw(target, new PointF64(1, 2));
-                var place = layout.HitTest(new PointF64(i, i)).Position;
-                layout.GetCaret(place);
-                layout.GetPositionLeftOf(place);
-                layout.GetPositionRightOf(place);
-                layout.GetWord(place.Index);
-                layout.GetSelection(new TextRange(0, layout.Text.Length), area);
+                common.Draw(recorder, new PointF64(1, 2));
+                common.Draw(recorder, new PointF64(1, 2), Colors.Teal);
+                common.Draw(target, new PointF64(1, 2));
+                var place = common.HitTest(new PointF64(i, i)).Position;
+                common.GetCaret(place);
+                common.GetPositionLeftOf(place);
+                common.GetPositionRightOf(place);
+                common.GetWord(place.Index);
+                common.GetSelection(new TextRange(0, common.Text.Length), area);
             }
         }
+    }
+
+    [TestMethod]
+    public void CommonBaseType_WorksForBothLayouts()
+    {
+        // Closed hierarchy: nobody outside the library can derive from TextLayoutBase.
+        Assert.IsTrue(typeof(TextLayoutBase).IsAbstract);
+        Assert.IsEmpty(typeof(TextLayoutBase).GetConstructors(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+            .Where(static ctor => ctor.IsPublic || ctor.IsFamily || ctor.IsFamilyOrAssembly).ToArray());
+        Assert.IsTrue(typeof(TextLayout).IsSealed);
+        Assert.IsTrue(typeof(ReusableTextLayout).IsSealed);
+
+        using var builder = new TextLayoutBuilder(s_fonts);
+        var options = new TextLayoutOptions { MaxWidth = 120, MaxLines = 2, Ellipsis = "\u2026" };
+        builder.Append("Hello ", s_wide).AppendInlineBox(new SizeF64(12, 12), 10, s_latin).Append(" world \u05E9\u05DC\u05D5\u05DD extra words", s_latin);
+        var fixedLayout = builder.Build(options);
+        var reusableLayout = new ReusableTextLayout();
+        builder.Build(options, reusableLayout);
+
+        Check(fixedLayout, reusableLayout);
+
+        static void Check(TextLayoutBase expected, TextLayoutBase actual)
+        {
+            Assert.IsTrue(expected.Text.SequenceEqual(actual.Text));
+            Assert.AreEqual((expected.Width, expected.Height, expected.IsTruncated), (actual.Width, actual.Height, actual.IsTruncated));
+            Assert.IsTrue(expected.Lines.SequenceEqual(actual.Lines));
+            Assert.IsTrue(expected.InlineBoxes.SequenceEqual(actual.InlineBoxes));
+            Assert.IsTrue(expected.Decorations.SequenceEqual(actual.Decorations));
+
+            var hitPoint = new PointF64(24, 8);
+            var hit = expected.HitTest(hitPoint);
+            Assert.AreEqual(hit, actual.HitTest(hitPoint));
+            Assert.AreEqual(expected.GetCaret(hit.Position), actual.GetCaret(hit.Position));
+            Assert.AreEqual(expected.GetCaret(hit.Position, 2), actual.GetCaret(hit.Position, 2));
+            Assert.AreEqual(expected.GetLineIndex(hit.Position), actual.GetLineIndex(hit.Position));
+            Assert.AreEqual(expected.GetPositionLeftOf(hit.Position), actual.GetPositionLeftOf(hit.Position));
+            Assert.AreEqual(expected.GetPositionRightOf(hit.Position), actual.GetPositionRightOf(hit.Position));
+            Assert.AreEqual(expected.GetCharacter(hit.Position.Index), actual.GetCharacter(hit.Position.Index));
+            Assert.AreEqual(expected.GetWord(hit.Position.Index), actual.GetWord(hit.Position.Index));
+
+            var range = new TextRange(0, expected.Text.Length);
+            CollectionAssert.AreEqual(expected.GetSelection(range), actual.GetSelection(range));
+
+            var expectedPath = new PathBuilder();
+            var actualPath = new PathBuilder();
+            expected.AddOutline(expectedPath);
+            actual.AddOutline(actualPath);
+            var expectedBuilt = expectedPath.Build();
+            var actualBuilt = actualPath.Build();
+            CollectionAssert.AreEqual(expectedBuilt.Verbs.ToArray(), actualBuilt.Verbs.ToArray());
+            CollectionAssert.AreEqual(expectedBuilt.Points.ToArray(), actualBuilt.Points.ToArray());
+
+            var r1 = new PictureRecorder();
+            var r2 = new PictureRecorder();
+            expected.Draw(r1, new PointF64(4, 6));
+            actual.Draw(r2, new PointF64(4, 6));
+            CollectionAssert.AreEqual(Render(r1), Render(r2));
+
+            r1.Clear();
+            r2.Clear();
+            expected.Draw(r1, new PointF64(4, 6), Colors.Teal);
+            actual.Draw(r2, new PointF64(4, 6), Colors.Teal);
+            CollectionAssert.AreEqual(Render(r1), Render(r2));
+        }
+    }
+
+    [TestMethod]
+    public void UnfilledReusable_ThrowsOnAllQueries_AndAddOutlineIsEmpty()
+    {
+        TextLayoutBase layout = new ReusableTextLayout();
+        var path = new PathBuilder();
+        layout.AddOutline(path);
+        Assert.IsTrue(path.Build().IsEmpty);
+        Assert.ThrowsExactly<ArgumentNullException>(() => layout.AddOutline(null!));
+        Assert.ThrowsExactly<InvalidOperationException>(() => layout.GetSelection(default));
+        Assert.ThrowsExactly<InvalidOperationException>(() => layout.GetSelection(default, Span<RectF64>.Empty));
+        Assert.ThrowsExactly<InvalidOperationException>(() => layout.GetLineIndex(default));
+        Assert.ThrowsExactly<InvalidOperationException>(() => layout.GetPositionLeftOf(default));
+        Assert.ThrowsExactly<InvalidOperationException>(() => layout.GetPositionRightOf(default));
+        Assert.ThrowsExactly<InvalidOperationException>(() => layout.GetCharacter(0));
+        Assert.ThrowsExactly<InvalidOperationException>(() => layout.GetWord(0));
     }
 
     [TestMethod]

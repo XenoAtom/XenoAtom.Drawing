@@ -14,7 +14,10 @@ public class TextLayoutBenchmarks
     private TextLayoutBuilder _builder = null!;
     private TextLayoutBuilder _paragraph = null!;
     private readonly ReusableTextLayout _reusedLayout = new();
+    private readonly PictureRecorder _recorder = new();
     private TextLayout _layout = null!;
+    private TextLayoutBase _layoutAsBase = null!;
+    private TextLayoutBase _reusedAsBase = null!;
     private TextStyle _style = null!;
     private string _text = "";
     private char[] _units = [];
@@ -48,6 +51,9 @@ public class TextLayoutBenchmarks
         _paragraph = new TextLayoutBuilder(fonts);
         _paragraph.Append(_text, _style);
         _layout = Build();
+        _builder.Clear().Append(_text, _style).Build(_options, _reusedLayout);
+        _layoutAsBase = _layout;
+        _reusedAsBase = _reusedLayout;
         _units = new char[_text.Length];
     }
 
@@ -107,4 +113,60 @@ public class TextLayoutBenchmarks
 
     [Benchmark]
     public RectF64 GetCaret() => _layout.GetCaret(new TextPosition(_text.Length / 2));
+
+    [Benchmark]
+    public void DrawLayout()
+    {
+        _recorder.Clear();
+        _layout.Draw(_recorder, new PointF64(20, 40));
+    }
+
+    [Benchmark]
+    public void DrawReusable()
+    {
+        _recorder.Clear();
+        _reusedLayout.Draw(_recorder, new PointF64(20, 40));
+    }
+
+    [Benchmark]
+    public void DrawLayoutColor()
+    {
+        _recorder.Clear();
+        _layout.Draw(_recorder, new PointF64(20, 40), Colors.Teal);
+    }
+
+    [Benchmark]
+    public void DrawReusableColor()
+    {
+        _recorder.Clear();
+        _reusedLayout.Draw(_recorder, new PointF64(20, 40), Colors.Teal);
+    }
+
+    [Benchmark]
+    public void DrawLayoutViaBase()
+    {
+        _recorder.Clear();
+        _layoutAsBase.Draw(_recorder, new PointF64(20, 40));
+    }
+
+    [Benchmark]
+    public void DrawReusableViaBase()
+    {
+        _recorder.Clear();
+        _reusedAsBase.Draw(_recorder, new PointF64(20, 40));
+    }
+
+    [Benchmark]
+    public void DrawLayoutColorViaBase()
+    {
+        _recorder.Clear();
+        _layoutAsBase.Draw(_recorder, new PointF64(20, 40), Colors.Teal);
+    }
+
+    [Benchmark]
+    public void DrawReusableColorViaBase()
+    {
+        _recorder.Clear();
+        _reusedAsBase.Draw(_recorder, new PointF64(20, 40), Colors.Teal);
+    }
 }

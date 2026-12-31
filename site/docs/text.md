@@ -145,7 +145,7 @@ void ShowClicks(int clicks)
 
 - **It allocates nothing** once the builder and the layout have had texts of this length. The cache of the builder has to fill up first, so give it a small `cacheBudget`.
 - **A recorder copies the glyphs.** You can fill the layout again at once, also while another thread draws the last recording.
-- **It answers the same questions** about the mouse, carets and selections. It has no `Runs`, because their glyphs would change.
+- **Both share `TextLayoutBase`.** A method that takes `TextLayoutBase` can measure, hit-test, outline and draw either a `TextLayout` or a `ReusableTextLayout` through one code path. Only `TextLayout` has `Runs`, because the glyphs of a reusable layout change.
 - **Use it on one thread at a time**, and keep a `TextLayout` for text that stays: a renderer draws it faster.
 
 ## An editor

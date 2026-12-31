@@ -297,11 +297,25 @@ public sealed class PathBuilder : ILineSink
     /// through the text, makes no hole.
     /// </remarks>
     /// <param name="glyphs">The glyphs. One without an outline, such as a space or a bitmap, adds nothing, and no glyph does if the size is 0.</param>
+    /// <returns>This builder.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="glyphs"/> is null.</exception>
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)] // So AddGlyphs(new(...)) picks GlyphRun
     public PathBuilder AddGlyphs(GlyphRun glyphs)
     {
         ArgumentNullException.ThrowIfNull(glyphs);
-        if (glyphs.Size == 0)
+        return AddGlyphs(new GlyphSpan(glyphs));
+    }
+
+    /// <summary>Adds the outlines of glyphs from caller memory at their places, such as for a clip by a text. Fill them with <see cref="FillRule.NonZero"/>.</summary>
+    /// <remarks>
+    /// The letters go clockwise like <see cref="AddRect"/>, whatever the font has, and their holes the other way. So a rectangle over them, such as a line
+    /// through the text, makes no hole.
+    /// </remarks>
+    /// <param name="glyphs">The glyphs. The default value, a glyph without an outline, or a size of 0 adds nothing.</param>
+    /// <returns>This builder.</returns>
+    public PathBuilder AddGlyphs(GlyphSpan glyphs)
+    {
+        if (glyphs.Source is null || glyphs.Size == 0)
         {
             return this; // A stroke with round caps would draw a dot for a contour that is one point
         }

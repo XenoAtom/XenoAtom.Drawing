@@ -12,7 +12,7 @@ namespace XenoAtom.Drawing.Text;
 /// </summary>
 /// <remarks>
 /// <para>
-/// It has the same lines as a <see cref="TextLayout"/> and answers the same questions. The difference is that
+/// It has the same lines as a <see cref="TextLayout"/> and answers the same questions through <see cref="TextLayoutBase"/>. The difference is that
 /// <see cref="TextLayoutBuilder.Build(TextLayoutOptions, ReusableTextLayout)"/> replaces its text in the same memory, without an allocation.
 /// </para>
 /// <para>
@@ -38,24 +38,11 @@ namespace XenoAtom.Drawing.Text;
 /// }
 /// </code>
 /// </example>
-public sealed class ReusableTextLayout
+public sealed class ReusableTextLayout : TextLayoutBase
 {
-    private char[] _text = [];
-    private TextBoundaries[] _boundaries = [];
-    private double[] _advances = [];
-    private TextLine[] _lines = [];
-    private TextRun[] _runs = []; // Without their glyphs
     private (int Start, int Count)[] _runGlyphs = [];
     private uint[] _glyphIds = [];
     private PointF64[] _glyphPlaces = [];
-    private InlineBox[] _boxes = [];
-    private TextDecorationLine[] _decorations = [];
-    private int _length;
-    private int _lineCount;
-    private int _runCount;
-    private int _boxCount;
-    private int _decorationCount;
-    private bool _hasWords;
     private int _version;
 
     /// <summary>Creates a layout without a text. It has no lines until a builder fills it.</summary>
@@ -63,85 +50,67 @@ public sealed class ReusableTextLayout
     {
     }
 
-    /// <summary>Gets the whole text, also what is not shown. An inline box is the character <c>U+FFFC</c>.</summary>
-    public ReadOnlySpan<char> Text => _text.AsSpan(0, _length);
-
-    /// <summary>Gets the width of the widest line, without the spaces at the end of lines.</summary>
-    public double Width { get; private set; }
-
-    /// <summary>Gets the height of all lines.</summary>
-    public double Height { get; private set; }
-
-    /// <summary>Gets whether a part of the text is not shown, because of <see cref="TextLayoutOptions.MaxLines"/> or an ellipsis.</summary>
-    public bool IsTruncated { get; private set; }
-
-    /// <summary>Gets the lines, from top to bottom. There is at least one after the layout is filled.</summary>
-    public ReadOnlySpan<TextLine> Lines => _lines.AsSpan(0, _lineCount);
-
-    /// <summary>Gets the inline boxes that are shown.</summary>
-    public ReadOnlySpan<InlineBox> InlineBoxes => _boxes.AsSpan(0, _boxCount);
-
-    /// <summary>Gets the lines below and through the text.</summary>
-    public ReadOnlySpan<TextDecorationLine> Decorations => _decorations.AsSpan(0, _decorationCount);
-
     /// <summary>Gets the runs without their glyphs, which <see cref="GetGlyphs"/> has.</summary>
     internal ReadOnlySpan<TextRun> Runs => _runs.AsSpan(0, _runCount);
 
-    private LayoutQueries Queries => _lineCount > 0
-        ? new(Text, _boundaries.AsSpan(0, _length + 1), _advances.AsSpan(0, _length), Lines, Runs, _hasWords)
-        : throw new InvalidOperationException("The layout has no text yet. Fill it with TextLayoutBuilder.Build.");
+    /// <inheritdoc />
+    public override void Draw(ITextTarget target, in Matrix3x2F64 transform)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        var version = _version;
+        for (var i = 0; i < _runCount; i++)
+        {
+            if (_runGlyphs[i].Count > 0)
+            {
+                target.DrawGlyphs(GetGlyphs(i), _runs[i].Style.Color, transform);
+                ThrowIfFilledSince(version);
+            }
+        }
+        for (var i = 0; i < _decorationCount; i++)
+        {
+            target.FillRect(_decorations[i].Bounds, _decorations[i].Color, transform);
+            ThrowIfFilledSince(version);
+        }
+    }
 
-    /// <inheritdoc cref="TextLayout.Draw(ITextTarget, PointF64)"/>
-    /// <exception cref="InvalidOperationException">The target has filled the layout with another text.</exception>
-    public void Draw(ITextTarget target, PointF64 position) => Draw(target, Matrix3x2F64.CreateTranslation(position.X, position.Y));
+    /// <inheritdoc />
+    public override void Draw(ITextTarget target, in Matrix3x2F64 transform, Color color)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        var version = _version;
+        for (var i = 0; i < _runCount; i++)
+        {
+            if (_runGlyphs[i].Count > 0)
+            {
+                target.DrawGlyphs(GetGlyphs(i), color, transform);
+                ThrowIfFilledSince(version);
+            }
+        }
+        for (var i = 0; i < _decorationCount; i++)
+        {
+            target.FillRect(_decorations[i].Bounds, color, transform);
+            ThrowIfFilledSince(version);
+        }
+    }
 
-    /// <inheritdoc cref="TextLayout.Draw(ITextTarget, in Matrix3x2F64)"/>
-    /// <exception cref="InvalidOperationException">The target has filled the layout with another text.</exception>
-    public void Draw(ITextTarget target, in Matrix3x2F64 transform) => Draw(target, transform, null);
-
-    /// <inheritdoc cref="TextLayout.Draw(ITextTarget, PointF64, Color)"/>
-    /// <exception cref="InvalidOperationException">The target has filled the layout with another text.</exception>
-    public void Draw(ITextTarget target, PointF64 position, Color color) => Draw(target, Matrix3x2F64.CreateTranslation(position.X, position.Y), color);
-
-    /// <inheritdoc cref="TextLayout.Draw(ITextTarget, in Matrix3x2F64, Color)"/>
-    /// <exception cref="InvalidOperationException">The target has filled the layout with another text.</exception>
-    public void Draw(ITextTarget target, in Matrix3x2F64 transform, Color color) => Draw(target, transform, (Color?)color);
-
-    /// <inheritdoc cref="TextLayout.HitTest(PointF64)"/>
-    /// <exception cref="InvalidOperationException">No builder has filled the layout yet.</exception>
-    public TextHit HitTest(PointF64 point) => Queries.HitTest(point);
-
-    /// <inheritdoc cref="TextLayout.GetCaret(TextPosition)"/>
-    /// <exception cref="InvalidOperationException">No builder has filled the layout yet.</exception>
-    public RectF64 GetCaret(TextPosition position) => GetCaret(position, 0);
-
-    /// <inheritdoc cref="TextLayout.GetCaret(TextPosition, double)"/>
-    /// <exception cref="InvalidOperationException">No builder has filled the layout yet.</exception>
-    public RectF64 GetCaret(TextPosition position, double width) => Queries.GetCaret(position, width);
-
-    /// <inheritdoc cref="TextLayout.GetLineIndex(TextPosition)"/>
-    /// <exception cref="InvalidOperationException">No builder has filled the layout yet.</exception>
-    public int GetLineIndex(TextPosition position) => Queries.GetLineIndex(position);
-
-    /// <inheritdoc cref="TextLayout.GetPositionLeftOf(TextPosition)"/>
-    /// <exception cref="InvalidOperationException">No builder has filled the layout yet.</exception>
-    public TextPosition GetPositionLeftOf(TextPosition position) => Queries.GetPositionLeftOf(position);
-
-    /// <inheritdoc cref="TextLayout.GetPositionRightOf(TextPosition)"/>
-    /// <exception cref="InvalidOperationException">No builder has filled the layout yet.</exception>
-    public TextPosition GetPositionRightOf(TextPosition position) => Queries.GetPositionRightOf(position);
-
-    /// <inheritdoc cref="TextLayout.GetSelection(TextRange, Span{RectF64})"/>
-    /// <exception cref="InvalidOperationException">No builder has filled the layout yet.</exception>
-    public int GetSelection(TextRange range, Span<RectF64> destination) => Queries.GetSelection(range, destination);
-
-    /// <inheritdoc cref="TextLayout.GetCharacter(int)"/>
-    /// <exception cref="InvalidOperationException">No builder has filled the layout yet.</exception>
-    public TextRange GetCharacter(int index) => Queries.GetCharacter(index);
-
-    /// <inheritdoc cref="TextLayout.GetWord(int)"/>
-    /// <exception cref="InvalidOperationException">No builder has filled the layout yet.</exception>
-    public TextRange GetWord(int index) => Queries.GetWord(index);
+    /// <inheritdoc />
+    public override void AddOutline(PathBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        var version = _version;
+        for (var i = 0; i < _runCount; i++)
+        {
+            if (_runGlyphs[i].Count > 0)
+            {
+                builder.AddGlyphs(GetGlyphs(i));
+                ThrowIfFilledSince(version);
+            }
+        }
+        for (var i = 0; i < _decorationCount; i++)
+        {
+            builder.AddRect(_decorations[i].Bounds);
+        }
+    }
 
     /// <summary>What the composer gives.</summary>
     internal readonly ref struct Content
@@ -175,9 +144,9 @@ public sealed class ReusableTextLayout
     internal void Set(in Content content)
     {
         // Only this can throw. The old text stays until there is room for all of the new one.
-        Reserve(ref _text, content.Text.Length, _length);
-        Reserve(ref _boundaries, content.Boundaries.Length, _length + 1);
-        Reserve(ref _advances, content.Advances.Length, _length);
+        Reserve(ref _textBuffer, content.Text.Length, _textLength);
+        Reserve(ref _boundaries, content.Boundaries.Length, _textLength + 1);
+        Reserve(ref _advances, content.Advances.Length, _textLength);
         Reserve(ref _lines, content.Lines.Length, _lineCount);
         Reserve(ref _runs, content.Runs.Length, _runCount);
         Reserve(ref _runGlyphs, content.Runs.Length, _runCount);
@@ -187,7 +156,7 @@ public sealed class ReusableTextLayout
         Reserve(ref _decorations, content.Decorations.Length, _decorationCount);
 
         _version++;
-        content.Text.CopyTo(_text);
+        content.Text.CopyTo(_textBuffer);
         content.Boundaries.CopyTo(_boundaries);
         content.Advances.CopyTo(_advances);
         content.Lines.CopyTo(_lines);
@@ -206,7 +175,7 @@ public sealed class ReusableTextLayout
             _runs.AsSpan(content.Runs.Length, _runCount - content.Runs.Length).Clear(); // Keeps no font alive
         }
 
-        (_length, _lineCount, _runCount) = (content.Text.Length, content.Lines.Length, content.Runs.Length);
+        (_textLength, _lineCount, _runCount) = (content.Text.Length, content.Lines.Length, content.Runs.Length);
         (_boxCount, _decorationCount, _hasWords) = (content.Boxes.Length, content.Decorations.Length, content.HasWords);
         (Width, Height, IsTruncated) = (content.Size.Width, content.Size.Height, content.IsTruncated);
     }
@@ -217,25 +186,6 @@ public sealed class ReusableTextLayout
         var font = _runs[run].Font;
         var (start, count) = _runGlyphs[run];
         return new GlyphSpan(font.Instance, font.Size, _glyphIds.AsSpan(start, count), _glyphPlaces.AsSpan(start, count));
-    }
-
-    private void Draw(ITextTarget target, in Matrix3x2F64 transform, Color? color)
-    {
-        ArgumentNullException.ThrowIfNull(target);
-        var version = _version;
-        for (var i = 0; i < _runCount; i++)
-        {
-            if (_runGlyphs[i].Count > 0)
-            {
-                target.DrawGlyphs(GetGlyphs(i), color ?? _runs[i].Style.Color, transform);
-                ThrowIfFilledSince(version);
-            }
-        }
-        for (var i = 0; i < _decorationCount; i++)
-        {
-            target.FillRect(_decorations[i].Bounds, color ?? _decorations[i].Color, transform);
-            ThrowIfFilledSince(version);
-        }
     }
 
     /// <summary>The target is code of others. If it fills the layout, the rest would come from another text.</summary>

@@ -97,7 +97,7 @@ public sealed class TextLayoutBuilder : IDisposable
         return this;
     }
 
-    /// <summary>Adds a place for something that is not text, such as an image. <see cref="TextLayout.InlineBoxes"/> says where it is.</summary>
+    /// <summary>Adds a place for something that is not text, such as an image. <see cref="TextLayoutBase.InlineBoxes"/> says where it is.</summary>
     /// <param name="size">The size.</param>
     /// <param name="baseline">The distance from the top of the box down to the baseline of the text. It is the height for a box that stands on the baseline.</param>
     /// <param name="style">The style of the text around, which the height of the line depends on.</param>
@@ -191,7 +191,7 @@ public sealed class TextLayoutBuilder : IDisposable
     }
 
     /// <summary>Gets the size of the text when its lines end only where it has a line break.</summary>
-    /// <returns>The <see cref="TextLayout.Width"/> and <see cref="TextLayout.Height"/> of the layout that <see cref="Build()"/> makes.</returns>
+    /// <returns>The <see cref="TextLayoutBase.Width"/> and <see cref="TextLayoutBase.Height"/> of the layout that <see cref="Build()"/> makes.</returns>
     /// <exception cref="InvalidOperationException">Nothing was added, so that there is no font.</exception>
     /// <exception cref="ObjectDisposedException">The builder is disposed.</exception>
     public SizeF64 Measure() => Measure(TextLayoutOptions.Default);
@@ -203,7 +203,7 @@ public sealed class TextLayoutBuilder : IDisposable
     /// </remarks>
     /// <param name="options">The width of the lines and all that belongs to it.</param>
     /// <returns>
-    /// The <see cref="TextLayout.Width"/> and <see cref="TextLayout.Height"/> of the layout that <see cref="Build(TextLayoutOptions)"/> makes with the same
+    /// The <see cref="TextLayoutBase.Width"/> and <see cref="TextLayoutBase.Height"/> of the layout that <see cref="Build(TextLayoutOptions)"/> makes with the same
     /// options. They are exactly the same numbers.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>

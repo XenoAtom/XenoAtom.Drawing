@@ -99,7 +99,7 @@ On the GPU, `TargetPlan` chooses between blending directly into the target and u
 
 In Text, [Unicode](../src/XenoAtom.Drawing.Text/Unicode) finds boundaries, scripts and bidirectional levels. `FontCollection` and [Matching](../src/XenoAtom.Drawing.Text/Matching) find fonts and fallbacks. `TextShaper` gets glyphs and positions from HarfBuzz. `LineComposer` fits the runs into lines and can reshape text at a line break.
 
-`TextLayout.Draw` writes to `ITextTarget`, which `PictureRecorder` implements. A `ReusableTextLayout` has the same content in memory that `TextLayoutBuilder` fills again. It gives a target only a `GlyphSpan`, which the recorder copies, so a recording never sees the next text. `LayoutQueries` answers hits, carets and selections for both.
+`TextLayoutBase` is the closed abstract base of `TextLayout` and `ReusableTextLayout`. Its `Draw` writes to `ITextTarget`, which `PictureRecorder` implements. A `ReusableTextLayout` has the same content in memory that `TextLayoutBuilder` fills again. It gives a target only a `GlyphSpan`, which the recorder copies, so a recording never sees the next text. `LayoutQueries` answers hits, carets and selections for both.
 
 A builder also uses the memory of shaped text again. What leaves `ShapingCache` can still be a part of the paragraph, so `ShapedGlyphsPool` keeps it aside: glyphs of a line until the next `Build` or `Measure` has its lines, and glyphs of the paragraph until the next analysis. A public `TextShaper` has no pool, because its caller may keep a `ShapedText`.
 
