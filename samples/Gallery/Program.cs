@@ -31,13 +31,13 @@ switch (args)
         return FrameCheck.RunWithTexture(pages) ? 0 : 1;
 
     case ["window", .. var windowOptions]:
-        if (!TryParseWindowMode(windowOptions, out var windowMode))
+        if (!TryParseWindowMode(windowOptions, out var windowMode, out var usesVulkan))
         {
             return 1;
         }
         try
         {
-            GalleryWindow.Run(pages, windowMode);
+            GalleryWindow.Run(pages, windowMode, usesVulkan);
             return 0;
         }
         catch (Exception error)
@@ -51,7 +51,7 @@ switch (args)
             Gallery list                                                      The names of the pages
             Gallery png [page ...] [--output <folder>] [--scale <n>] [--cpu]  Draws pages into PNG files, by default all with a scale of 2
                     [--area <left,top,width,height>]                          Only this part, in units: a page has 800 x 500
-            Gallery window [--p3|--hdr|--pq]                                  Arrow keys or Page Up/Down change page, C cycles color mode, Escape closes
+            Gallery window [--p3|--hdr|--pq] [--vulkan]                       Arrow keys or Page Up/Down change page, C cycles color mode, Escape closes
             Gallery docs [page ...]                                           Draws the pictures of site/gallery.md and the banner again: the ones that
                                                                               have changed, or the pages that you name
             Gallery check [--gpu]                                             Fails if a page has no picture in the docs, or if it or the banner looks
@@ -62,6 +62,7 @@ switch (args)
             --cpu      Draws without a GPU
             --gpu      Draws with the GPU, and also fails if the validation layer of Vulkan has a message, or is not there
             --texture  Draws the frames into a texture, which works on each system
+            --vulkan   Uses Vulkan for the window, also on a Mac where Metal is the default
             --p3       Requests a Display P3 swapchain for the window
             --hdr      Requests a 16-bit float scRGB HDR swapchain for the window
             --pq       Requests a Rec. 2020 PQ HDR swapchain for the window
@@ -178,30 +179,31 @@ int Check(PageDrawer drawer)
     return problems.Count > 0 || drawer.HasFailed ? 1 : 0; // After Dispose, which finds what is still alive
 }
 
-bool TryParseWindowMode(ReadOnlySpan<string> options, out WindowColorMode mode)
+bool TryParseWindowMode(ReadOnlySpan<string> options, out WindowColorMode mode, out bool usesVulkan)
 {
-    mode = WindowColorMode.Srgb;
-    if (options.IsEmpty)
+    (mode, usesVulkan) = (WindowColorMode.Srgb, false);
+    foreach (var option in options)
     {
-        return true;
-    }
-    if (options.Length == 1)
-    {
-        switch (options[0])
+        switch (option)
         {
             case "--p3":
                 mode = WindowColorMode.DisplayP3;
-                return true;
+                break;
             case "--hdr":
                 mode = WindowColorMode.Hdr;
-                return true;
+                break;
             case "--pq":
                 mode = WindowColorMode.Pq;
-                return true;
+                break;
+            case "--vulkan":
+                usesVulkan = true;
+                break;
+            default:
+                Console.Error.WriteLine($"Unknown window option '{option}'. Use --p3, --hdr, --pq or --vulkan.");
+                return false;
         }
     }
-    Console.Error.WriteLine($"Unknown window option '{options[0]}'. Use --p3, --hdr, or --pq.");
-    return false;
+    return true;
 }
 
 bool TryChoosePages(IReadOnlyList<string> names, out (string Name, Func<Page> Create)[] chosen)

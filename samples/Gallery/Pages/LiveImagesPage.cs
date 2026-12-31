@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using XenoAtom.Drawing;
-using XenoAtom.Drawing.Vulkan;
 
 namespace Gallery.Pages;
 
@@ -13,7 +12,7 @@ internal sealed class LiveImagesPage : Page
 
     private readonly Photo[] _photos = [new(SampleImages.Balloons, 0, 0.5), new(SampleImages.Beach, 0, 1), new(SampleImages.City, 0.1, 2.6)];
     private readonly RoadVideo _road = new();
-    private readonly VideoImage _video;
+    private readonly GalleryVideo _video;
     private readonly ImageSlot _videoSlot = new(RoadVideo.Size);
     private readonly WritableBitmap[] _frames = SampleImages.LoadFrames("day.gif");
     private readonly ImageSlot _day;
@@ -24,10 +23,10 @@ internal sealed class LiveImagesPage : Page
     public LiveImagesPage()
     {
         // Without a GPU the Gallery saves just one frame. Convert that frame to a bitmap.
-        _video = new VideoImage(RoadVideo.Size, RoadVideo.Format) { Fallback = _road.Convert((int)(PageDrawer.Seconds * FramesPerSecond)) };
+        _video = new GalleryVideo(RoadVideo.Size, RoadVideo.Format, _road.Convert((int)(PageDrawer.Seconds * FramesPerSecond)));
         _day = new ImageSlot(_frames[0].Size);
         _picture = Record();
-        _videoSlot.SetContent(_video);
+        _videoSlot.SetContent(_video.Image);
     }
 
     public override bool IsAnimated => true;

@@ -3,40 +3,11 @@ using XenoAtom.Graphics;
 
 namespace Gallery;
 
-/// <summary>The color mode requested for a window swapchain.</summary>
-internal enum WindowColorMode
-{
-    /// <summary>Standard sRGB window (default).</summary>
-    Srgb,
-
-    /// <summary>Display P3 wide gamut with the sRGB curve.</summary>
-    DisplayP3,
-
-    /// <summary>Extended linear 16-bit float HDR (scRGB on Windows, linear EDR on macOS).</summary>
-    Hdr,
-
-    /// <summary>Rec. 2020 with the PQ (ST 2084) curve.</summary>
-    Pq,
-}
-
-/// <summary>What became of a frame.</summary>
-internal enum PageStatus
-{
-    /// <summary>The window shows it, maybe since an earlier frame.</summary>
-    Shown,
-
-    /// <summary>The window has just changed: draw the page again.</summary>
-    Changed,
-
-    /// <summary>The window has no pixels, because it is minimized, for example. There is nothing to draw until it changes.</summary>
-    Hidden,
-}
-
 /// <summary>
-/// Shows pages in a window, frame after frame. It has no wait of its own: <c>Acquire</c> and <c>Present</c> wait until the display can take
+/// Shows pages in a window with Vulkan, frame after frame. It has no wait of its own: <c>Acquire</c> and <c>Present</c> wait until the display can take
 /// another frame. A frame that changes nothing is not shown, and does not wait.
 /// </summary>
-internal sealed class PagePresenter : IDisposable
+internal sealed class PagePresenter : IPagePresenter
 {
     private readonly GraphicsDevice _device;
     private readonly SwapchainSource _source;
@@ -44,6 +15,7 @@ internal sealed class PagePresenter : IDisposable
     private readonly PageRenderer _renderer;
     private SurfaceSwapchain? _swapchain;
     private SwapchainFormat? _preferredFormat;
+    private SwapchainFormat? _activeFormat;
     private OutputColor _output;
     private uint _width;
     private uint _height;
@@ -64,10 +36,8 @@ internal sealed class PagePresenter : IDisposable
         _renderer = new PageRenderer(device);
     }
 
-    /// <summary>Gets the format in use, or null until there is a swapchain.</summary>
-    public SwapchainFormat? ActiveFormat => _swapchain?.ActiveFormat;
+    public string? ActiveFormat { get; private set; }
 
-    /// <summary>Changes the requested swapchain color mode, falling back to sRGB if the surface does not support it.</summary>
     public void SetColorMode(WindowColorMode mode)
     {
         _preferredFormat = SelectFormat(_device, _source, mode);
@@ -78,11 +48,6 @@ internal sealed class PagePresenter : IDisposable
         }
     }
 
-    /// <summary>Draws a page as large as it fits into the window, and shows it.</summary>
-    /// <param name="page">The page.</param>
-    /// <param name="seconds">The time of an animation.</param>
-    /// <param name="width">The width of the window in pixels of the screen, now.</param>
-    /// <param name="height">The height of the window.</param>
     public PageStatus Show(Page page, double seconds, uint width, uint height)
     {
         if (_isDisposed || width == 0 || height == 0)
@@ -151,7 +116,6 @@ internal sealed class PagePresenter : IDisposable
         return PageStatus.Shown;
     }
 
-    /// <summary>Makes the next frame a complete one, because the window has lost its pixels.</summary>
     public void Invalidate() => _renderer.Invalidate();
 
     public void Dispose()
@@ -166,7 +130,10 @@ internal sealed class PagePresenter : IDisposable
 
     private void UpdateOutput()
     {
-        _output = _swapchain?.ActiveFormat is { } active ? GetOutputColor(active) : default;
+        if (_swapchain?.ActiveFormat is { } active && active != _activeFormat)
+        {
+            (_activeFormat, _output, ActiveFormat) = (active, GetOutputColor(active), $"{active.ColorSpace} ({active.Format}), Vulkan");
+        }
     }
 
     private static SwapchainFormat? SelectFormat(GraphicsDevice device, SwapchainSource source, WindowColorMode mode)

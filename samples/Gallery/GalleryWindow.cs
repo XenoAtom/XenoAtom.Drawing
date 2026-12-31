@@ -8,7 +8,11 @@ namespace Gallery;
 /// <summary>A window with the pages. The arrow keys change the page, C cycles the color mode, and Escape closes it.</summary>
 internal static class GalleryWindow
 {
-    public static void Run((string Name, Func<Page> Create)[] pages, WindowColorMode colorMode)
+    /// <summary>Shows the pages until the window is closed.</summary>
+    /// <param name="pages">The pages.</param>
+    /// <param name="colorMode">The first color mode.</param>
+    /// <param name="usesVulkan">Whether to use Vulkan where Metal is the default.</param>
+    public static void Run((string Name, Func<Page> Create)[] pages, WindowColorMode colorMode, bool usesVulkan)
     {
         nint window = 0;
         nint view = 0;
@@ -27,6 +31,13 @@ internal static class GalleryWindow
             progressCursor = SDL.CreateSystemCursor(SDL.SystemCursor.Progress);
             ShowLoading(window, progressCursor, pages[0].Name);
 
+            if (MetalPresenter.IsSupported && !usesVulkan)
+            {
+                GalleryVideo.IsForMetal = true;
+                using var metal = new MetalPresenter(GetMetalLayer(window, out view), colorMode);
+                RunLoop(window, progressCursor, metal, pages, colorMode);
+                return;
+            }
             var source = GetSource(window, out view);
             using var manager = GraphicsManager.Create();
             using var device = manager.GetBestAdapter().CreateDevice();
@@ -48,11 +59,7 @@ internal static class GalleryWindow
         view = 0;
         if (OperatingSystem.IsMacOS())
         {
-            view = SDL.MetalCreateView(window);
-            Check(view != 0);
-            var layer = SDL.MetalGetLayer(view);
-            Check(layer != 0);
-            return SwapchainSource.CreateMetalLayer(layer);
+            return SwapchainSource.CreateMetalLayer(GetMetalLayer(window, out view));
         }
 
         var properties = SDL.GetWindowProperties(window);
@@ -68,6 +75,15 @@ internal static class GalleryWindow
         nint Pointer(string name) => SDL.GetPointerProperty(properties, name, 0);
     }
 
+    private static nint GetMetalLayer(nint window, out nint view)
+    {
+        view = SDL.MetalCreateView(window);
+        Check(view != 0);
+        var layer = SDL.MetalGetLayer(view);
+        Check(layer != 0);
+        return layer;
+    }
+
     private static void ShowLoading(nint window, nint progressCursor, string name)
     {
         Check(SDL.SetWindowTitle(window, $"XenoAtom.Drawing: Loading {name}…"));
@@ -75,13 +91,13 @@ internal static class GalleryWindow
         SDL.PumpEvents(); // Give the system a chance to show both before we prepare the page.
     }
 
-    private static void RunLoop(nint window, nint progressCursor, PagePresenter presenter, (string Name, Func<Page> Create)[] pages, WindowColorMode colorMode)
+    private static void RunLoop(nint window, nint progressCursor, IPagePresenter presenter, (string Name, Func<Page> Create)[] pages, WindowColorMode colorMode)
     {
         var index = 0;
         var page = pages[index].Create();
         var clock = Stopwatch.StartNew();
         var status = PageStatus.Changed;
-        SwapchainFormat? titleFormat = null;
+        string? titleFormat = null;
         var loading = true;
         var exposed = false;
         var changeFormat = false;
@@ -169,8 +185,7 @@ internal static class GalleryWindow
         void UpdateTitle()
         {
             titleFormat = presenter.ActiveFormat;
-            var color = titleFormat is { } format ? $"{format.ColorSpace} ({format.Format})" : colorMode.ToString();
-            Check(SDL.SetWindowTitle(window, $"XenoAtom.Drawing: {pages[index].Name} [{color}]"));
+            Check(SDL.SetWindowTitle(window, $"XenoAtom.Drawing: {pages[index].Name} [{titleFormat ?? colorMode.ToString()}]"));
         }
 
         // Windows and macOS stop the loop while an edge is dragged. SDL sends these exposes inside the drag.
