@@ -4,6 +4,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace XenoAtom.Drawing.Helpers;
 
@@ -46,13 +47,14 @@ internal static class BitmapMemory
     public static byte[] Allocate(Size32 size, BitmapFormat format, BitmapAlpha alpha) => GC.AllocateUninitializedArray<byte>(GetLength(size, format, alpha));
 
     /// <summary>Checks that a span has all rows of an area. The last one does not need a gap after it.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void CheckSource<T>(ReadOnlySpan<T> pixels, int stride, Size32 size, int rowLength, string name, string strideName = "stride")
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(stride, rowLength, strideName);
         var length = (long)stride * (size.Height - 1) + rowLength;
         if (pixels.Length < length)
         {
-            throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"{size.Width} × {size.Height} pixels with a stride of {stride} need {length} elements, not {pixels.Length}."), name);
+            ThrowSourceTooSmall(size, stride, length, pixels.Length, name);
         }
     }
 
@@ -74,4 +76,8 @@ internal static class BitmapMemory
     [DoesNotReturn]
     private static void ThrowTooManyPixels(Size32 size, BitmapFormat format)
         => throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"{size.Width} × {size.Height} pixels in {format} need more than {Array.MaxLength} bytes, the most that one bitmap can have."), nameof(size));
+
+    [DoesNotReturn]
+    private static void ThrowSourceTooSmall(Size32 size, int stride, long length, int actualLength, string name)
+        => throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"{size.Width} × {size.Height} pixels with a stride of {stride} need {length} elements, not {actualLength}."), name);
 }

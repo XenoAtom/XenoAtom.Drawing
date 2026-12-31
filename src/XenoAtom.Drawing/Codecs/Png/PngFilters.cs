@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
@@ -62,6 +63,20 @@ internal static class PngFilters
         ref var x = ref MemoryMarshal.GetReference(row);
         ref var b = ref MemoryMarshal.GetReference(above);
         nuint i = 0, length = (nuint)row.Length;
+        if (Vector512.IsHardwareAccelerated)
+        {
+            for (; i + 64 <= length; i += 64)
+            {
+                (Vector512.LoadUnsafe(ref x, i) + Vector512.LoadUnsafe(ref b, i)).StoreUnsafe(ref x, i);
+            }
+        }
+        if (Vector256.IsHardwareAccelerated)
+        {
+            for (; i + 32 <= length; i += 32)
+            {
+                (Vector256.LoadUnsafe(ref x, i) + Vector256.LoadUnsafe(ref b, i)).StoreUnsafe(ref x, i);
+            }
+        }
         if (Vector128.IsHardwareAccelerated)
         {
             for (; i + 16 <= length; i += 16)
@@ -79,7 +94,7 @@ internal static class PngFilters
     {
         ref var x = ref MemoryMarshal.GetReference(row);
         nuint i = 0, length = (nuint)row.Length;
-        if (Vector128.IsHardwareAccelerated && bytesPerPixel is 1 or 2 or 4 or 8)
+        if ((Sse2.IsSupported || AdvSimd.IsSupported) && bytesPerPixel is 1 or 2 or 4 or 8)
         {
             // Each byte is the sum of all before it. Within a vector, it takes one step for each doubling of the distance.
             var last = Vector128<byte>.Zero;
@@ -90,34 +105,80 @@ internal static class PngFilters
                 4 => Vector128.Create((byte)12, 13, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15),
                 _ => Vector128.Create((byte)8, 9, 10, 11, 12, 13, 14, 15, 8, 9, 10, 11, 12, 13, 14, 15),
             };
+            if (Avx2.IsSupported)
+            {
+                for (; i + 32 <= length; i += 32)
+                {
+                    var value = Vector256.LoadUnsafe(ref x, i);
+                    if (bytesPerPixel == 1)
+                    {
+                        value = Avx2.Add(value, Avx2.ShiftLeftLogical128BitLane(value, 1));
+                    }
+                    if (bytesPerPixel <= 2)
+                    {
+                        value = Avx2.Add(value, Avx2.ShiftLeftLogical128BitLane(value, 2));
+                    }
+                    if (bytesPerPixel <= 4)
+                    {
+                        value = Avx2.Add(value, Avx2.ShiftLeftLogical128BitLane(value, 4));
+                    }
+                    value = Avx2.Add(value, Avx2.ShiftLeftLogical128BitLane(value, 8));
+                    var lower = value.GetLower() + last;
+                    var carry = Vector128.Shuffle(lower, repeatLast);
+                    var upper = value.GetUpper() + carry;
+                    Vector256.Create(lower, upper).StoreUnsafe(ref x, i);
+                    last = Vector128.Shuffle(upper, repeatLast);
+                }
+            }
             for (; i + 16 <= length; i += 16)
             {
                 var value = Vector128.LoadUnsafe(ref x, i);
                 if (bytesPerPixel == 1)
                 {
-                    value += Vector128.Shuffle(value, Vector128.Create((byte)255, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14));
+                    value += ShiftLeftBytes(value, 1);
                 }
                 if (bytesPerPixel <= 2)
                 {
-                    value += Vector128.Shuffle(value, Vector128.Create((byte)255, 255, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13));
+                    value += ShiftLeftBytes(value, 2);
                 }
                 if (bytesPerPixel <= 4)
                 {
-                    value += Vector128.Shuffle(value, Vector128.Create((byte)255, 255, 255, 255, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11));
+                    value += ShiftLeftBytes(value, 4);
                 }
-                value += Vector128.Shuffle(value, Vector128.Create((byte)255, 255, 255, 255, 255, 255, 255, 255, 0, 1, 2, 3, 4, 5, 6, 7));
+                value += ShiftLeftBytes(value, 8);
                 value += last;
                 value.StoreUnsafe(ref x, i);
                 last = Vector128.Shuffle(value, repeatLast);
             }
         }
-        else if (bytesPerPixel == 3)
+        else if (bytesPerPixel == 3 && (Sse2.IsSupported || AdvSimd.IsSupported))
         {
-            i = RemoveSub<Bytes3>(row);
+            // 4 pixels (12 bytes) per step using two prefix-sum shifts of 3 and 6 bytes.
+            var last = Vector128<byte>.Zero;
+            var repeatLast = Vector128.Create((byte)9, 10, 11, 9, 10, 11, 9, 10, 11, 9, 10, 11, 9, 10, 11, 9);
+            for (; i + 16 <= length; i += 12)
+            {
+                var value = Vector128.LoadUnsafe(ref x, i);
+                value += ShiftLeftBytes(value, 3);
+                value += ShiftLeftBytes(value, 6);
+                value += last;
+                Store12Bytes(value, ref Unsafe.Add(ref x, i));
+                last = Vector128.Shuffle(value, repeatLast);
+            }
         }
-        else if (bytesPerPixel == 6)
+        else if (bytesPerPixel == 6 && (Sse2.IsSupported || AdvSimd.IsSupported))
         {
-            i = RemoveSub<Bytes6>(row);
+            // 2 pixels (12 bytes) per step using a single 6-byte shift.
+            var last = Vector128<byte>.Zero;
+            var repeatLast = Vector128.Create((byte)6, 7, 8, 9, 10, 11, 6, 7, 8, 9, 10, 11, 6, 7, 8, 9);
+            for (; i + 16 <= length; i += 12)
+            {
+                var value = Vector128.LoadUnsafe(ref x, i);
+                value += ShiftLeftBytes(value, 6);
+                value += last;
+                Store12Bytes(value, ref Unsafe.Add(ref x, i));
+                last = Vector128.Shuffle(value, repeatLast);
+            }
         }
 
         var distance = (nuint)bytesPerPixel;
@@ -125,23 +186,6 @@ internal static class PngFilters
         {
             Unsafe.Add(ref x, i) += Unsafe.Add(ref x, i - distance);
         }
-    }
-
-    // For pixels that do not fill a vector. Returns how many bytes are done.
-    private static nuint RemoveSub<TPixel>(Span<byte> row) where TPixel : struct, IPixelBytes
-    {
-        ref var x = ref MemoryMarshal.GetReference(row);
-        nuint i = 0, length = (nuint)row.Length;
-        if (Vector128.IsHardwareAccelerated)
-        {
-            var left = Vector128<byte>.Zero;
-            for (; i + (nuint)TPixel.LoadCount <= length; i += (nuint)TPixel.Count)
-            {
-                left += TPixel.Load(ref Unsafe.Add(ref x, i));
-                TPixel.Store(left, ref Unsafe.Add(ref x, i));
-            }
-        }
-        return i;
     }
 
     internal static void RemoveAverage(Span<byte> row, ReadOnlySpan<byte> above, int bytesPerPixel)
@@ -155,7 +199,7 @@ internal static class PngFilters
                 RemoveAverage<Bytes2>(row, above);
                 break;
             case 3:
-                RemoveAverage<Bytes3>(row, above);
+                RemoveAverage3(row, above);
                 break;
             case 4:
                 RemoveAverage<Bytes4>(row, above);
@@ -180,7 +224,7 @@ internal static class PngFilters
                 RemovePaeth<Bytes2>(row, above);
                 break;
             case 3:
-                RemovePaeth<Bytes3>(row, above);
+                RemovePaeth3(row, above);
                 break;
             case 4:
                 RemovePaeth<Bytes4>(row, above);
@@ -191,6 +235,92 @@ internal static class PngFilters
             default:
                 RemovePaeth<Bytes8>(row, above);
                 break;
+        }
+    }
+
+    // Software-pipelined 3-byte Average: preload the next pixel before overwriting byte i+3 with a single 4-byte vector store.
+    private static void RemoveAverage3(Span<byte> row, ReadOnlySpan<byte> above)
+    {
+        ref var x = ref MemoryMarshal.GetReference(row);
+        ref var b = ref MemoryMarshal.GetReference(above);
+        nuint i = 0, length = (nuint)row.Length;
+        if (Sse2.IsSupported && length >= 7)
+        {
+            var left = Vector128<byte>.AllBitsSet;
+            var r = Vector128Helper.Load4Bytes(ref x);
+            var end = length - 7;
+            for (; i <= end; i += 3)
+            {
+                var nextR = Vector128Helper.Load4Bytes(ref Unsafe.Add(ref x, i + 3));
+                left = Sse2.Average(left, ~Vector128Helper.Load4Bytes(ref Unsafe.Add(ref b, i))) - r;
+                Unsafe.WriteUnaligned(ref Unsafe.Add(ref x, i), (~left).AsSingle().ToScalar());
+                r = nextR;
+            }
+            // Final pipelined pixel already loaded in r (i + 4 <= length since end = length - 7 and i stepped by 3).
+            left = Sse2.Average(left, ~Vector128Helper.Load4Bytes(ref Unsafe.Add(ref b, i))) - r;
+            Bytes3.Store(~left, ref Unsafe.Add(ref x, i));
+            i += 3;
+        }
+        else if (AdvSimd.IsSupported && length >= 7)
+        {
+            var left = Vector128<byte>.Zero;
+            var r = Vector128Helper.Load4Bytes(ref x);
+            var end = length - 7;
+            for (; i <= end; i += 3)
+            {
+                var nextR = Vector128Helper.Load4Bytes(ref Unsafe.Add(ref x, i + 3));
+                left = r + AdvSimd.FusedAddHalving(left, Vector128Helper.Load4Bytes(ref Unsafe.Add(ref b, i)));
+                Unsafe.WriteUnaligned(ref Unsafe.Add(ref x, i), left.AsSingle().ToScalar());
+                r = nextR;
+            }
+            left = r + AdvSimd.FusedAddHalving(left, Vector128Helper.Load4Bytes(ref Unsafe.Add(ref b, i)));
+            Bytes3.Store(left, ref Unsafe.Add(ref x, i));
+            i += 3;
+        }
+
+        for (; i < 3 && i < length; i++)
+        {
+            Unsafe.Add(ref x, i) += (byte)(Unsafe.Add(ref b, i) >> 1);
+        }
+        for (; i < length; i++)
+        {
+            Unsafe.Add(ref x, i) += (byte)((Unsafe.Add(ref x, i - 3) + Unsafe.Add(ref b, i)) >> 1);
+        }
+    }
+
+    // Software-pipelined 3-byte Paeth: preload the next pixel before overwriting byte i+3 with a single 4-byte vector store.
+    private static void RemovePaeth3(Span<byte> row, ReadOnlySpan<byte> above)
+    {
+        ref var x = ref MemoryMarshal.GetReference(row);
+        ref var b = ref MemoryMarshal.GetReference(above);
+        nuint i = 0, length = (nuint)row.Length;
+        if (Vector128.IsHardwareAccelerated && length >= 7)
+        {
+            Vector128<short> left = default, upLeft = default;
+            var r = Vector128Helper.Load4Bytes(ref x);
+            var end = length - 7;
+            for (; i <= end; i += 3)
+            {
+                var nextR = Vector128Helper.Load4Bytes(ref Unsafe.Add(ref x, i + 3));
+                var up = Vector128.WidenLower(Vector128Helper.Load4Bytes(ref Unsafe.Add(ref b, i))).AsInt16();
+                left = (Vector128.WidenLower(r).AsByte() + GetPaeth(left, up, upLeft).AsByte()).AsInt16();
+                upLeft = up;
+                Unsafe.WriteUnaligned(ref Unsafe.Add(ref x, i), Vector128Helper.NarrowFitting(left.AsUInt16(), left.AsUInt16()).AsSingle().ToScalar());
+                r = nextR;
+            }
+            var lastUp = Vector128.WidenLower(Vector128Helper.Load4Bytes(ref Unsafe.Add(ref b, i))).AsInt16();
+            left = (Vector128.WidenLower(r).AsByte() + GetPaeth(left, lastUp, upLeft).AsByte()).AsInt16();
+            Bytes3.Store(Vector128Helper.NarrowFitting(left.AsUInt16(), left.AsUInt16()), ref Unsafe.Add(ref x, i));
+            i += 3;
+        }
+
+        for (; i < 3 && i < length; i++)
+        {
+            Unsafe.Add(ref x, i) += Unsafe.Add(ref b, i);
+        }
+        for (; i < length; i++)
+        {
+            Unsafe.Add(ref x, i) += GetPaeth(Unsafe.Add(ref x, i - 3), Unsafe.Add(ref b, i), Unsafe.Add(ref b, i - 3));
         }
     }
 
@@ -311,11 +441,12 @@ internal static class PngFilters
             ref var x = ref MemoryMarshal.GetReference(row);
             ref var b = ref MemoryMarshal.GetReference(above);
             ref var to = ref MemoryMarshal.GetReference(result);
-            while (i + 16 <= row.Length)
+            var lastVectorStart = row.Length - 16;
+            while (i <= lastVectorStart)
             {
                 // Two bytes of up to 128 are added each time, so 16 bits are enough for 255 times.
                 var sums = Vector128<ushort>.Zero;
-                for (var count = 0; count < 255 && i + 16 <= row.Length; count++, i += 16)
+                for (var count = 0; count < 255 && i <= lastVectorStart; count++, i += 16)
                 {
                     var left = Vector128.LoadUnsafe(ref x, (nuint)(i - bytesPerPixel));
                     var up = Vector128.LoadUnsafe(ref b, (nuint)i);
@@ -336,6 +467,32 @@ internal static class PngFilters
             sum += Math.Abs((int)(sbyte)value);
         }
         return sum;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> ShiftLeftBytes(Vector128<byte> value, [ConstantExpected(Min = 1, Max = 15)] byte count)
+    {
+        if (Sse2.IsSupported)
+        {
+            return Sse2.ShiftLeftLogical128BitLane(value, count);
+        }
+        return count switch
+        {
+            1 => AdvSimd.ExtractVector128(Vector128<byte>.Zero, value, 15),
+            2 => AdvSimd.ExtractVector128(Vector128<byte>.Zero, value, 14),
+            3 => AdvSimd.ExtractVector128(Vector128<byte>.Zero, value, 13),
+            4 => AdvSimd.ExtractVector128(Vector128<byte>.Zero, value, 12),
+            6 => AdvSimd.ExtractVector128(Vector128<byte>.Zero, value, 10),
+            _ => AdvSimd.ExtractVector128(Vector128<byte>.Zero, value, 8),
+        };
+    }
+
+    // Bytes 12 to 15 still hold filtered data for the next step.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Store12Bytes(Vector128<byte> value, ref byte destination)
+    {
+        Vector128Helper.StoreLower(value, ref destination);
+        Unsafe.WriteUnaligned(ref Unsafe.Add(ref destination, 8), value.AsSingle().GetElement(2));
     }
 
     /// <summary>What a filter subtracts.</summary>
@@ -435,7 +592,7 @@ internal static class PngFilters
         public static int LoadCount => 4;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Vector128<byte> Load(ref byte source) => Vector128.CreateScalarUnsafe(Unsafe.ReadUnaligned<uint>(ref source)).AsByte();
+        public static Vector128<byte> Load(ref byte source) => Vector128Helper.Load4Bytes(ref source);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void Store(Vector128<byte> pixel, ref byte destination)
@@ -451,10 +608,10 @@ internal static class PngFilters
         public static int LoadCount => 4;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Vector128<byte> Load(ref byte source) => Vector128.CreateScalarUnsafe(Unsafe.ReadUnaligned<uint>(ref source)).AsByte();
+        public static Vector128<byte> Load(ref byte source) => Vector128Helper.Load4Bytes(ref source);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static void Store(Vector128<byte> pixel, ref byte destination) => Unsafe.WriteUnaligned(ref destination, pixel.AsUInt32().ToScalar());
+        public static void Store(Vector128<byte> pixel, ref byte destination) => Unsafe.WriteUnaligned(ref destination, pixel.AsSingle().ToScalar());
     }
 
     private readonly struct Bytes6 : IPixelBytes
@@ -463,12 +620,12 @@ internal static class PngFilters
         public static int LoadCount => 8;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Vector128<byte> Load(ref byte source) => Vector128.CreateScalarUnsafe(Unsafe.ReadUnaligned<ulong>(ref source)).AsByte();
+        public static Vector128<byte> Load(ref byte source) => Vector128Helper.Load8Bytes(ref source);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void Store(Vector128<byte> pixel, ref byte destination)
         {
-            Unsafe.WriteUnaligned(ref destination, pixel.AsUInt32().ToScalar());
+            Unsafe.WriteUnaligned(ref destination, pixel.AsSingle().ToScalar());
             Unsafe.WriteUnaligned(ref Unsafe.Add(ref destination, 4), pixel.AsUInt16().GetElement(2));
         }
     }
@@ -479,9 +636,9 @@ internal static class PngFilters
         public static int LoadCount => 8;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Vector128<byte> Load(ref byte source) => Vector128.CreateScalarUnsafe(Unsafe.ReadUnaligned<ulong>(ref source)).AsByte();
+        public static Vector128<byte> Load(ref byte source) => Vector128Helper.Load8Bytes(ref source);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static void Store(Vector128<byte> pixel, ref byte destination) => Unsafe.WriteUnaligned(ref destination, pixel.AsUInt64().ToScalar());
+        public static void Store(Vector128<byte> pixel, ref byte destination) => Vector128Helper.StoreLower(pixel, ref destination);
     }
 }

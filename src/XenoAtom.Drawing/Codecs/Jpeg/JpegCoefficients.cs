@@ -4,6 +4,7 @@
 
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 
 namespace XenoAtom.Drawing.Codecs.Jpeg;
 
@@ -55,7 +56,17 @@ internal sealed class JpegCoefficients
                 for (var y = 0; y < component.Vertical; y++)
                 {
                     // The blocks that only fill up units are not visible.
-                    for (var x = 0; x < component.Blocks.Width; x++)
+                    var x = 0;
+                    if (Avx512BW.IsSupported && size == 8)
+                    {
+                        for (; x + 1 < component.Blocks.Width; x += 2)
+                        {
+                            var block0 = GetBlock(i, x, unitRow * component.Vertical + y);
+                            var block1 = GetBlock(i, x + 1, unitRow * component.Vertical + y);
+                            JpegInverseTransform.TransformTwo(block0, block1, component.Quantization!, FindLast(block0), FindLast(block1), samples[((y * stride + x) * 8)..], stride);
+                        }
+                    }
+                    for (; x < component.Blocks.Width; x++)
                     {
                         var block = GetBlock(i, x, unitRow * component.Vertical + y);
                         JpegInverseTransform.Transform(block, component.Quantization!, FindLast(block), size, samples[((y * stride + x) * size)..], stride);

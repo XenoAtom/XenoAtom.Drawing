@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using XenoAtom.Drawing.Codecs.Jpeg;
 
@@ -22,13 +23,7 @@ public sealed class JpegTests
                     // Permute the two chroma ranges for each Y. Swapping lanes must change the result.
                     cb[i] = (byte)(blue ^ i);
                     cr[i] = (byte)(red ^ (255 - i));
-                    var r = (91881 * (cr[i] - 128) + 32768) >> 16;
-                    var g = (-22554 * (cb[i] - 128) - 46802 * (cr[i] - 128) + 32768) >> 16;
-                    var b = (116130 * (cb[i] - 128) + 32768) >> 16;
-                    expected[i * 4] = (byte)Math.Clamp(i + r, 0, 255);
-                    expected[i * 4 + 1] = (byte)Math.Clamp(i + g, 0, 255);
-                    expected[i * 4 + 2] = (byte)Math.Clamp(i + b, 0, 255);
-                    expected[i * 4 + 3] = 255;
+                    WriteExpectedColor(y[i], cb[i], cr[i], expected.AsSpan(i * 4));
                 }
                 JpegKernels.YCbCrToRgbx(y, cb, cr, actual);
                 if (!expected.AsSpan().SequenceEqual(actual))
@@ -40,41 +35,124 @@ public sealed class JpegTests
         }
     }
 
+    private static void WriteExpectedColor(byte y, byte cb, byte cr, Span<byte> pixel)
+    {
+        var r = (91881 * (cr - 128) + 32768) >> 16;
+        var g = (-22554 * (cb - 128) - 46802 * (cr - 128) + 32768) >> 16;
+        var b = (116130 * (cb - 128) + 32768) >> 16;
+        pixel[0] = (byte)Math.Clamp(y + r, 0, 255);
+        pixel[1] = (byte)Math.Clamp(y + g, 0, 255);
+        pixel[2] = (byte)Math.Clamp(y + b, 0, 255);
+        pixel[3] = 255;
+    }
+
     [TestMethod]
-    public void Rows_AreMixedByTheirFormulas()
+    public void Colors_UnalignedRowsAndTails()
+    {
+        var random = new Random(2);
+        for (var width = 0; width <= 135; width++)
+        {
+            var y = new byte[width + 1].AsSpan(1);
+            var cb = new byte[width + 3].AsSpan(3);
+            var cr = new byte[width + 5].AsSpan(5);
+            random.NextBytes(y);
+            random.NextBytes(cb);
+            random.NextBytes(cr);
+            var actual = new byte[65 + 4 * width + 64];
+            Array.Fill(actual, (byte)77);
+            var expected = actual.ToArray();
+            for (var x = 0; x < width; x++)
+            {
+                WriteExpectedColor(y[x], cb[x], cr[x], expected.AsSpan(65 + x * 4));
+            }
+            JpegKernels.YCbCrToRgbx(y, cb, cr, actual.AsSpan(65, 4 * width));
+            CollectionAssert.AreEqual(expected, actual, $"width {width}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Rows_AreMixedByTheirFormulas(bool repeatEdges)
     {
         var random = new Random(1);
-        for (var width = 1; width < 70; width++)
+        for (var width = 0; width <= 135; width++)
         {
-            // One more sample at each end. The target has some bytes more, which have to stay.
-            var (near, far) = (new byte[width + 2], new byte[width + 2]);
-            random.NextBytes(near);
-            random.NextBytes(far);
-            int Near(int x) => near[x + 1];
-            int Sum(int x) => 3 * near[x + 1] + far[x + 1];
+            // Unaligned rows with one extra sample at each end, either independent or copied as in JpegPlane.
+            var near = new byte[width + 3].AsMemory(1);
+            var far = new byte[width + 5].AsMemory(3);
+            random.NextBytes(near.Span);
+            random.NextBytes(far.Span);
+            if (repeatEdges && width != 0)
+            {
+                near.Span[1] = far.Span[1] = 0;
+                near.Span[^2] = far.Span[^2] = 255;
+                near.Span[0] = far.Span[0] = near.Span[1];
+                near.Span[^1] = far.Span[^1] = near.Span[^2];
+            }
+            int Near(int x) => near.Span[x + 1];
+            int Sum(int x) => 3 * Near(x) + far.Span[x + 1];
 
-            Check(2, target => JpegKernels.DoubleWidth(near, target), x => x % 2 == 0 ? (3 * Near(x / 2) + Near(x / 2 - 1) + 1) >> 2 : (3 * Near(x / 2) + Near(x / 2 + 1) + 2) >> 2);
-            Check(2, target => JpegKernels.DoubleBoth(near, far, target), x => x % 2 == 0 ? (3 * Sum(x / 2) + Sum(x / 2 - 1) + 8) >> 4 : (3 * Sum(x / 2) + Sum(x / 2 + 1) + 7) >> 4);
-            Check(1, target => JpegKernels.DoubleHeight(near, far, true, target), x => (Sum(x) + 1) >> 2);
-            Check(1, target => JpegKernels.DoubleHeight(near, far, false, target), x => (Sum(x) + 2) >> 2);
-            Check(4, target => JpegKernels.Repeat(near, 4, target), x => Near(x / 4));
-            Check(4, target => JpegKernels.RgbToRgbx(near.AsSpan(0, width), far.AsSpan(0, width), near.AsSpan(1, width), target[..(4 * width)]),
-                x => (x % 4) switch { 0 => near[x / 4], 1 => far[x / 4], 2 => near[x / 4 + 1], _ => 255 });
+            Check(2, target => JpegKernels.DoubleWidth(near.Span, target), x => x % 2 == 0 ? (3 * Near(x / 2) + Near(x / 2 - 1) + 1) >> 2 : (3 * Near(x / 2) + Near(x / 2 + 1) + 2) >> 2);
+            Check(2, target => JpegKernels.DoubleBoth(near.Span, far.Span, target), x => x % 2 == 0 ? (3 * Sum(x / 2) + Sum(x / 2 - 1) + 8) >> 4 : (3 * Sum(x / 2) + Sum(x / 2 + 1) + 7) >> 4);
+            Check(1, target => JpegKernels.DoubleHeight(near.Span, far.Span, true, target), x => (Sum(x) + 1) >> 2);
+            Check(1, target => JpegKernels.DoubleHeight(near.Span, far.Span, false, target), x => (Sum(x) + 2) >> 2);
+            Check(4, target => JpegKernels.Repeat(near.Span, 4, target), x => Near(x / 4));
+            Check(4, target => JpegKernels.RgbToRgbx(near.Span[..width], far.Span[..width], near.Span.Slice(1, width), target[..(4 * width)]),
+                x => (x % 4) switch { 0 => near.Span[x / 4], 1 => far.Span[x / 4], 2 => Near(x / 4), _ => 255 });
 
             void Check(int factor, Kernel kernel, Func<int, int> expected)
             {
-                var target = new byte[factor * width + 40];
+                var length = factor * width;
+                var target = new byte[65 + length + 64];
                 Array.Fill(target, (byte)77);
-                kernel(target);
-                for (var x = 0; x < target.Length; x++)
+                kernel(repeatEdges ? target.AsSpan(65, length) : target.AsSpan(65));
+                Assert.IsFalse(target.AsSpan(0, 65).ContainsAnyExcept((byte)77), $"before width {width}");
+                Assert.IsFalse(target.AsSpan(65 + length).ContainsAnyExcept((byte)77), $"after width {width}");
+                for (var x = 0; x < length; x++)
                 {
-                    Assert.AreEqual(x < factor * width ? expected(x) : 77, target[x], $"width {width}, sample {x}");
+                    Assert.AreEqual(expected(x), target[65 + x], $"width {width}, sample {x}");
                 }
             }
         }
     }
 
     private delegate void Kernel(Span<byte> target);
+
+    [TestMethod]
+    public void Rows_RejectShortTargetsBeforeWriting()
+    {
+        const int Width = 65;
+        var row = new byte[Width + 2];
+        var target = new byte[4 * Width];
+        Array.Fill(target, (byte)77);
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => JpegKernels.DoubleWidth(row, target.AsSpan(0, 2 * Width - 1)));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => JpegKernels.DoubleBoth(row, row, target.AsSpan(0, 2 * Width - 1)));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => JpegKernels.DoubleHeight(row, row, true, target.AsSpan(0, Width - 1)));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => JpegKernels.YCbCrToRgbx(row.AsSpan(1, Width), row, row, target.AsSpan(1)));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => JpegKernels.RgbToRgbx(row.AsSpan(1, Width), row, row, target.AsSpan(1)));
+        Assert.IsFalse(target.AsSpan().ContainsAnyExcept((byte)77));
+    }
+
+    [TestMethod]
+    public void Rows_AllocateNothing()
+    {
+        const int Width = 127; // Full vectors of each size and a scalar tail.
+        var row = new byte[Width + 2];
+        var target = new byte[4 * Width];
+        Run();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Run();
+        Assert.AreEqual(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        void Run()
+        {
+            JpegKernels.DoubleWidth(row, target);
+            JpegKernels.DoubleBoth(row, row, target);
+            JpegKernels.DoubleHeight(row, row, true, target);
+            JpegKernels.YCbCrToRgbx(row.AsSpan(1, Width), row, row, target);
+        }
+    }
 
     [TestMethod]
     public void Ink_IsMultipliedExactly()
@@ -301,6 +379,122 @@ public sealed class JpegTests
     }
 
     [TestMethod]
+    public void InverseTransform_RequiresSpaceForEightRows()
+    {
+        var block = new short[64];
+        var samples = new byte[128];
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => JpegInverseTransform.TransformTwo(block, block, block, 9, 10, samples, 15));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => JpegInverseTransform.Transform(block, block, 9, 8, samples, 7));
+        Assert.ThrowsExactly<ArgumentException>(() => JpegInverseTransform.TransformTwo(block, block, block, 0, 10, samples.AsSpan(0, 127), 16));
+
+        // Seven strides would wrap back into the span if the length were checked in 32 bits.
+        const int stride = (int)((1L << 32) / 7 + 1);
+        Assert.ThrowsExactly<ArgumentException>(() => JpegInverseTransform.TransformTwo(block, block, block, 9, 10, samples, stride));
+        Assert.ThrowsExactly<ArgumentException>(() => JpegInverseTransform.Transform(block, block, 10, 8, samples, stride));
+    }
+
+    [TestMethod]
+    public void InverseTransformTwo_MatchesSingleAndStaysInItsArea()
+    {
+        var random = new Random(19);
+        var (first, second, factors) = (new short[64], new short[64], new short[64]);
+        ReadOnlySpan<int> indices = [0, 9, 10, 63];
+        ReadOnlySpan<int> strides = [16, 17, 23, 64];
+        for (var i = 0; i < 4000; i++)
+        {
+            var kind = i % 3;
+            var lastFirst = indices[i % 4];
+            var lastSecond = indices[i / 4 % 4];
+            for (var j = 0; j < 64; j++)
+            {
+                factors[j] = kind switch
+                {
+                    0 => (short)random.Next(1, 100),
+                    1 => (short)random.Next(short.MinValue, short.MaxValue + 1),
+                    _ => 1,
+                };
+            }
+            Fill(first, lastFirst);
+            Fill(second, lastSecond);
+
+            // Exactly enough space from an unaligned start, with guards before and after the slice.
+            var stride = strides[i / 16 % 4];
+            var length = 7 * stride + 16;
+            var expected = new byte[1 + length + 16];
+            var actual = new byte[expected.Length];
+            Array.Fill(expected, (byte)77);
+            Array.Fill(actual, (byte)77);
+            JpegInverseTransform.Transform(first, factors, lastFirst, 8, expected.AsSpan(1, length - 8), stride);
+            JpegInverseTransform.Transform(second, factors, lastSecond, 8, expected.AsSpan(9, length - 8), stride);
+            JpegInverseTransform.TransformTwo(first, second, factors, lastFirst, lastSecond, actual.AsSpan(1, length), stride);
+            CollectionAssert.AreEqual(expected, actual, $"pair {i}, stride {stride}, last ({lastFirst}, {lastSecond})");
+
+            void Fill(short[] block, int last)
+            {
+                Array.Clear(block);
+                // FindLast in a multi-scan file returns 9 for the whole upper left quarter.
+                var count = last == 9 ? 16 : last + 1;
+                for (var k = 0; k < count; k++)
+                {
+                    var j = last == 9 ? k / 4 * 8 + k % 4 : JpegReader.NaturalOrder[k];
+                    block[j] = kind switch
+                    {
+                        0 => (short)random.Next(-20, 21),
+                        1 => (short)random.Next(short.MinValue, short.MaxValue + 1),
+                        _ => random.Next(2) == 0 ? short.MinValue : short.MaxValue,
+                    };
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void ThreeBlocksPerUnit_MatchSeparateScansWithAnOddWidth()
+    {
+        // Five visible Y blocks in two units of three. Separate scans omit the sixth block.
+        var data = TestFiles.Read("Jpeg", "411.jpg");
+        var frame = data.AsSpan().IndexOf((byte[])[0xFF, 0xC0]);
+        var scan = data.AsSpan().IndexOf((byte[])[0xFF, 0xDA]);
+        data[frame + 6] = 8;
+        data[frame + 8] = 39;
+        data[frame + 11] = 0x31;
+        var header = data.AsSpan(0, scan);
+        byte[] interleaved = [.. header, .. data.AsSpan(scan, 14), .. WriteBlocks(true), 0xFF, 0xD9];
+        // Two neutral blocks per chroma scan: the standard DC zero and end-of-block codes are both 00.
+        byte[] separate = [.. header,
+            0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 63, 0, .. WriteBlocks(false),
+            0xFF, 0xDA, 0, 8, 1, 2, 0x11, 0, 63, 0, 0,
+            0xFF, 0xDA, 0, 8, 1, 3, 0x11, 0, 63, 0, 0,
+            0xFF, 0xD9];
+        TestImages.AssertEqual(Bitmap.Decode(separate), Bitmap.Decode(interleaved));
+
+        static byte[] WriteBlocks(bool interleaved)
+        {
+            var buffer = new ArrayBufferWriter<byte>();
+            var bits = new JpegBitWriter(buffer);
+            var y = JpegStandardTables.Luminance;
+            var chroma = JpegStandardTables.Chrominance;
+            var block = new short[64];
+            int previous = 0, neutral = 0;
+            // Each scratch block must lose the coefficient at index 24 or 32 before its next use.
+            ReadOnlySpan<int> indices = [24, 32, 1, 1, 1, 0];
+            for (var i = 0; i < (interleaved ? 6 : 5); i++)
+            {
+                block[indices[i]] = (short)(5 + i);
+                bits.WriteBlock(block, ref previous, y.DcCodes, y.AcCodes);
+                Array.Clear(block);
+                if (interleaved && i % 3 == 2)
+                {
+                    bits.WriteBlock(block, ref neutral, chroma.DcCodes, chroma.AcCodes);
+                    bits.WriteBlock(block, ref neutral, chroma.DcCodes, chroma.AcCodes);
+                }
+            }
+            bits.Complete();
+            return buffer.WrittenSpan.ToArray();
+        }
+    }
+
+    [TestMethod]
     public void Info_IsReadFromTheHeader()
     {
         foreach (var (name, isGray) in new[] { ("420.jpg", false), ("gray.jpg", true), ("progressive-420.jpg", false), ("cmyk.jpg", false) })
@@ -435,6 +629,159 @@ public sealed class JpegTests
         TestImages.AssertEqual(bitmap, Bitmap.Decode((byte[])[.. data, 1, 2, 3]));
         TestImages.AssertEqual(bitmap, Bitmap.Decode((byte[])[0xFF, 0xD8, 0xFF, 0xFF, 0xFF, .. data.AsSpan(3)]));
         TestImages.AssertEqual(bitmap, Bitmap.Decode((byte[])[.. data.AsSpan(0, 2), 0xFF, 0xFE, 0, 4, 65, 66, 1, 2, .. data.AsSpan(2)]));
+    }
+
+    [TestMethod]
+    public void BitReader_MissingCodesKeepTheUnreadBits()
+    {
+        var table = Codes(1, 0);
+        var block = new short[64];
+        var dc = 0;
+        byte[] data = [0x81, 2, 3, 4, 5, 6, 7, 8];
+        var reader = new JpegBitReader(data, 0);
+        Assert.IsFalse(reader.ReadDcFirst(ref block[0], ref dc, table, 0));
+        Check(reader, 0x81, 0);
+
+        reader = new JpegBitReader(data, 0);
+        Assert.AreEqual(-1, reader.ReadBlock(block, ref dc, table, table));
+        Check(reader, 0x81, 0);
+
+        reader = new JpegBitReader(data, 0);
+        Assert.IsFalse(reader.ReadAcFirst(block, table, 1, 64, 0));
+        Check(reader, 0x81, 0);
+
+        data[0] = 0x41; // A valid DC code, then a missing AC code.
+        reader = new JpegBitReader(data, 0);
+        Assert.AreEqual(-1, reader.ReadBlock(block, ref dc, table, table));
+        Check(reader, 0x82, 1);
+
+        static void Check(JpegBitReader reader, int next, int consumed)
+        {
+            Assert.IsTrue(reader.IsAtEndOfData);
+            Assert.IsFalse(reader.IsExhausted);
+            var state = reader.Save();
+            Assert.AreEqual(state.Position * 8 - consumed, state.Count);
+            Assert.AreEqual(next, (int)(state.Bits >> 56));
+        }
+    }
+
+    [TestMethod]
+    public void BitReader_EndCheckDoesNotOverflow()
+    {
+        // Check the position after the last byte of a maximum-length span without allocating one.
+        var reader = new JpegBitReader([], int.MaxValue);
+        Assert.IsTrue(reader.IsAtEndOfData);
+    }
+
+    [TestMethod]
+    public void BitReader_LongCodesRefillBeforeTheirNumbers()
+    {
+        var block = new short[64];
+        var dc = 0;
+        var zero = Codes(1, 0);
+        var reader = new JpegBitReader([0x92, 0x34], new JpegBitReader.State(0, 0, 16));
+        Assert.AreEqual(0, reader.ReadBlock(block, ref dc, Codes(16, 15), zero));
+        Assert.AreEqual(0x491A, dc);
+        Assert.IsFalse(reader.IsExhausted);
+        Assert.AreEqual(0, reader.Save().Count);
+        Array.Clear(block);
+        Assert.AreEqual(0, reader.ReadBlock(block, ref dc, zero, zero));
+        Assert.IsTrue(reader.IsExhausted);
+
+        // A 16-bit AC code, a negative 15-bit number and a 16-bit EOB. One bit is left.
+        var ac = Codes(16, 15, 0);
+        Array.Clear(block);
+        reader = new JpegBitReader([0x7F, 0xFE, 0, 3], new JpegBitReader.State(0, 0, 17));
+        Assert.AreEqual(1, reader.ReadBlock(block, ref dc, zero, ac));
+        Assert.AreEqual((short)-16384, block[1]);
+        Assert.AreEqual(new JpegBitReader.State(4, 1UL << 63, 1), reader.Save());
+
+        Array.Clear(block);
+        reader = new JpegBitReader([0x7F, 0xFE, 0, 3], new JpegBitReader.State(0, 0, 16));
+        Assert.IsTrue(reader.ReadAcFirst(block, ac, 1, 64, 0));
+        Assert.AreEqual((short)-16384, block[1]);
+        Assert.AreEqual(new JpegBitReader.State(4, 1UL << 63, 1), reader.Save());
+    }
+
+    [TestMethod]
+    public void BitReader_AllAcSymbolsConsumeExactlyTheirBits()
+    {
+        var zero = Codes(1, 0);
+        var block = new short[64];
+        var dc = 0;
+        for (var length = 1; length <= 16; length++)
+        {
+            for (var symbol = 0; symbol <= 255; symbol++)
+            {
+                // DC 0, then code 0 with all number bits zero. After a number or ZRL comes code 1 (EOB).
+                var size = symbol & 15;
+                var hasEob = size != 0 || symbol == 0xF0;
+                var count = 1 + length + size + (hasEob ? length : 0);
+                var bits = hasEob ? 1UL << (64 - count) : 0;
+                var reader = new JpegBitReader([], new JpegBitReader.State(0, bits, count));
+                var last = size == 0 ? 0 : 1 + (symbol >> 4);
+                Array.Clear(block);
+                Assert.AreEqual(last, reader.ReadBlock(block, ref dc, zero, Codes(length, (byte)symbol, 0)));
+                Assert.AreEqual((short)(1 - (1 << size)), block[JpegReader.NaturalOrder[last]]);
+                Assert.IsFalse(reader.IsExhausted);
+                Assert.AreEqual(0, reader.Save().Count);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void BitReader_ProgressiveRunRefillsBeforeItsExtraBits()
+    {
+        var block = new short[64];
+        var reader = new JpegBitReader([0x80, 0x05], new JpegBitReader.State(0, 0, 16));
+        var run = Codes(16, 0xE0);
+        var one = Codes(1, 1);
+        Assert.IsTrue(reader.ReadAcFirst(block, run, 1, 2, 0));
+        // The 14 extra bits are 0x2001. The last two bits (01) are the next coefficient.
+        for (var i = 1; i < 0x4000 + 0x2001; i++)
+        {
+            Assert.IsTrue(reader.ReadAcFirst(block, one, 1, 2, 0));
+        }
+        Assert.AreEqual((short)0, block[1]);
+        Assert.IsTrue(reader.ReadAcFirst(block, one, 1, 2, 0));
+        Assert.AreEqual((short)1, block[1]);
+        Assert.IsFalse(reader.IsExhausted);
+    }
+
+    [TestMethod]
+    public void BitReader_SeesMarkersAndStuffedBytesInEveryLane()
+    {
+        // With no codes the reader fills once without consuming anything.
+        var empty = Codes(1);
+        var block = new short[64];
+        for (var lane = 0; lane < 8; lane++)
+        {
+            foreach (var next in new byte[] { 0xFF, 0xFE, 0x00 })
+            {
+                var data = new byte[10];
+                data.AsSpan().Fill(0xFF);
+                data.AsSpan(0, lane).Fill(0xFE);
+                data[lane + 1] = next;
+                var reader = new JpegBitReader(data, 0);
+                Assert.IsFalse(reader.ReadAcFirst(block, empty, 1, 64, 0));
+                var expected = new byte[8];
+                data.AsSpan(0, lane).CopyTo(expected);
+                if (next == 0)
+                {
+                    expected[lane] = 0xFF;
+                }
+                var count = (lane + (next == 0 ? 1 : 0)) * 8;
+                var position = lane + (next == 0 ? 2 : 0);
+                Assert.AreEqual(new JpegBitReader.State(position, BinaryPrimitives.ReadUInt64BigEndian(expected), count), reader.Save());
+            }
+        }
+    }
+
+    private static JpegHuffmanTable Codes(int length, params ReadOnlySpan<byte> symbols)
+    {
+        var counts = new byte[16];
+        counts[length - 1] = (byte)symbols.Length;
+        return JpegHuffmanTable.TryCreate(counts, symbols) ?? throw new AssertFailedException();
     }
 
     [TestMethod]

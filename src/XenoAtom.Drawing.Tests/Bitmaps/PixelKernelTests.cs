@@ -7,8 +7,8 @@ namespace XenoAtom.Drawing.Tests.Bitmaps;
 [TestClass]
 public sealed class PixelKernelTests
 {
-    // Every loop meets each number of pixels that it leaves to the next one.
-    private const int MaxCount = 70;
+    // Every loop (including Vector512 paths up to 64 pixels per step) meets multiple iterations and every tail length.
+    private const int MaxCount = 135;
 
     private delegate void Kernel(ReadOnlySpan<byte> source, Span<byte> destination);
 
@@ -99,6 +99,32 @@ public sealed class PixelKernelTests
         PixelKernels.Narrow16To8(all, result);
         CollectionAssert.AreEqual(all.Select(value => (byte)Math.Round(value * 255 / 65535.0)).ToArray(), result);
         CollectionAssert.AreEqual(all.Select(PixelKernels.Narrow).ToArray(), result);
+    }
+
+    [TestMethod]
+    public void SwapRedBlueAndFillAlpha_ChangeOnlyTheirChannelsInPlace()
+    {
+        var random = new Random(2);
+        for (var count = 0; count <= MaxCount; count++)
+        {
+            var buffer = new byte[count * 4 + 2];
+            random.NextBytes(buffer);
+            var expected = (byte[])buffer.Clone();
+            var row = buffer.AsSpan(1, count * 4);
+            for (var i = 1; i < buffer.Length - 1; i += 4)
+            {
+                (expected[i], expected[i + 2]) = (expected[i + 2], expected[i]);
+            }
+            PixelKernels.SwapRedBlue(row, row);
+            CollectionAssert.AreEqual(expected, buffer, $"swap: {count}");
+
+            for (var i = 4; i < buffer.Length - 1; i += 4)
+            {
+                expected[i] = 255;
+            }
+            PixelKernels.FillAlpha(row, BitmapFormat.Rgba8Srgb);
+            CollectionAssert.AreEqual(expected, buffer, $"alpha: {count}");
+        }
     }
 
     [TestMethod]
