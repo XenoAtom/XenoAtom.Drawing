@@ -163,6 +163,7 @@ public sealed class MetalRenderer : IDisposable
     public RenderResult Render(MTLCommandBufferProtocol commands, MTLTextureProtocol target, Picture picture, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(picture);
+        using var pool = new AutoreleasePool(); // The thread can have none, and Metal also needs one for itself
         var framebuffer = Begin(commands, target);
         try
         {
@@ -199,6 +200,7 @@ public sealed class MetalRenderer : IDisposable
     public RenderResult Render(MTLCommandBufferProtocol commands, MTLTextureProtocol target, PictureRecorder recorder, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(recorder);
+        using var pool = new AutoreleasePool(); // The thread can have none, and Metal also needs one for itself
         var framebuffer = Begin(commands, target);
         try
         {
@@ -310,7 +312,7 @@ public sealed class MetalRenderer : IDisposable
     /// <exception cref="ObjectDisposedException">
     /// The renderer is disposed, or the texture of a <see cref="TextureImage"/> without a <see cref="TextureImage.Fallback"/>.
     /// </exception>
-    public Bitmap RenderToBitmap(Picture picture, Size32 size) => _renderer.RenderToBitmap(picture, size);
+    public Bitmap RenderToBitmap(Picture picture, Size32 size) => RenderToBitmap(picture, size, default, out _);
 
     /// <summary>Draws a picture into a new bitmap, and waits for the GPU.</summary>
     /// <remarks>
@@ -342,7 +344,7 @@ public sealed class MetalRenderer : IDisposable
     /// <exception cref="ObjectDisposedException">
     /// The renderer is disposed, or the texture of a <see cref="TextureImage"/> without a <see cref="TextureImage.Fallback"/>.
     /// </exception>
-    public Bitmap RenderToBitmap(Picture picture, Size32 size, in RenderOptions options) => _renderer.RenderToBitmap(picture, size, options);
+    public Bitmap RenderToBitmap(Picture picture, Size32 size, in RenderOptions options) => RenderToBitmap(picture, size, options, out _);
 
     /// <summary>Draws a picture into a new bitmap, waits for the GPU, and says whether everything is in it.</summary>
     /// <inheritdoc cref="RenderToBitmap(Picture, Size32, in RenderOptions)" path="/remarks" />
@@ -360,7 +362,11 @@ public sealed class MetalRenderer : IDisposable
     /// <exception cref="ObjectDisposedException">
     /// The renderer is disposed, or the texture of a <see cref="TextureImage"/> without a <see cref="TextureImage.Fallback"/>.
     /// </exception>
-    public Bitmap RenderToBitmap(Picture picture, Size32 size, in RenderOptions options, out RenderResult result) => _renderer.RenderToBitmap(picture, size, options, out result);
+    public Bitmap RenderToBitmap(Picture picture, Size32 size, in RenderOptions options, out RenderResult result)
+    {
+        using var pool = new AutoreleasePool();
+        return _renderer.RenderToBitmap(picture, size, options, out result);
+    }
 
     /// <summary>Draws what is in a recorder into a new bitmap, and waits for the GPU. A unit of the picture is a pixel.</summary>
     /// <inheritdoc cref="RenderToBitmap(Picture, Size32, in RenderOptions)" path="/remarks" />
@@ -376,7 +382,7 @@ public sealed class MetalRenderer : IDisposable
     /// <exception cref="ObjectDisposedException">
     /// The renderer is disposed, or the texture of a <see cref="TextureImage"/> without a <see cref="TextureImage.Fallback"/>.
     /// </exception>
-    public Bitmap RenderToBitmap(PictureRecorder recorder, Size32 size) => _renderer.RenderToBitmap(recorder, size);
+    public Bitmap RenderToBitmap(PictureRecorder recorder, Size32 size) => RenderToBitmap(recorder, size, default, out _);
 
     /// <summary>Draws what is in a recorder into a new bitmap, and waits for the GPU.</summary>
     /// <inheritdoc cref="RenderToBitmap(Picture, Size32, in RenderOptions)" path="/remarks" />
@@ -393,7 +399,7 @@ public sealed class MetalRenderer : IDisposable
     /// <exception cref="ObjectDisposedException">
     /// The renderer is disposed, or the texture of a <see cref="TextureImage"/> without a <see cref="TextureImage.Fallback"/>.
     /// </exception>
-    public Bitmap RenderToBitmap(PictureRecorder recorder, Size32 size, in RenderOptions options) => _renderer.RenderToBitmap(recorder, size, options);
+    public Bitmap RenderToBitmap(PictureRecorder recorder, Size32 size, in RenderOptions options) => RenderToBitmap(recorder, size, options, out _);
 
     /// <summary>Draws what is in a recorder into a new bitmap, waits for the GPU, and says whether everything is in it.</summary>
     /// <inheritdoc cref="RenderToBitmap(Picture, Size32, in RenderOptions)" path="/remarks" />
@@ -411,7 +417,11 @@ public sealed class MetalRenderer : IDisposable
     /// <exception cref="ObjectDisposedException">
     /// The renderer is disposed, or the texture of a <see cref="TextureImage"/> without a <see cref="TextureImage.Fallback"/>.
     /// </exception>
-    public Bitmap RenderToBitmap(PictureRecorder recorder, Size32 size, in RenderOptions options, out RenderResult result) => _renderer.RenderToBitmap(recorder, size, options, out result);
+    public Bitmap RenderToBitmap(PictureRecorder recorder, Size32 size, in RenderOptions options, out RenderResult result)
+    {
+        using var pool = new AutoreleasePool();
+        return _renderer.RenderToBitmap(recorder, size, options, out result);
+    }
 
     /// <summary>Creates a transparent surface that mixes linear light and submits its own commands.</summary>
     /// <param name="size">The width and height in pixels.</param>
@@ -590,12 +600,9 @@ public sealed class MetalRenderer : IDisposable
         {
             throw new InvalidOperationException("The command buffer is already enqueued or committed. What the renderer prepares for the picture would come too late.");
         }
-        using (new AutoreleasePool())
+        if (commands.CommandQueue().Handle != _device.Queue.Handle)
         {
-            if (commands.CommandQueue().Handle != _device.Queue.Handle)
-            {
-                throw new ArgumentException("The command buffer belongs to another queue than the renderer.", nameof(commands));
-            }
+            throw new ArgumentException("The command buffer belongs to another queue than the renderer.", nameof(commands));
         }
         _device.Refresh(); // It counts the failures
         if (_device.FailureCount is var count && count != _failureCount)

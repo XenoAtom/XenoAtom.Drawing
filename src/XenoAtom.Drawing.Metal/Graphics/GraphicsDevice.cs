@@ -75,6 +75,7 @@ internal sealed class GraphicsAdapter
 
     public GraphicsDevice CreateDevice(in GraphicsDeviceOptions options)
     {
+        using var pool = new AutoreleasePool(); // Metal uses one for the description of the queue
         var queue = Native.NewCommandQueue();
         if (queue.Handle == 0)
         {
@@ -329,6 +330,7 @@ internal sealed unsafe class GraphicsDevice : IDisposable
     /// <summary>Frees the transient memory that no recording uses.</summary>
     public void Trim()
     {
+        using var pool = new AutoreleasePool();
         lock (_lock)
         {
             Collect();
@@ -342,6 +344,7 @@ internal sealed unsafe class GraphicsDevice : IDisposable
         {
             return;
         }
+        using var pool = new AutoreleasePool();
         WaitForSubmitted();
         lock (_lock)
         {

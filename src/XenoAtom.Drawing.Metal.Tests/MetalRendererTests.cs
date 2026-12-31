@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Pomme;
 using XenoAtom.Drawing.Testing;
 using static Pomme.Metal;
@@ -208,6 +209,58 @@ internal sealed unsafe class MetalRendererTests
             {
             }
         }
+    }
+
+    // A thread of an application can have no pool, or one that lives for long. What Metal returns without a retain would then stay there.
+    [TestMethod]
+    public void Calls_LeaveNothingInThePoolOfTheThread()
+    {
+        using var application = new TestApplication();
+        using var pool = new AutoreleasePool();
+        using var renderer = new MetalRenderer(application.Queue);
+        using var target = new TestTarget(MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB, Width, Height);
+        using var source = new TestTarget(MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB, Width, Height);
+        using var image = new TextureImage(source.Texture, BitmapAlpha.Opaque);
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(image, RectF64.FromSize(0, 0, Width, Height));
+        var picture = recorder.Finish();
+        var commands = default(MTLCommandBufferProtocol);
+        for (var i = 0; i < 3; i++)
+        {
+            commands = application.Queue.CommandBuffer();
+            Check("Render", () => renderer.Render(commands, target.Texture, picture));
+            commands.Commit();
+            commands.WaitUntilCompleted();
+            Check("RenderToBitmap", () => renderer.RenderToBitmap(picture, new Size32(Width, Height)));
+            Check("Trim", renderer.Trim);
+            Check("MetalRenderer", () => new MetalRenderer(renderer.Device).Dispose());
+            Check("MetalRenderer of a queue", () => new MetalRenderer(application.Queue).Dispose());
+            Check("SurfaceTexture", () => new SurfaceTexture(renderer.Device, new Size32(Width, Height)).Dispose());
+            Check("TextureImage", () => new TextureImage(source.Texture, BitmapAlpha.Opaque).Dispose());
+            Check("DrawingSurface", () => renderer.CreateSurface(new Size32(Width, Height)).Dispose());
+        }
+
+        static void Check(string name, Action action)
+        {
+            using var pool = new AutoreleasePool(); // Otherwise the runtime can join an object with an equal one before it
+            var place = GetPlaceInPool();
+            action();
+            Assert.AreEqual(place, GetPlaceInPool(), name);
+        }
+
+        // The runtime of Objective-C has a stack for each thread, and a new pool begins at its end.
+        static nint GetPlaceInPool()
+        {
+            var place = objc_autoreleasePoolPush();
+            objc_autoreleasePoolPop(place);
+            return place;
+        }
+
+        [DllImport("libobjc.dylib")]
+        static extern nint objc_autoreleasePoolPush();
+
+        [DllImport("libobjc.dylib")]
+        static extern void objc_autoreleasePoolPop(nint place);
     }
 
     // The device has several command buffers of its own that the GPU still executes.

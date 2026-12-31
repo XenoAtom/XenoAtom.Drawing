@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Runtime.ConstrainedExecution;
+using Pomme;
 using static Pomme.Metal;
 using static Pomme.ObjCRuntime;
 
@@ -74,6 +75,7 @@ internal sealed class NativeReference : CriticalFinalizerObject, IDisposable
         var handle = Interlocked.Exchange(ref _handle, 0);
         if (handle != 0)
         {
+            using var pool = new AutoreleasePool(); // The end of a texture or a buffer leaves its device there
             objc_release(new(handle));
         }
     }

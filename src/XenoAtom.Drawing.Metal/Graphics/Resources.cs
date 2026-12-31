@@ -36,6 +36,7 @@ internal abstract class GraphicsObject(GraphicsDevice device) : IDisposable
     {
         if (handle != 0)
         {
+            using var pool = new AutoreleasePool(); // The end of a texture or a buffer leaves its device there
             objc_release(new(handle));
         }
     }
