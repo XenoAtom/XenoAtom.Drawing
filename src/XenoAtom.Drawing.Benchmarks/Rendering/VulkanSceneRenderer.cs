@@ -94,7 +94,7 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
     public long MinAreaPixels { set => _renderer.MinAreaPixels = value; }
 
     /// <summary>Gets how long the GPU worked on the commands of the last frame, in milliseconds. The copies to its buffers do not count.</summary>
-    public double GetGpuTime() => _queries.TryGetTimestamp(0, out var start) && _queries.TryGetTimestamp(1, out var end) ? (end - start).TotalMilliseconds : double.NaN;
+    public double GetGpuTime() => VulkanGpuClock.GetTime(_queries);
 
     public override unsafe byte[] ReadPixels()
     {

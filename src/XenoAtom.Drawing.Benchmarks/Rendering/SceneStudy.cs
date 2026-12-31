@@ -12,6 +12,8 @@ namespace XenoAtom.Drawing.Benchmarks.Rendering;
 /// </summary>
 internal static class SceneStudy
 {
+    private const int MeasuredFrames = 100;
+
     public static void Run(string[] arguments)
     {
         if (arguments is ["--tiles"])
@@ -112,26 +114,40 @@ internal static class SceneStudy
         Console.WriteLine($"|---|{string.Concat(scenes.Select(_ => "--:|"))}");
         foreach (var (hasDepth, isChanged, blurQuality) in new[] { (true, false, BlurQuality.Exact), (true, false, BlurQuality.Fast), (true, true, BlurQuality.Exact), (false, false, BlurQuality.Exact) })
         {
-            using var renderer = new VulkanSceneRenderer(device, hasDepth, BlurQuality.Exact == blurQuality ? BlendSpace.Linear : BlendSpace.Linear, blurQuality);
+            using var renderer = new VulkanSceneRenderer(device, hasDepth, BlendSpace.Linear, blurQuality);
+            var passes = new List<int>();
+            Measure(renderer, isChanged, _ =>
+            {
+                passes.Add(renderer.PassCount);
+                return renderer.GetGpuTime();
+            });
+            if (hasDepth && !isChanged && blurQuality == BlurQuality.Exact)
+            {
+                Console.WriteLine($"| Passes | {string.Join(" | ", passes.Where((_, i) => i % MeasuredFrames == 0))} |");
+            }
+        }
+        foreach (var (create, isChanged) in SceneRenderer.AllForMetal.SelectMany(item => new[] { (item.Create, false), (item.Create, true) }))
+        {
+            using var renderer = create(device);
+            Measure(renderer, isChanged, time => time);
+        }
+
+        void Measure(SceneRenderer renderer, bool isChanged, Func<double, double> getTime)
+        {
             var results = scenes.Select(scene =>
             {
                 scene.Load(renderer.Canvas);
                 var picture = renderer.Canvas.CreatePicture(canvas => scene.Draw(canvas, default));
                 var times = new List<double>();
-                for (var i = 0; i < 100; i++)
+                for (var i = 0; i < MeasuredFrames; i++)
                 {
                     var matrix = isChanged ? Matrix3x2F64.CreateScale(0.95 + i * 0.0005) : Matrix3x2F64.Identity;
-                    renderer.MeasureGpuTime(() => renderer.Submit(picture, matrix));
-                    times.Add(renderer.GetGpuTime());
+                    times.Add(getTime(renderer.MeasureGpuTime(() => renderer.Submit(picture, matrix))));
                 }
                 times.Sort();
-                return (Time: times[times.Count / 10], renderer.PassCount);
-            }).ToArray();
-            Console.WriteLine($"| {renderer.Name}{(isChanged ? ", all changed" : "")} | {string.Join(" | ", results.Select(result => result.Time.ToString("F3", CultureInfo.InvariantCulture)))} |");
-            if (hasDepth && !isChanged && blurQuality == BlurQuality.Exact)
-            {
-                Console.WriteLine($"| Passes | {string.Join(" | ", results.Select(result => result.PassCount))} |");
-            }
+                return times[times.Count / 10].ToString("F3", CultureInfo.InvariantCulture);
+            });
+            Console.WriteLine($"| {renderer.Name}{(isChanged ? ", all changed" : "")} | {string.Join(" | ", results)} |");
         }
     }
 

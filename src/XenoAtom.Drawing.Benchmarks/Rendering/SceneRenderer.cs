@@ -5,9 +5,12 @@ namespace XenoAtom.Drawing.Benchmarks.Rendering;
 /// <summary>A library that draws the frames of a scene into a texture.</summary>
 internal abstract class SceneRenderer : IDisposable
 {
+    /// <summary>Gets ours for Metal, or nothing on another computer.</summary>
+    public static IReadOnlyList<(string Name, Func<GraphicsDevice, SceneRenderer> Create)> AllForMetal { get; } = [.. CreateOursForMetal()];
+
     /// <summary>Gets all renderers, ours first. Everything that compares renderers takes them from here.</summary>
     public static IReadOnlyList<(string Name, Func<GraphicsDevice, SceneRenderer> Create)> All { get; } =
-        [CreateOurs(hasDepth: true), CreateOurs(hasDepth: false), CreateOurs(hasDepth: true, BlendSpace.EncodedSrgb), .. CreateOursForMetal(), CreateSkia(samples: 0), CreateSkia(samples: 4), CreateSkia(samples: 1)];
+        [CreateOurs(hasDepth: true), CreateOurs(hasDepth: false), CreateOurs(hasDepth: true, BlendSpace.EncodedSrgb), .. AllForMetal, CreateSkia(samples: 0), CreateSkia(samples: 4), CreateSkia(samples: 1)];
 
     public abstract string Name { get; }
 

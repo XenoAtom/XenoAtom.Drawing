@@ -30,7 +30,14 @@ internal sealed class VulkanGpuClock(GraphicsDevice device, int loadLayers) : Gp
         var token = device.Submit(_after);
         _timeline.Signal(_value - 1);
         token.Wait();
-        return _queries.TryGetTimestamp(0, out var start) && _queries.TryGetTimestamp(1, out var end) ? (end - start).TotalMilliseconds : double.NaN;
+        return GetTime(_queries);
+    }
+
+    /// <summary>Gets the time between the two timestamps of a pool, in milliseconds. MoltenVK only has them a moment after the commands are complete.</summary>
+    public static double GetTime(TimestampQueryPool queries)
+    {
+        var (start, end) = (TimeSpan.Zero, TimeSpan.Zero);
+        return SpinWait.SpinUntil(() => queries.TryGetTimestamp(0, out start) && queries.TryGetTimestamp(1, out end), 100) ? (end - start).TotalMilliseconds : double.NaN;
     }
 
     public override void Dispose()
