@@ -77,4 +77,63 @@ public sealed class SvgCssTests
     [TestMethod]
     public void Calculation_CanBeVeryDeep()
         => AssertRow($"{None} {None} {None}", $"<rect width='{string.Concat(Enumerable.Repeat("calc(", 10_000))}60px{new string(')', 10_000)}' height='100'/>");
+
+    // The group is blue
+    [TestMethod]
+    [DataRow("style='--a:lime;fill:var(--a)'", Lime)]
+    [DataRow("style='--a:lime;fill:VAR( --a )'", Lime)]
+    [DataRow("style='--A:lime;--a:red;fill:var(--A)'", Lime)]
+    [DataRow("fill='var(--around)'", Lime)]
+    [DataRow("style='fill:var(--none, lime)'", Lime)]
+    [DataRow("style='fill:var(--none, var(--around))'", Lime)]
+    [DataRow("style='fill:var(--none,inherit)'", "0000ff")]
+    [DataRow("fill='red' style='fill:var(--none)'", "0000ff")] // It is too late for the attribute
+    [DataRow("fill='red' style='--a:12;fill:var(--a)'", "0000ff")]
+    [DataRow("style='--a:var(--b);--b:var(--a);fill:var(--a, lime)'", Lime)]
+    [DataRow("style='--a:var(--a, red);fill:var(--a)'", "0000ff")]
+    [DataRow("style='--around:var(--none);fill:var(--around, lime)'", Lime)]
+    [DataRow("style='--around:initial;fill:var(--around, lime)'", Lime)]
+    [DataRow("style='--around:inherit;fill:var(--around)'", Lime)]
+    [DataRow("style='--a:;fill:var(--a) lime'", Lime)]
+    [DataRow("style='--a:255;fill:rgb(0 var(--a) 0)'", Lime)]
+    [DataRow("style='--a:url(#Ab);fill:var(--a)'", Lime)]
+    [DataRow("style='--a:red;--a:lime!important;--a:red;fill:var(--a)'", Lime)]
+    [DataRow("style='fill:var(around, lime)'", "0000ff")]
+    [DataRow("style='fill:xvar(--around)'", "0000ff")]
+    [DataRow("style='--a:0.5;fill:lime;opacity:calc(var(--a) - 50%)'", None)]
+    public void Variable_IsReplaced(string attributes, string color)
+        => Assert.AreEqual(color, SvgFile.Draw($"<linearGradient id='Ab'><stop stop-color='lime'/></linearGradient><g fill='blue' style='--around:lime'><rect width='100' height='100' {attributes}/></g>").GetHex(50, 50));
+
+    [TestMethod]
+    [DataRow("<rect width='var(--a)' height='100' fill='lime'/>")]
+    [DataRow("<rect width='calc(var(--a) + 0px)' height='100' fill='lime'/>")]
+    [DataRow("<circle cx='0' cy='50' r='var(--a)' fill='lime'/>")]
+    [DataRow("<svg width='var(--a)' height='100'><rect width='100' height='100' fill='lime'/></svg>")]
+    public void Variable_CanBeInTheSizeOfAShape(string shape) => AssertRow($"{Lime} {Lime} {None}", $"<g style='--a:60px'>{shape}</g>");
+
+    // Neither in Firefox nor in WebKit
+    [TestMethod]
+    public void Variable_CannotBeInAnotherAttribute()
+        => AssertRow($"{None} {None} {None}", "<g style='--a:60px'><line x2='var(--a)' y1='50' y2='50' stroke='lime' stroke-width='100'/></g>");
+
+    // Each of these would be longer than any memory, or take longer than anybody waits
+    [TestMethod]
+    [DataRow("a")]
+    [DataRow("")]
+    public void Variables_ThatGrow_AreNotValid(string start)
+    {
+        var variables = string.Concat(Enumerable.Range(1, 60).Select(i => $"--v{i}:var(--v{i - 1})var(--v{i - 1});"));
+        try
+        {
+            Assert.AreEqual("0000ff", SvgFile.Draw($"<g fill='blue'><rect width='100' height='100' fill='red' style='--v0:{start};{variables}fill:var(--v60)'/></g>").GetHex(50, 50));
+        }
+        catch (InvalidDataException exception)
+        {
+            StringAssert.Contains(exception.Message, nameof(SvgOptions.MaxElements));
+        }
+    }
+
+    [TestMethod]
+    public void Font_WithAVariable_IsTold()
+        => Assert.AreEqual("the property 'font' with a variable", string.Join(", ", SvgFile.GetOmissions("<text style='font:var(--a)'>a</text>")));
 }

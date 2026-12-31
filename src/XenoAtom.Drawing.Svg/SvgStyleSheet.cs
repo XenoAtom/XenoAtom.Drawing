@@ -239,7 +239,8 @@ internal sealed class SvgStyleSheet
             {
                 continue;
             }
-            var name = part[..colon].Trim(SvgText.Spaces).ToString().ToLowerInvariant();
+            var name = part[..colon].Trim(SvgText.Spaces).ToString();
+            name = SvgStyle.IsVariable(name) ? name : name.ToLowerInvariant();
             var value = part[(colon + 1)..].Trim(SvgText.Spaces);
             var isImportant = value.EndsWith(importantWord, StringComparison.OrdinalIgnoreCase) && value[..^importantWord.Length].TrimEnd(SvgText.Spaces) is [.., '!'];
             value = isImportant ? value[..value.LastIndexOf('!')].TrimEnd(SvgText.Spaces) : value;
@@ -248,13 +249,19 @@ internal sealed class SvgStyleSheet
                 var marker = SvgText.GetValue(value);
                 declarations.AddRange([new("marker-start", marker, isImportant), new("marker-mid", marker, isImportant), new("marker-end", marker, isImportant)]);
             }
+            else if (name == "font" && SvgVariables.IsIn(value.ToString()))
+            {
+                _context.Omit("the property 'font' with a variable", line);
+            }
             else if (name == "font")
             {
                 AddFont(value, isImportant, declarations);
             }
             else if (SvgStyle.IsKnown(name))
             {
-                declarations.Add(new(name, SvgText.GetValue(value), isImportant));
+                // A variable can hold a name, whose letters count
+                var word = SvgText.GetValue(value);
+                declarations.Add(new(name, SvgStyle.IsVariable(name) && word is not ("initial" or "inherit" or "unset" or "revert" or "revert-layer") ? value.ToString() : word, isImportant));
             }
             else if (s_unknown.Contains(name) && value is not ("" or "none" or "normal" or "auto" or "initial" or "inherit"))
             {

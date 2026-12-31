@@ -86,7 +86,22 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
     public static bool IsAttribute(string name) => s_inherited.Contains(name) || s_other.Contains(name);
 
     /// <summary>Gets whether the reader understands a property of a style sheet.</summary>
-    public static bool IsKnown(string name) => IsAttribute(name) || s_onlyStyle.Contains(name);
+    public static bool IsKnown(string name) => IsAttribute(name) || s_onlyStyle.Contains(name) || IsVariable(name);
+
+    /// <summary>Gets whether a property is one that the file invents, for <c>var</c>.</summary>
+    public static bool IsVariable(string name) => name.StartsWith("--", StringComparison.Ordinal);
+
+    /// <summary>Gets whether an attribute with the place or the size of an element is a property of CSS too. For other elements than these, it is only an attribute.</summary>
+    public static bool IsSize(string element, string name) => element switch
+    {
+        "rect" => name is "x" or "y" or "width" or "height" or "rx" or "ry",
+        "circle" => name is "cx" or "cy" or "r",
+        "ellipse" => name is "cx" or "cy" or "rx" or "ry",
+        "image" => name is "x" or "y" or "width" or "height",
+        "svg" => name is "width" or "height",
+        "use" => name is "x" or "y",
+        _ => false,
+    };
 
     /// <summary>Says that something of the element is not in the picture.</summary>
     public void Omit(string feature) => _context.Omit(feature, element?.Line ?? 1);
@@ -136,17 +151,30 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
         return "none";
     }
 
+    /// <summary>Puts the values of the variables into an attribute that is no property, or gives <c>null</c> if one of them has none.</summary>
+    public string? ReplaceVariables(string text) => SvgVariables.IsIn(text) ? SvgVariables.Replace(text, this, null) : text;
+
+    /// <summary>Gets a variable as it is written, or <c>null</c> if it has no value.</summary>
+    /// <param name="name">The name, with its <c>--</c>.</param>
+    /// <param name="open">The variables whose values are being read.</param>
+    public string? FindVariable(string name, SvgVariables.Open? open) => new Search(this, name, open).TryGetNext(out _, out var text) ? text : null;
+
+    /// <summary>Counts work, as the context does.</summary>
+    public void Spend(long steps) => _context.Spend(steps);
+
     /// <summary>What an element says about a property.</summary>
     /// <param name="Text">The value.</param>
     /// <param name="Weaker">What counts if the value is not valid, as for a browser that does not know it: what the element says elsewhere.</param>
     public sealed record Declared(string Text, Declared? Weaker);
 
     /// <summary>Goes through the values that a property can have, until one of them is valid: those of the element, and then those that it inherits.</summary>
-    private struct Search(SvgStyle start, string name)
+    private struct Search(SvgStyle start, string name, SvgVariables.Open? open = null)
     {
-        private readonly bool _isInherited = s_inherited.Contains(name);
+        private readonly bool _isVariable = IsVariable(name);
+        private readonly bool _isInherited = IsVariable(name) || s_inherited.Contains(name);
         private SvgStyle? _style;
         private Declared? _value;
+        private bool _isReplaced;
 
         public bool TryGetNext([NotNullWhen(true)] out SvgStyle? style, out string text)
         {
@@ -173,6 +201,7 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
                     }
                     levels++;
                     goesUp = _isInherited;
+                    _isReplaced = false;
                     _value = _style._values.GetValueOrDefault(name);
                     continue;
                 }
@@ -180,13 +209,26 @@ internal sealed class SvgStyle(SvgContext context, SvgElement? element, SvgStyle
                 {
                     break;
                 }
-                if (_value.Text is not ("inherit" or "unset" or "revert" or "revert-layer"))
+                if (_value.Text is "inherit" or "unset" or "revert" or "revert-layer")
                 {
-                    context.Spend(1 + levels + (_value.Text.Length > 64 ? _value.Text.Length : 0));
-                    (style, text) = (_style!, _value.Text);
-                    return true;
+                    (_value, goesUp) = (null, true);
+                    continue;
                 }
-                (_value, goesUp) = (null, true);
+                context.Spend(1 + levels + (_value.Text.Length > 64 ? _value.Text.Length : 0));
+                if (!_isReplaced && SvgVariables.IsIn(_value.Text))
+                {
+                    // A browser only knows now whether the value is valid. If it is not, nothing that is weaker counts, and the property is as `unset`
+                    var replaced = SvgVariables.Replace(_value.Text, _style!, _isVariable ? new(_style!, name, open) : null);
+                    if (replaced is null && _isVariable)
+                    {
+                        break;
+                    }
+                    _value = replaced is null ? null : new(_isVariable ? replaced : SvgText.GetValue(replaced), null);
+                    _isReplaced = true;
+                    continue;
+                }
+                (style, text) = (_style!, _value.Text);
+                return true;
             }
             context.Spend(levels);
             (_value, style, text) = (null, null, "");

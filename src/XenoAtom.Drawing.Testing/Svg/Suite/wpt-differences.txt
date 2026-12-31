@@ -21,7 +21,5 @@ svg/pservers/reftests/gradient-inheritance-not-in-rendertree-01.tentative: 1.00 
 svg/pservers/reftests/pattern-inheritance-not-in-rendertree-01.tentative: 1.00 0.989 0.978: we find a gradient or a pattern inside of a `text`. Chromium and Firefox do not. SVG 2 does not say.
 svg/render/order/z-index.tentative: 1.00 0.736 0.542: we ignore `z-index`, as all browsers do. SVG 2 leaves it to a later version.
 svg/struct/reftests/use-encoding: 1.00 0.989 0.978: we do not decode `%20` in a link to an element. All browsers do.
-svg/styling/css-var-on-length-attributes-01: 1.00 0.989 0.978: we leave out a shape with `var()` in an attribute, and `Omissions` does not say so. All browsers draw it.
-svg/styling/css-var-on-length-attributes-03: 1.00 0.989 0.978: we leave out a shape with `var()` in an attribute, and `Omissions` does not say so. All browsers draw it.
 svg/styling/render/transform-box: 1.00 0.963 0.928: we ignore `transform-box`, and `Omissions` does not say so. CSS Transforms 1 supports the test, and all browsers draw it.
 svg/text/reftests/text-decoration-zero-width-fragment-stroke: 1.00 0.296 0.079: we draw the line of a decoration for a part of a text without a width, as WebKit does. Chromium and Firefox do not.

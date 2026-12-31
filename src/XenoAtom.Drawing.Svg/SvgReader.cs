@@ -624,7 +624,14 @@ internal sealed partial class SvgReader : IDisposable
 
     /// <summary>Gets an attribute with a length, or <c>null</c> if it is missing or wrong.</summary>
     public static double? GetLength(SvgElement element, SvgStyle style, string name, double whole)
-        => element[name] is { } text && SvgText.TryParseLength(text, style, whole, out var value) ? value : null;
+    {
+        var text = element[name];
+        if (text is not null && SvgStyle.IsSize(element.Name, name))
+        {
+            text = style.ReplaceVariables(text);
+        }
+        return text is not null && SvgText.TryParseLength(text, style, whole, out var value) ? value : null;
+    }
 
     private SvgStyle CreateStyle(SvgElement element, SvgStyle? parent) => new(_context, element, parent, _sheet.GetValues(element));
 
