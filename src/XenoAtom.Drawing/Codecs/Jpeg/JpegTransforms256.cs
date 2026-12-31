@@ -30,6 +30,7 @@ internal static class JpegTransforms256
     /// <param name="factors">The factor of each one.</param>
     /// <param name="samples">The first row of the result.</param>
     /// <param name="stride">The distance to the next row.</param>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void Inverse(ref short coefficients, ref short factors, ref byte samples, nuint stride)
     {
         // First all columns, with some more bits for the rows.

@@ -28,6 +28,7 @@ internal static class JpegTransforms512
     /// <param name="factors">The 64 quantization factors shared by both blocks.</param>
     /// <param name="samples">The first row of the left block. Each row writes 16 contiguous bytes.</param>
     /// <param name="stride">The distance to the next row.</param>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void InverseTwo(ref short first, ref short second, ref short factors, ref byte samples, nuint stride)
     {
         var r04 = Interleave(LoadRows(ref first, ref second, ref factors, 0));

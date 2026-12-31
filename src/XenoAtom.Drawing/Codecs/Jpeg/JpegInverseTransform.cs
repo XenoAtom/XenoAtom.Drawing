@@ -64,6 +64,7 @@ internal static class JpegInverseTransform
     private static byte ToSample(int value) => (byte)Math.Clamp(value + 128, 0, 255);
 
     /// <summary>Decodes two horizontally adjacent 8 × 8 blocks at once when AVX-512 BW is available.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void TransformTwo(ReadOnlySpan<short> first, ReadOnlySpan<short> second, ReadOnlySpan<short> factors, int lastFirst, int lastSecond, Span<byte> samples, int stride)
     {
         Debug.Assert(first.Length == 64 && second.Length == 64 && factors.Length == 64);
