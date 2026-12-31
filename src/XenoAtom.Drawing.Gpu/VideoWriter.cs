@@ -184,7 +184,7 @@ internal sealed class VideoWriter : IDisposable
             Mask = (1u << format.BitDepth) - 1,
             AlphaScale = numbers.Alpha,
             Flags = (frame.HasPlanes ? GpuVideoFlags.HasFrame : 0) | (frame.HasPairs ? GpuVideoFlags.HasPairs : 0) | (frame.HasAlpha ? GpuVideoFlags.HasAlpha : 0)
-                | (format.BytesPerSample == 2 ? GpuVideoFlags.Has16Bits : 0),
+                | (format.BytesPerSample == 2 ? GpuVideoFlags.Has16Bits : 0) | (frame.HasAlpha && format.IsAlphaPremultiplied ? GpuVideoFlags.IsMultiplied : 0),
         };
 
         static Vector4 ToVector(ColorVector column) => new((float)column.X, (float)column.Y, (float)column.Z, 0);

@@ -202,6 +202,47 @@ internal sealed unsafe partial class SurfaceTests
         }
     }
 
+    // VideoToolbox and the decoders of macOS multiply the encoded colors by the alpha, and an attachment can say that they do not.
+    [TestMethod]
+    public void AVideoWithAnAlpha_LooksLikeItsSource()
+    {
+        using var application = new TestApplication();
+        using var renderer = new MetalRenderer(application.Queue);
+        using var source = new PixelBuffer(kCVPixelFormatType_32BGRA);
+        source.Attach("CVImageBufferColorPrimaries", "ITU_R_709_2");
+        source.Attach("CVImageBufferTransferFunction", "ITU_R_709_2");
+        using var surface = new SurfaceTexture(Native, source.Native, MTLPixelFormat.MTLPixelFormatBGRA8Unorm);
+        application.Submit(commands => renderer.Render(commands, surface.Texture, CreatePatches(0.4), new() { Background = Colors.Transparent, BlendSpace = BlendSpace.EncodedSrgb }));
+
+        using var buffer = new PixelBuffer(GetCode("v0a8"));
+        buffer.Attach("CVImageBufferYCbCrMatrix", "ITU_R_709_2");
+        Transfer(source, buffer, "ITU_R_709_2");
+        var video = VideoImage.FromPixelBuffer(Native, buffer.Native);
+        Assert.IsTrue(video.HasAlpha && video.Format.IsAlphaPremultiplied);
+        using var texture = new SurfaceTexture(Native, source.Native);
+        var (expected, actual) = (Draw(new TextureImage(texture.Texture, BitmapAlpha.PremultipliedEncoded)), Draw(video));
+        for (var i = 0; i < s_patches.Length; i++)
+        {
+            var start = ((i / 4 * 24 + 12) * Width + i % 4 * 16 + 8) * 4;
+            for (var channel = 0; channel < 4; channel++)
+            {
+                Assert.IsLessThanOrEqualTo(4, Math.Abs(expected[start + channel] - actual[start + channel]),
+                    $"Patch {i}: {string.Join(", ", actual[start..(start + 4)])} instead of {string.Join(", ", expected[start..(start + 4)])}");
+            }
+        }
+
+        buffer.Attach("AlphaChannelMode", "StraightAlpha");
+        Assert.IsFalse(video.CanShow(buffer.Native));
+        Assert.IsFalse(VideoImage.FromPixelBuffer(Native, buffer.Native).Format.IsAlphaPremultiplied);
+
+        byte[] Draw(ImageSource image)
+        {
+            var drawing = new PictureRecorder();
+            drawing.DrawImage(image, new(0, 0, Width, Height));
+            return renderer.RenderToBitmap(drawing, new(Width, Height), new() { Background = Colors.White }).Pixels.ToArray();
+        }
+    }
+
     [TestMethod]
     public void TheAttachments_GiveTheFormat()
     {
@@ -434,12 +475,12 @@ internal sealed unsafe partial class SurfaceTests
     }
 
     // Four columns and two rows
-    private static Picture CreatePatches()
+    private static Picture CreatePatches(double alpha = 1)
     {
         var recorder = new PictureRecorder();
         for (var i = 0; i < s_patches.Length; i++)
         {
-            recorder.FillRect(RectF64.FromSize(i % 4 * 16, i / 4 * 24, 16, 24), s_patches[i]);
+            recorder.FillRect(RectF64.FromSize(i % 4 * 16, i / 4 * 24, 16, 24), s_patches[i].WithAlpha(alpha));
         }
         return recorder.Finish();
     }

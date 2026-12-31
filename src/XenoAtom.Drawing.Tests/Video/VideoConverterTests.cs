@@ -181,6 +181,47 @@ public sealed class VideoConverterTests
         }
     }
 
+    // Green, blue and red are the planes, so each number is known.
+    [TestMethod]
+    public void ColorsMultipliedByTheAlpha_AreDividedFirst()
+    {
+        const int Count = 256;
+        var size = new Size32(Count, 1);
+        var format = new VideoFormat { Matrix = VideoMatrix.Identity, Subsampling = ChromaSubsampling.Chroma444, IsFullRange = true, IsAlphaPremultiplied = true };
+        var converter = new VideoConverter(size, format);
+        var (green, blue, red, alpha) = (new byte[Count], new byte[Count], new byte[Count], new byte[Count]);
+        foreach (var opacity in new[] { 0, 1, 7, 128, 254, 255 })
+        {
+            for (var i = 0; i < Count; i++)
+            {
+                (green[i], blue[i], red[i], alpha[i]) = ((byte)i, (byte)(i / 2), (byte)(255 - i), (byte)opacity);
+            }
+            var straight = Convert(BitmapAlpha.Straight).Pixels;
+            var multiplied = Convert(BitmapAlpha.PremultipliedEncoded).Pixels;
+            var opaque = Convert(BitmapAlpha.Opaque).Pixels;
+            for (var i = 0; i < Count; i++)
+            {
+                byte[] colors = [red[i], green[i], blue[i]];
+                for (var channel = 0; channel < 3; channel++)
+                {
+                    // A color that is larger than its alpha does not exist, and becomes the brightest one.
+                    var expected = opacity == 0 ? 0 : Math.Min(colors[channel] * 255.0 / opacity, 255);
+                    Assert.IsLessThanOrEqualTo(0.51, Math.Abs(expected - straight[i * 4 + channel]), $"Alpha {opacity}, pixel {i}, channel {channel}");
+                    Assert.IsLessThanOrEqualTo(1, Math.Abs(Math.Min(colors[channel], opacity) - multiplied[i * 4 + channel]), $"Alpha {opacity}, pixel {i}, channel {channel}");
+                    Assert.AreEqual(colors[channel], opaque[i * 4 + channel]);
+                }
+                Assert.AreEqual(opacity, straight[i * 4 + 3]);
+            }
+
+            Bitmap Convert(BitmapAlpha kind)
+            {
+                var target = new WritableBitmap(size, BitmapFormat.Rgba8Srgb, kind);
+                converter.Convert(new VideoPlanes(green, Count, blue, Count, red, Count) { Alpha = alpha, StrideAlpha = Count }, target);
+                return target.ToBitmap();
+            }
+        }
+    }
+
     [TestMethod]
     public void TheFormatOfABitmap_KeepsTheColors()
     {

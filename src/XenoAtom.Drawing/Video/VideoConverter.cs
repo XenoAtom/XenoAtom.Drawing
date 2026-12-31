@@ -148,7 +148,8 @@ public sealed class VideoConverter
         var hasAlpha = !planes.Alpha.IsEmpty && target.Alpha != BitmapAlpha.Opaque;
         var isSrgb8 = target.Format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb;
         var isMultiplied = hasAlpha && target.Alpha != BitmapAlpha.Straight;
-        var isDirect = !isMultiplied && (_converter is null && isSrgb8 || Format.Profile.IsDisplayP3 && target.Format == BitmapFormat.Rgba8DisplayP3);
+        var isDivided = hasAlpha && Format.IsAlphaPremultiplied; // The curve is for the colors without the alpha
+        var isDirect = !isMultiplied && !isDivided && (_converter is null && isSrgb8 || Format.Profile.IsDisplayP3 && target.Format == BitmapFormat.Rgba8DisplayP3);
         var isPacked = _converter is null && target.Format == BitmapFormat.Rgb10Srgb;
         var hasTable = !isMultiplied && _converter is not null && Format.Profile.HasOnlyOneCurve && isSrgb8;
         if (hasTable && _curveTable.Length == 0)
@@ -196,6 +197,10 @@ public sealed class VideoConverter
                 continue;
             }
             VideoKernels.ToRgba16(_y, u, v, alpha, coefficients, _pixels);
+            if (isDivided)
+            {
+                VideoKernels.DivideByAlpha(MemoryMarshal.Cast<byte, ushort>(_pixels.AsSpan()));
+            }
             if (hasTable)
             {
                 VideoKernels.Color16ToRgba8(MemoryMarshal.Cast<byte, ushort>(_pixels.AsSpan()), _curveTable, row);

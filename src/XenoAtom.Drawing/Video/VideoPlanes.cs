@@ -65,7 +65,7 @@ public readonly ref struct VideoPlanes
 
     /// <summary>
     /// Gets the alpha, or nothing if all pixels are opaque. It has the size and the bits of the brightness, and goes from 0 to the largest number, also if the
-    /// colors have the limited range. The colors are not multiplied by it.
+    /// colors have the limited range. <see cref="VideoFormat.IsAlphaPremultiplied"/> says whether the colors are multiplied by it.
     /// </summary>
     public ReadOnlySpan<byte> Alpha { get; init; }
 

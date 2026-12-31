@@ -47,6 +47,12 @@ public readonly record struct VideoFormat
     public bool UsesUpperBits { get; init; }
 
     /// <summary>
+    /// Gets whether the encoded colors were multiplied by the alpha before they became brightness and color differences, as macOS does for HEVC with an alpha. It has
+    /// no effect on a frame without an alpha. Without it, the colors are not multiplied, as in the videos of the web.
+    /// </summary>
+    public bool IsAlphaPremultiplied { get; init; }
+
+    /// <summary>
     /// Gets the primaries and the curve of the colors. The default is sRGB, because players show usual video so. Take <see cref="ColorProfile.FromCicp"/> for
     /// others, such as 9 and 16 for HDR.
     /// </summary>

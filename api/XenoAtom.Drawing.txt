@@ -1253,6 +1253,7 @@ namespace XenoAtom.Drawing
         public XenoAtom.Drawing.BitmapFormat BitmapFormat { get; }
         public XenoAtom.Drawing.ChromaPosition ChromaPosition { get; init; }
         public double? EffectivePeakLuminance { get; }
+        public bool IsAlphaPremultiplied { get; init; }
         public bool IsFullRange { get; init; }
         public XenoAtom.Drawing.VideoMatrix Matrix { get; init; }
         public double? PeakLuminance { get; init; }

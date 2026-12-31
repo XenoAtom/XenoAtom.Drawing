@@ -16,6 +16,7 @@ const uint IsTransparent = 8;
 const uint Has16Bits = 16;
 const uint HasCurves = 32;
 const uint IsDirect = 64;
+const uint IsMultiplied = 128;
 
 struct VideoJob
 {
@@ -181,7 +182,14 @@ void main()
     }
 #endif
 
-    float alpha = Has(HasAlpha) ? min(floor(float(LoadAlpha(pixel)) * Job.AlphaScale + 0.5), largest) / largest : 1;
+    float alphaNumber = Has(HasAlpha) ? min(floor(float(LoadAlpha(pixel)) * Job.AlphaScale + 0.5), largest) : largest;
+    float alpha = alphaNumber / largest;
+    if (Has(IsMultiplied))
+    {
+        // In whole numbers, as VideoKernels.DivideByAlpha. The largest sum has 32 bits.
+        uint divisor = uint(alphaNumber);
+        numbers = divisor == 0 ? vec3(0) : vec3(min((uvec3(numbers) * 65535u + divisor / 2) / divisor, uvec3(65535)));
+    }
     vec3 color;
     if (Has(HasCurves))
     {

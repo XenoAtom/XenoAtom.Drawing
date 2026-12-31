@@ -47,7 +47,7 @@ internal sealed partial class VideoImageTests
                         Check(new()
                         {
                             Matrix = matrix, Subsampling = subsampling, ChromaPosition = position, BitDepth = bitDepth, UsesUpperBits = usesUpperBits,
-                            IsFullRange = random.Next(2) == 0, Profile = profiles[count++ % profiles.Length],
+                            IsFullRange = random.Next(2) == 0, IsAlphaPremultiplied = random.Next(2) == 0, Profile = profiles[count++ % profiles.Length],
                         });
                     }
                 }

@@ -78,6 +78,7 @@ internal readonly record struct PixelBufferLayout(ChromaSubsampling Subsampling,
             IsFullRange = IsFullRange,
             BitDepth = BitDepth,
             UsesUpperBits = BitDepth > 8,
+            IsAlphaPremultiplied = HasAlpha && !IsAlphaStraight(pixelBuffer),
             Profile = profile,
             PeakLuminance = transfer is 16 or 18 ? GetPeakLuminance(pixelBuffer) : null,
         };
@@ -97,6 +98,19 @@ internal readonly record struct PixelBufferLayout(ChromaSubsampling Subsampling,
             CFRelease(value);
             return number;
         }
+    }
+
+    // Without the attachment, the colors are multiplied, as for the encoder of VideoToolbox.
+    private static unsafe bool IsAlphaStraight(CVBufferRef pixelBuffer)
+    {
+        var value = CVBufferCopyAttachment(pixelBuffer, new((nint)kCVImageBufferAlphaChannelModeKey), null);
+        if (value is null)
+        {
+            return false;
+        }
+        var isStraight = CFEqual(value, kCVImageBufferAlphaChannelMode_StraightAlpha) != 0;
+        CFRelease(value);
+        return isStraight;
     }
 
     /// <summary>Gets the part of the planes that is the picture.</summary>

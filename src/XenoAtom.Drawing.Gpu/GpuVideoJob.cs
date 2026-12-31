@@ -30,6 +30,9 @@ internal enum GpuVideoFlags : uint
 
     /// <summary>The colors go into 8 bits as they are. They are numbers up to 255 then, and otherwise up to 65535, so that they are rounded to 8 bits only once.</summary>
     IsDirect = 64,
+
+    /// <summary>The colors are multiplied by the alpha, which the curve does not expect.</summary>
+    IsMultiplied = 128,
 }
 
 /// <summary>How a compute shader turns the planes of a video into the pixels of a texture. The shaders have the same structure.</summary>

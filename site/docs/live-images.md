@@ -122,7 +122,7 @@ video.SetPlanes(new VideoPlanes(planeY, 1920, planeUV, 1920));
 
 - **Any thread can call `SetPlanes`.** It copies the planes and does not wait for the GPU.
 - **For planes that are on the GPU already,** call `SetTextures`. It copies nothing. Use a texture again only after the next call, and when the GPU has finished the frames that show it.
-- **For a video with an alpha,** set `HasAlpha`, and pass the plane as `Alpha`.
+- **For a video with an alpha,** set `HasAlpha`, and pass the plane as `Alpha`. If the decoder has multiplied the colors by it, also set `IsAlphaPremultiplied`.
 
 ### Frames of a hardware decoder
 
@@ -167,6 +167,7 @@ The defaults are right for usual HD video. Set what your decoder tells you:
 | `ChromaPosition` | Where the color samples are | `Left` |
 | `IsFullRange` | Black is 0 instead of 16 | `false` |
 | `BitDepth`, `UsesUpperBits` | 8, 10 or 12 bits. P010 uses the upper bits | 8 |
+| `IsAlphaPremultiplied` | The colors are multiplied by the alpha, as macOS does | `false` |
 | `Profile` | The colors, such as `ColorProfile.FromCicp(9, 16)` for HDR | sRGB |
 | `PeakLuminance` | The brightest light of an HDR video | Depends on the profile |
 

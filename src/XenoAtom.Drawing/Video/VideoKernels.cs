@@ -196,6 +196,25 @@ internal static class VideoKernels
         }
     }
 
+    /// <summary>Divides colors by their alpha, in whole numbers as the shader does. A color that is larger than its alpha becomes the largest one.</summary>
+    /// <param name="colors">Red, green, blue and alpha for each pixel. Without an alpha, a pixel becomes black.</param>
+    public static void DivideByAlpha(Span<ushort> colors)
+    {
+        for (var i = 0; i <= colors.Length - 4; i += 4)
+        {
+            var pixel = colors.Slice(i, 4);
+            uint alpha = pixel[3];
+            if (alpha == ushort.MaxValue)
+            {
+                continue;
+            }
+            for (var channel = 0; channel < 3; channel++)
+            {
+                pixel[channel] = alpha == 0 ? (ushort)0 : (ushort)Math.Min((pixel[channel] * (uint)ushort.MaxValue + alpha / 2) / alpha, ushort.MaxValue);
+            }
+        }
+    }
+
     /// <summary>Converts red, green, blue and alpha from 16 to 8 bits.</summary>
     /// <param name="colors">Four numbers for each pixel.</param>
     /// <param name="table">What a color becomes, for all of its numbers. An alpha becomes the nearest number.</param>

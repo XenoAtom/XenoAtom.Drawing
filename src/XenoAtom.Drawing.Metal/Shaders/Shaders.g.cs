@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Gpu;
 internal static partial class CompiledShaders
 {
     /// <summary>The SHA-256 of all files in GLSL from which the shaders were made.</summary>
-    public const string SourceHash = "A05D0889AC6108D9BC5E1E7AD336F65A65D867D189D6F5277D21E63D106A8538";
+    public const string SourceHash = "BF4274EDE31FC8BD07E17C938F0F61B3B6FAF10DD2C1E5BA5AD595EB7A2EB220";
 
     public static class Shaders
     {
@@ -54,11 +54,11 @@ internal static partial class CompiledShaders
         public static CompressedShader SubpixelShape_frag => new("SubpixelShape.frag", 1743039, 77259, 0, 0);
         public static CompressedShader SubpixelShapeWithImage_frag => new("SubpixelShapeWithImage.frag", 1820298, 108733, 0, 0);
         public static CompressedShader SubpixelShapeWithImages_frag => new("SubpixelShapeWithImages.frag", 1929031, 109357, 0, 0);
-        public static CompressedShader VideoPlanes16_comp => new("VideoPlanes16.comp", 2038388, 9370, 8, 8);
-        public static CompressedShader VideoPlanes16RollOff_comp => new("VideoPlanes16RollOff.comp", 2047758, 10298, 8, 8);
-        public static CompressedShader VideoPlanes8_comp => new("VideoPlanes8.comp", 2058056, 10168, 8, 8);
-        public static CompressedShader VideoTextures16_comp => new("VideoTextures16.comp", 2068224, 7897, 8, 8);
-        public static CompressedShader VideoTextures16RollOff_comp => new("VideoTextures16RollOff.comp", 2076121, 8825, 8, 8);
-        public static CompressedShader VideoTextures8_comp => new("VideoTextures8.comp", 2084946, 8695, 8, 8);
+        public static CompressedShader VideoPlanes16_comp => new("VideoPlanes16.comp", 2038388, 9800, 8, 8);
+        public static CompressedShader VideoPlanes16RollOff_comp => new("VideoPlanes16RollOff.comp", 2048188, 10728, 8, 8);
+        public static CompressedShader VideoPlanes8_comp => new("VideoPlanes8.comp", 2058916, 10598, 8, 8);
+        public static CompressedShader VideoTextures16_comp => new("VideoTextures16.comp", 2069514, 8327, 8, 8);
+        public static CompressedShader VideoTextures16RollOff_comp => new("VideoTextures16RollOff.comp", 2077841, 9255, 8, 8);
+        public static CompressedShader VideoTextures8_comp => new("VideoTextures8.comp", 2087096, 9125, 8, 8);
     }
 }
