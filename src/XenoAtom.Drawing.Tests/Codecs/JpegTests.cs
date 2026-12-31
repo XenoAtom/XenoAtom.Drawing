@@ -44,7 +44,7 @@ public sealed class JpegTests
     public void Rows_AreMixedByTheirFormulas()
     {
         var random = new Random(1);
-        for (var width = 1; width < 70; width++)
+        for (var width = 1; width <= 135; width++)
         {
             // One more sample at each end. The target has some bytes more, which have to stay.
             var (near, far) = (new byte[width + 2], new byte[width + 2]);

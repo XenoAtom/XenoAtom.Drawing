@@ -27,6 +27,36 @@ internal static class JpegKernels
         ref var from = ref MemoryMarshal.GetReference(source);
         ref var to = ref MemoryMarshal.GetReference(target);
         var x = 0;
+        if (Avx512BW.IsSupported && BitConverter.IsLittleEndian && width >= 32)
+        {
+            var one = Vector512<ushort>.One;
+            var two = Vector512.Create((ushort)2);
+            for (; x + 32 <= width; x += 32)
+            {
+                var before = Avx512BW.ConvertToVector512UInt16(Vector256.LoadUnsafe(ref from, (nuint)x));
+                var near = Avx512BW.ConvertToVector512UInt16(Vector256.LoadUnsafe(ref from, (nuint)x + 1));
+                var after = Avx512BW.ConvertToVector512UInt16(Vector256.LoadUnsafe(ref from, (nuint)x + 2));
+                var triple = near + (near << 1);
+                var left = (triple + before + one) >>> 2;
+                var right = (triple + after + two) >>> 2;
+                (left | (right << 8)).AsByte().StoreUnsafe(ref to, (nuint)(2 * x));
+            }
+        }
+        if (Avx2.IsSupported && BitConverter.IsLittleEndian && width - x >= 16)
+        {
+            var one = Vector256<ushort>.One;
+            var two = Vector256.Create((ushort)2);
+            for (; x + 16 <= width; x += 16)
+            {
+                var before = Avx2.ConvertToVector256Int16(Vector128.LoadUnsafe(ref from, (nuint)x)).AsUInt16();
+                var near = Avx2.ConvertToVector256Int16(Vector128.LoadUnsafe(ref from, (nuint)x + 1)).AsUInt16();
+                var after = Avx2.ConvertToVector256Int16(Vector128.LoadUnsafe(ref from, (nuint)x + 2)).AsUInt16();
+                var triple = Avx2.Add(near, Avx2.ShiftLeftLogical(near, 1));
+                var left = Avx2.ShiftRightLogical(Avx2.Add(Avx2.Add(triple, before), one), 2);
+                var right = Avx2.ShiftRightLogical(Avx2.Add(Avx2.Add(triple, after), two), 2);
+                Avx2.Or(left, Avx2.ShiftLeftLogical(right, 8)).AsByte().StoreUnsafe(ref to, (nuint)(2 * x));
+            }
+        }
         if (Vector128.IsHardwareAccelerated)
         {
             for (; x + 16 <= width; x += 16)
@@ -63,6 +93,37 @@ internal static class JpegKernels
         target = target[..width];
         var round = isUpper ? 1 : 2;
         var x = 0;
+        if (Avx512BW.IsSupported && width >= 32)
+        {
+            ref var fromNear = ref MemoryMarshal.GetReference(near);
+            ref var fromFar = ref MemoryMarshal.GetReference(far);
+            ref var to = ref MemoryMarshal.GetReference(target);
+            var rounds = Vector512.Create((ushort)round);
+            for (; x + 32 <= width; x += 32)
+            {
+                var a = Avx512BW.ConvertToVector512UInt16(Vector256.LoadUnsafe(ref fromNear, (nuint)x + 1));
+                var b = Avx512BW.ConvertToVector512UInt16(Vector256.LoadUnsafe(ref fromFar, (nuint)x + 1));
+                var sum = (a + (a << 1) + b + rounds) >>> 2;
+                Avx512BW.ConvertToVector256Byte(sum).StoreUnsafe(ref to, (nuint)x);
+            }
+        }
+        if (Avx2.IsSupported && width - x >= 32)
+        {
+            ref var fromNear = ref MemoryMarshal.GetReference(near);
+            ref var fromFar = ref MemoryMarshal.GetReference(far);
+            ref var to = ref MemoryMarshal.GetReference(target);
+            var rounds = Vector256.Create((ushort)round);
+            for (; x + 32 <= width; x += 32)
+            {
+                var a0 = Avx2.ConvertToVector256Int16(Vector128.LoadUnsafe(ref fromNear, (nuint)x + 1)).AsUInt16();
+                var b0 = Avx2.ConvertToVector256Int16(Vector128.LoadUnsafe(ref fromFar, (nuint)x + 1)).AsUInt16();
+                var a1 = Avx2.ConvertToVector256Int16(Vector128.LoadUnsafe(ref fromNear, (nuint)x + 17)).AsUInt16();
+                var b1 = Avx2.ConvertToVector256Int16(Vector128.LoadUnsafe(ref fromFar, (nuint)x + 17)).AsUInt16();
+                var r0 = Avx2.ShiftRightLogical(Avx2.Add(Avx2.Add(Avx2.Add(a0, Avx2.ShiftLeftLogical(a0, 1)), b0), rounds), 2).AsInt16();
+                var r1 = Avx2.ShiftRightLogical(Avx2.Add(Avx2.Add(Avx2.Add(a1, Avx2.ShiftLeftLogical(a1, 1)), b1), rounds), 2).AsInt16();
+                Avx2.Permute4x64(Avx2.PackUnsignedSaturate(r0, r1).AsUInt64(), 0b11_01_10_00).AsByte().StoreUnsafe(ref to, (nuint)x);
+            }
+        }
         if (Vector128.IsHardwareAccelerated)
         {
             var rounds = Vector128.Create((ushort)round);
@@ -95,27 +156,38 @@ internal static class JpegKernels
             ref var from = ref MemoryMarshal.GetReference(near);
             ref var fromFar = ref MemoryMarshal.GetReference(far);
             ref var to = ref MemoryMarshal.GetReference(target);
-            var seven = Vector128.Create((ushort)7);
 
-            // The sums of the two rows, for the samples from x - 1 on.
-            if (Avx2.IsSupported)
+            // Compute S[j] = 3 * near[j] + far[j] ONCE per chroma sample, shifting neighbors across chunk boundaries.
+            if (Avx512BW.IsSupported && BitConverter.IsLittleEndian && width >= 32)
+            {
+                x = DoubleBoth512(ref from, ref fromFar, ref to, width);
+            }
+            else if (Avx2.IsSupported)
             {
                 for (; x + 32 <= width; x += 32)
                 {
                     DoubleBoth32(ref Unsafe.Add(ref from, x), ref Unsafe.Add(ref fromFar, x), ref Unsafe.Add(ref to, 2 * x));
                 }
             }
-            for (; x + 16 <= width; x += 16)
+            if ((Ssse3.IsSupported || AdvSimd.IsSupported) && BitConverter.IsLittleEndian && width - x >= 16)
             {
-                var (before0, before1) = Sum(ref from, ref fromFar, x);
-                var (near0, near1) = Sum(ref from, ref fromFar, x + 1);
-                var (after0, after1) = Sum(ref from, ref fromFar, x + 2);
-                near0 = Triple(near0) + seven;
-                near1 = Triple(near1) + seven;
-                var left = Vector128Helper.NarrowFitting((near0 + before0 + Vector128<ushort>.One) >>> 4, (near1 + before1 + Vector128<ushort>.One) >>> 4);
-                var right = Vector128Helper.NarrowFitting((near0 + after0) >>> 4, (near1 + after1) >>> 4);
-                Vector128Helper.ZipLower(left, right).StoreUnsafe(ref to, (nuint)(2 * x));
-                Vector128Helper.ZipUpper(left, right).StoreUnsafe(ref to, (nuint)(2 * x + 16));
+                x = DoubleBoth128(ref from, ref fromFar, ref to, x, width);
+            }
+            else if (width - x >= 16)
+            {
+                var seven = Vector128.Create((ushort)7);
+                for (; x + 16 <= width; x += 16)
+                {
+                    var (before0, before1) = Sum(ref from, ref fromFar, x);
+                    var (near0, near1) = Sum(ref from, ref fromFar, x + 1);
+                    var (after0, after1) = Sum(ref from, ref fromFar, x + 2);
+                    near0 = Triple(near0) + seven;
+                    near1 = Triple(near1) + seven;
+                    var left = Vector128Helper.NarrowFitting((near0 + before0 + Vector128<ushort>.One) >>> 4, (near1 + before1 + Vector128<ushort>.One) >>> 4);
+                    var right = Vector128Helper.NarrowFitting((near0 + after0) >>> 4, (near1 + after1) >>> 4);
+                    Vector128Helper.ZipLower(left, right).StoreUnsafe(ref to, (nuint)(2 * x));
+                    Vector128Helper.ZipUpper(left, right).StoreUnsafe(ref to, (nuint)(2 * x + 16));
+                }
             }
         }
 
@@ -131,7 +203,53 @@ internal static class JpegKernels
             => TripleAndAdd(Vector128.LoadUnsafe(ref near, (nuint)index), Vector128.LoadUnsafe(ref far, (nuint)index));
     }
 
-    // The same with 256 bits. Its instructions work on the two halves of the vectors, so the last step puts the samples in order.
+    // 32 chroma samples -> 64 luma bytes per iteration in linear order: S = 3*near + far is computed once per sample,
+    // neighbors come from vpermt2w, and (left | (right << 8)) writes interleaved pairs with zero packing or lane permutes.
+    private static int DoubleBoth512(ref byte near, ref byte far, ref byte target, int width)
+    {
+        var idxBefore = Vector512.Create(
+            (ushort)31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46,
+            47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62);
+        var idxAfter = Vector512.Create(
+            (ushort)1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+            17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32);
+        var seven = Vector512.Create((ushort)7);
+        var eight = Vector512.Create((ushort)8);
+
+        var prev = Vector512.Create((ushort)(3 * near + far));
+        var cur = Sum32(ref near, ref far, 1);
+        var x = 0;
+        // Look ahead one chunk so next[0] is available; stop while x + 64 <= width so tailNext at x + 33 stays within width + 2.
+        for (; x + 64 <= width; x += 32)
+        {
+            var next = Sum32(ref near, ref far, (nuint)(x + 33));
+            var before = Avx512BW.PermuteVar32x16x2(prev, idxBefore, cur);
+            var after = Avx512BW.PermuteVar32x16x2(cur, idxAfter, next);
+            var triple = cur + (cur << 1);
+            var left = (triple + before + eight) >>> 4;
+            var right = (triple + after + seven) >>> 4;
+            (left | (right << 8)).AsByte().StoreUnsafe(ref target, (nuint)(2 * x));
+            prev = cur;
+            cur = next;
+        }
+        // Finish the already-computed chunk cur using the single sample at x + 33 (<= width + 1).
+        var tailNext = Vector512.Create((ushort)(3 * Unsafe.Add(ref near, x + 33) + Unsafe.Add(ref far, x + 33)));
+        var lastBefore = Avx512BW.PermuteVar32x16x2(prev, idxBefore, cur);
+        var lastAfter = Avx512BW.PermuteVar32x16x2(cur, idxAfter, tailNext);
+        var lastTriple = cur + (cur << 1);
+        (((lastTriple + lastBefore + eight) >>> 4) | (((lastTriple + lastAfter + seven) >>> 4) << 8)).AsByte().StoreUnsafe(ref target, (nuint)(2 * x));
+        return x + 32;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector512<ushort> Sum32(ref byte near, ref byte far, nuint index)
+        {
+            var a = Avx512BW.ConvertToVector512UInt16(Vector256.LoadUnsafe(ref near, index));
+            var b = Avx512BW.ConvertToVector512UInt16(Vector256.LoadUnsafe(ref far, index));
+            return a + (a << 1) + b;
+        }
+    }
+
+    // 32 chroma samples -> 64 luma bytes per iteration with AVX2.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void DoubleBoth32(ref byte near, ref byte far, ref byte target)
     {
@@ -159,6 +277,50 @@ internal static class JpegKernels
         }
     }
 
+    // 16 chroma samples -> 32 luma bytes per iteration for SSSE3 and ARM64 NEON: S = 3*near + far is computed once per sample.
+    private static int DoubleBoth128(ref byte near, ref byte far, ref byte target, int x, int width)
+    {
+        var seven = Vector128.Create((ushort)7);
+        var eight = Vector128.Create((ushort)8);
+        var prev1 = Vector128.Create((ushort)(3 * Unsafe.Add(ref near, x) + Unsafe.Add(ref far, x)));
+        var (cur0, cur1) = TripleAndAdd(Vector128.LoadUnsafe(ref near, (nuint)(x + 1)), Vector128.LoadUnsafe(ref far, (nuint)(x + 1)));
+        for (; x + 32 <= width; x += 16)
+        {
+            var (next0, next1) = TripleAndAdd(Vector128.LoadUnsafe(ref near, (nuint)(x + 17)), Vector128.LoadUnsafe(ref far, (nuint)(x + 17)));
+            Emit16(prev1, cur0, cur1, next0, seven, eight, ref Unsafe.Add(ref target, 2 * x));
+            prev1 = cur1;
+            cur0 = next0;
+            cur1 = next1;
+        }
+        var tailNext = Vector128.Create((ushort)(3 * Unsafe.Add(ref near, x + 17) + Unsafe.Add(ref far, x + 17)));
+        Emit16(prev1, cur0, cur1, tailNext, seven, eight, ref Unsafe.Add(ref target, 2 * x));
+        return x + 16;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void Emit16(Vector128<ushort> prev1, Vector128<ushort> cur0, Vector128<ushort> cur1, Vector128<ushort> next0, Vector128<ushort> seven, Vector128<ushort> eight, ref byte dst)
+        {
+            Vector128<ushort> before0, before1, after0, after1;
+            if (Ssse3.IsSupported)
+            {
+                before0 = Ssse3.AlignRight(cur0.AsByte(), prev1.AsByte(), 14).AsUInt16();
+                before1 = Ssse3.AlignRight(cur1.AsByte(), cur0.AsByte(), 14).AsUInt16();
+                after0 = Ssse3.AlignRight(cur1.AsByte(), cur0.AsByte(), 2).AsUInt16();
+                after1 = Ssse3.AlignRight(next0.AsByte(), cur1.AsByte(), 2).AsUInt16();
+            }
+            else
+            {
+                before0 = AdvSimd.ExtractVector128(prev1.AsByte(), cur0.AsByte(), 14).AsUInt16();
+                before1 = AdvSimd.ExtractVector128(cur0.AsByte(), cur1.AsByte(), 14).AsUInt16();
+                after0 = AdvSimd.ExtractVector128(cur0.AsByte(), cur1.AsByte(), 2).AsUInt16();
+                after1 = AdvSimd.ExtractVector128(cur1.AsByte(), next0.AsByte(), 2).AsUInt16();
+            }
+            var t0 = Triple(cur0);
+            var t1 = Triple(cur1);
+            (((t0 + before0 + eight) >>> 4) | (((t0 + after0 + seven) >>> 4) << 8)).AsByte().StoreUnsafe(ref dst);
+            (((t1 + before1 + eight) >>> 4) | (((t1 + after1 + seven) >>> 4) << 8)).AsByte().StoreUnsafe(ref dst, 16);
+        }
+    }
+
     /// <summary>Writes each sample several times.</summary>
     /// <param name="source">The samples, with one more at each end.</param>
     /// <param name="factor">How many times.</param>
@@ -176,6 +338,12 @@ internal static class JpegKernels
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static (Vector128<ushort> Lower, Vector128<ushort> Upper) TripleAndAdd(Vector128<byte> a, Vector128<byte> b)
     {
+        if (AdvSimd.IsSupported)
+        {
+            var three = Vector64.Create((byte)3);
+            return (AdvSimd.MultiplyWideningLowerAndAdd(Vector128.WidenLower(b), a.GetLower(), three),
+                AdvSimd.MultiplyWideningUpperAndAdd(Vector128.WidenUpper(b), a, Vector128.Create((byte)3)));
+        }
         if (Ssse3.IsSupported)
         {
             var factors = Vector128.Create((short)0x0103).AsSByte();
@@ -205,6 +373,13 @@ internal static class JpegKernels
             ref var fromCb = ref MemoryMarshal.GetReference(cb);
             ref var fromCr = ref MemoryMarshal.GetReference(cr);
             ref var to = ref MemoryMarshal.GetReference(target);
+            if (Avx512BW.IsSupported)
+            {
+                for (; x + 64 <= width; x += 64)
+                {
+                    YCbCrToRgbx64(ref Unsafe.Add(ref fromY, x), ref Unsafe.Add(ref fromCb, x), ref Unsafe.Add(ref fromCr, x), ref Unsafe.Add(ref to, 4 * x));
+                }
+            }
             if (Avx2.IsSupported)
             {
                 for (; x + 32 <= width; x += 32)
@@ -244,9 +419,20 @@ internal static class JpegKernels
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static (Vector128<short> R, Vector128<short> G, Vector128<short> B) Convert(Vector128<short> y, Vector128<short> cb, Vector128<short> cr)
         {
+            Vector128<short> green;
+            if (AdvSimd.IsSupported)
+            {
+                var k = Vector64.Create((short)-22554, 18734, 26345, -14942);
+                var greenL = AdvSimd.MultiplyBySelectedScalarWideningLowerAndAdd(AdvSimd.MultiplyBySelectedScalarWideningLower(cb.GetLower(), k, 0), cr.GetLower(), k, 1);
+                var greenU = AdvSimd.MultiplyBySelectedScalarWideningUpperAndAdd(AdvSimd.MultiplyBySelectedScalarWideningUpper(cb, k, 0), cr, k, 1);
+                green = AdvSimd.ShiftRightArithmeticRoundedNarrowingSaturateUpper(AdvSimd.ShiftRightArithmeticRoundedNarrowingSaturateLower(greenL, 16), greenU, 16);
+                var rFrac = AdvSimd.ShiftRightArithmeticRounded(AdvSimd.MultiplyDoublingBySelectedScalarSaturateHigh(cr, k, 2), 1);
+                var bFrac = AdvSimd.ShiftRightArithmeticRounded(AdvSimd.MultiplyDoublingBySelectedScalarSaturateHigh(cb, k, 3), 1);
+                return (y + cr + rFrac, y - cr + green, y + cb + cb + bFrac);
+            }
             var half = Vector128.Create(32768);
-            var (greenL, greenU) = Vector128Helper.MultiplyAdd(cb, cr, -22554, 18734);
-            var green = Vector128Helper.NarrowFitting((greenL + half) >> 16, (greenU + half) >> 16);
+            var (gL, gU) = Vector128Helper.MultiplyAdd(cb, cr, -22554, 18734);
+            green = Vector128Helper.NarrowFitting((gL + half) >> 16, (gU + half) >> 16);
             return (y + cr + MultiplyFraction(cr, 26345), y - cr + green, y + cb + cb + MultiplyFraction(cb, -14942));
         }
 
@@ -255,17 +441,70 @@ internal static class JpegKernels
             => AdvSimd.IsSupported ? AdvSimd.ExtractNarrowingSaturateUnsignedUpper(AdvSimd.ExtractNarrowingSaturateUnsignedLower(lower), upper) : Sse2.PackUnsignedSaturate(lower, upper);
     }
 
-    // The same with 256 bits. Its instructions work on the two halves of the vectors, so the four steps at the end put the pixels in order.
+    // 64 pixels (256 bytes) per iteration with AVX-512 BW: vpmovzxbw/vpmovsxbw keep 32 pixels linear per vector,
+    // and vpermt2q restores the four 64-byte output stores in order.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void YCbCrToRgbx64(ref byte fromY, ref byte fromCb, ref byte fromCr, ref byte target)
+    {
+        var offset = Vector256.Create((byte)128);
+        var (r0, g0, b0) = Convert(
+            Avx512BW.ConvertToVector512Int16(Vector256.LoadUnsafe(ref fromY)),
+            Avx512BW.ConvertToVector512Int16(Avx2.Xor(Vector256.LoadUnsafe(ref fromCb), offset).AsSByte()),
+            Avx512BW.ConvertToVector512Int16(Avx2.Xor(Vector256.LoadUnsafe(ref fromCr), offset).AsSByte()));
+        var (r1, g1, b1) = Convert(
+            Avx512BW.ConvertToVector512Int16(Vector256.LoadUnsafe(ref fromY, 32)),
+            Avx512BW.ConvertToVector512Int16(Avx2.Xor(Vector256.LoadUnsafe(ref fromCb, 32), offset).AsSByte()),
+            Avx512BW.ConvertToVector512Int16(Avx2.Xor(Vector256.LoadUnsafe(ref fromCr, 32), offset).AsSByte()));
+        var red = Avx512BW.PackUnsignedSaturate(r0, r1);
+        var green = Avx512BW.PackUnsignedSaturate(g0, g1);
+        var blue = Avx512BW.PackUnsignedSaturate(b0, b1);
+
+        var opaque = Vector512.Create(byte.MaxValue);
+        var rg0 = Avx512BW.UnpackLow(red, green).AsUInt16();
+        var rg1 = Avx512BW.UnpackHigh(red, green).AsUInt16();
+        var bx0 = Avx512BW.UnpackLow(blue, opaque).AsUInt16();
+        var bx1 = Avx512BW.UnpackHigh(blue, opaque).AsUInt16();
+        var p0 = Avx512BW.UnpackLow(rg0, bx0).AsUInt64();
+        var p1 = Avx512BW.UnpackHigh(rg0, bx0).AsUInt64();
+        var p2 = Avx512BW.UnpackLow(rg1, bx1).AsUInt64();
+        var p3 = Avx512BW.UnpackHigh(rg1, bx1).AsUInt64();
+
+        var idxLo = Vector512.Create(0ul, 1, 8, 9, 2, 3, 10, 11);
+        var idxHi = Vector512.Create(4ul, 5, 12, 13, 6, 7, 14, 15);
+        Avx512F.PermuteVar8x64x2(p0, idxLo, p1).AsByte().StoreUnsafe(ref target);
+        Avx512F.PermuteVar8x64x2(p0, idxHi, p1).AsByte().StoreUnsafe(ref target, 64);
+        Avx512F.PermuteVar8x64x2(p2, idxLo, p3).AsByte().StoreUnsafe(ref target, 128);
+        Avx512F.PermuteVar8x64x2(p2, idxHi, p3).AsByte().StoreUnsafe(ref target, 192);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static (Vector512<short> R, Vector512<short> G, Vector512<short> B) Convert(Vector512<short> y, Vector512<short> cb, Vector512<short> cr)
+        {
+            var half = Vector512.Create(32768);
+            var factors = Vector512.Create((18734 << 16) | unchecked((ushort)-22554)).AsInt16();
+            var greenL = Avx512BW.MultiplyAddAdjacent(Avx512BW.UnpackLow(cb, cr), factors);
+            var greenU = Avx512BW.MultiplyAddAdjacent(Avx512BW.UnpackHigh(cb, cr), factors);
+            var green = Avx512BW.PackSignedSaturate((greenL + half) >> 16, (greenU + half) >> 16);
+            return (y + cr + MultiplyFraction(cr, 26345), y - cr + green, y + cb + cb + MultiplyFraction(cb, -14942));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector512<short> MultiplyFraction(Vector512<short> value, short factor)
+            => (Avx512BW.MultiplyHigh(value + value, Vector512.Create(factor)) + Vector512<short>.One) >> 1;
+    }
+
+    // 32 pixels (128 bytes) per iteration with AVX2: vpmovzxbw/vpmovsxbw avoid shift-right sign extension.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void YCbCrToRgbx32(ref byte fromY, ref byte fromCb, ref byte fromCr, ref byte target)
     {
-        var zero = Vector256<byte>.Zero;
-        var y = Vector256.LoadUnsafe(ref fromY);
-        var offset = Vector256.Create((byte)128);
-        var cb = Avx2.Xor(Vector256.LoadUnsafe(ref fromCb), offset);
-        var cr = Avx2.Xor(Vector256.LoadUnsafe(ref fromCr), offset);
-        var (r0, g0, b0) = Convert(Avx2.UnpackLow(y, zero).AsInt16(), Avx2.UnpackLow(zero, cb).AsInt16(), Avx2.UnpackLow(zero, cr).AsInt16());
-        var (r1, g1, b1) = Convert(Avx2.UnpackHigh(y, zero).AsInt16(), Avx2.UnpackHigh(zero, cb).AsInt16(), Avx2.UnpackHigh(zero, cr).AsInt16());
+        var offset = Vector128.Create((byte)128);
+        var (r0, g0, b0) = Convert(
+            Avx2.ConvertToVector256Int16(Vector128.LoadUnsafe(ref fromY)),
+            Avx2.ConvertToVector256Int16((Vector128.LoadUnsafe(ref fromCb) ^ offset).AsSByte()),
+            Avx2.ConvertToVector256Int16((Vector128.LoadUnsafe(ref fromCr) ^ offset).AsSByte()));
+        var (r1, g1, b1) = Convert(
+            Avx2.ConvertToVector256Int16(Vector128.LoadUnsafe(ref fromY, 16)),
+            Avx2.ConvertToVector256Int16((Vector128.LoadUnsafe(ref fromCb, 16) ^ offset).AsSByte()),
+            Avx2.ConvertToVector256Int16((Vector128.LoadUnsafe(ref fromCr, 16) ^ offset).AsSByte()));
         var (red, green, blue) = (Avx2.PackUnsignedSaturate(r0, r1), Avx2.PackUnsignedSaturate(g0, g1), Avx2.PackUnsignedSaturate(b0, b1));
 
         var opaque = Vector256.Create(byte.MaxValue);
@@ -278,16 +517,13 @@ internal static class JpegKernels
         var pixels2 = Avx2.UnpackLow(rg1, bx1).AsByte();
         var pixels3 = Avx2.UnpackHigh(rg1, bx1).AsByte();
         Avx2.Permute2x128(pixels0, pixels1, 0x20).StoreUnsafe(ref target);
-        Avx2.Permute2x128(pixels2, pixels3, 0x20).StoreUnsafe(ref target, 32);
-        Avx2.Permute2x128(pixels0, pixels1, 0x31).StoreUnsafe(ref target, 64);
+        Avx2.Permute2x128(pixels0, pixels1, 0x31).StoreUnsafe(ref target, 32);
+        Avx2.Permute2x128(pixels2, pixels3, 0x20).StoreUnsafe(ref target, 64);
         Avx2.Permute2x128(pixels2, pixels3, 0x31).StoreUnsafe(ref target, 96);
 
-        // The differences come 256 times too large.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static (Vector256<short> R, Vector256<short> G, Vector256<short> B) Convert(Vector256<short> y, Vector256<short> cb, Vector256<short> cr)
         {
-            cb = Avx2.ShiftRightArithmetic(cb, 8);
-            cr = Avx2.ShiftRightArithmetic(cr, 8);
             var half = Vector256.Create(32768);
             var factors = Vector256.Create((18734 << 16) | unchecked((ushort)-22554)).AsInt16();
             var greenL = Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(cb, cr), factors);
