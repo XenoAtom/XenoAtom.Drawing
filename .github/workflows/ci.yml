@@ -127,6 +127,7 @@ jobs:
         run: |
           dotnet publish ../samples/Gallery -c Release -r osx-arm64 -o "$RUNNER_TEMP/gallery"
           "$RUNNER_TEMP/gallery/Gallery" check --metal
+          "$RUNNER_TEMP/gallery/Gallery" frames --metal
 
   # Packs, and publishes a tag to NuGet. It runs no tests of its own, so a version is only published when all systems have passed them.
   build:
