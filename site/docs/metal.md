@@ -110,10 +110,13 @@ An `IOSurface` is memory that several libraries and processes use without a copy
 ```csharp
 using var surface = new SurfaceTexture(renderer.Device, new Size32(1280, 720));
 
-var commands = renderer.CommandQueue.CommandBuffer();
-renderer.Render(commands, surface.Texture, picture, options);
-commands.Commit();
-commands.WaitUntilCompleted();
+using (new AutoreleasePool())
+{
+    var commands = renderer.CommandQueue.CommandBuffer();
+    renderer.Render(commands, surface.Texture, picture, options);
+    commands.Commit();
+    commands.WaitUntilCompleted();
+}
 Show(surface.Surface.Handle); // the IOSurfaceRef, for who shows it
 
 void Show(nint ioSurface)
@@ -146,14 +149,23 @@ await using var image = interop.ImportImage(
     });
 
 // For each frame: the value goes up by two
-var commands = renderer.CommandQueue.CommandBuffer();
-commands.EncodeWaitForEventValue(sharedEvent.AsMTLEventProtocol, value);
-renderer.Render(commands, surface.Texture, picture, options);
-commands.EncodeSignalEventValue(sharedEvent.AsMTLEventProtocol, value + 1);
-commands.Commit();
+using (new AutoreleasePool())
+{
+    var commands = renderer.CommandQueue.CommandBuffer();
+    commands.EncodeWaitForEventValue(sharedEvent.AsMTLEventProtocol, value);
+    renderer.Render(commands, surface.Texture, picture, options);
+    commands.EncodeSignalEventValue(sharedEvent.AsMTLEventProtocol, value + 1);
+    commands.Commit();
+}
 await drawingSurface.UpdateWithTimelineSemaphoresAsync(image, semaphore, value + 1, semaphore, value + 2);
 value += 2;
+
+// At the end
+ObjCRuntime.objc_release(new(sharedEvent.Handle));
 ```
+
+- **End the pool before the `await`.** The code after it can run on another thread, and a pool belongs to one.
+- **If the surface is transparent,** create it with `MTLPixelFormat.MTLPixelFormatBGRA8Unorm`, and draw with `BlendSpace.EncodedSrgb`. Avalonia expects colors that were multiplied by their alpha after encoding.
 
 ## Video
 

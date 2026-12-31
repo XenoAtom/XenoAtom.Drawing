@@ -25,8 +25,8 @@ namespace XenoAtom.Drawing.Metal;
 /// </para>
 /// <para>
 /// <b>Colors.</b> Formats with 8 bits become a texture that encodes sRGB, so that the renderer blends in linear light. The numbers in the surface are those that all
-/// others expect. Metal has no such format with 10 bits: the renderer encodes these colors itself, and an image of them needs
-/// <see cref="BitmapAlpha.PremultipliedEncoded"/>. Floats have linear light.
+/// others expect. Metal has no such format with 10 bits: the renderer encodes these colors itself. An image of them needs <see cref="BitmapAlpha.Opaque"/> with
+/// <see cref="TextureImage.IsSrgbEncoded"/>, or <see cref="BitmapAlpha.PremultipliedEncoded"/> if they are transparent. Floats have linear light.
 /// </para>
 /// <para>For video in planes, use <see cref="VideoImage.FromPixelBuffer"/>.</para>
 /// </remarks>
