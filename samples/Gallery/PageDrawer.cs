@@ -14,10 +14,9 @@ internal sealed class PageDrawer : IDisposable
     private readonly GraphicsManager? _manager;
     private readonly GraphicsDevice? _device;
     private readonly VulkanRenderer? _renderer;
+    private readonly MetalTarget? _metal;
 
-    private PageDrawer()
-    {
-    }
+    private PageDrawer(MetalTarget? metal) => _metal = metal;
 
     private PageDrawer(bool isChecked)
     {
@@ -30,9 +29,21 @@ internal sealed class PageDrawer : IDisposable
     public bool HasFailed { get; private set; }
 
     /// <summary>Draws without a GPU. The pixels are the same on each computer.</summary>
-    public static PageDrawer CreateWithoutGpu() => new();
+    public static PageDrawer CreateWithoutGpu() => new(null);
 
-    /// <summary>Draws with the GPU.</summary>
+    /// <summary>Draws with Metal.</summary>
+    /// <exception cref="PlatformNotSupportedException">This is not a Mac with an Apple silicon processor and macOS 26.</exception>
+    public static PageDrawer CreateWithMetal()
+    {
+        if (!MetalPresenter.IsSupported)
+        {
+            throw new PlatformNotSupportedException("Metal needs Apple silicon and macOS 26.");
+        }
+        GalleryVideo.IsForMetal = true;
+        return new(new MetalTarget());
+    }
+
+    /// <summary>Draws with the GPU and Vulkan.</summary>
     /// <param name="isChecked">Whether the validation layer of Vulkan checks all calls. It must be installed.</param>
     public static PageDrawer CreateWithGpu(bool isChecked) => new(isChecked);
 
@@ -52,6 +63,10 @@ internal sealed class PageDrawer : IDisposable
         page.Draw(_recorder, Seconds);
         var (width, height) = ((int)Math.Ceiling(area.Width * scale), (int)Math.Ceiling(area.Height * scale));
         var options = new RenderOptions { Background = page.Background, Transform = Matrix3x2F64.CreateTranslation(-area.Left, -area.Top) * Matrix3x2F64.CreateScale(scale) };
+        if (MetalPresenter.IsSupported && _metal is not null)
+        {
+            return page.Format == BitmapFormat.Rgba8DisplayP3 ? _metal.DrawDisplayP3(_recorder, new(width, height), options) : _metal.Draw(_recorder, new(width, height), options);
+        }
         if (page.Format == BitmapFormat.Rgba8DisplayP3)
         {
             if (_renderer is null)
@@ -90,6 +105,10 @@ internal sealed class PageDrawer : IDisposable
 
     public void Dispose()
     {
+        if (MetalPresenter.IsSupported)
+        {
+            _metal?.Dispose();
+        }
         _renderer?.Dispose();
         _device?.Dispose();
         _manager?.Dispose();

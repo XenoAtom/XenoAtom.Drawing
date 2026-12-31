@@ -24,6 +24,9 @@ switch (args)
     case ["check", "--gpu"]:
         return Check(PageDrawer.CreateWithGpu(isChecked: true));
 
+    case ["check", "--metal"]:
+        return Check(PageDrawer.CreateWithMetal());
+
     case ["frames"]:
         return FrameCheck.RunWithSurface(pages) ? 0 : 1;
 
@@ -54,13 +57,14 @@ switch (args)
             Gallery window [--p3|--hdr|--pq] [--vulkan]                       Arrow keys or Page Up/Down change page, C cycles color mode, Escape closes
             Gallery docs [page ...]                                           Draws the pictures of site/gallery.md and the banner again: the ones that
                                                                               have changed, or the pages that you name
-            Gallery check [--gpu]                                             Fails if a page has no picture in the docs, or if it or the banner looks
+            Gallery check [--gpu|--metal]                                     Fails if a page has no picture in the docs, or if it or the banner looks
                                                                               different there
             Gallery frames [--texture]                                        Checks that the frames of a window allocate no memory. It needs
                                                                               VK_EXT_headless_surface, which Lavapipe has
 
             --cpu      Draws without a GPU
-            --gpu      Draws with the GPU, and also fails if the validation layer of Vulkan has a message, or is not there
+            --metal    Draws with Metal, on a Mac
+            --gpu      Draws with Vulkan, and also fails if the validation layer of Vulkan has a message, or is not there
             --texture  Draws the frames into a texture, which works on each system
             --vulkan   Uses Vulkan for the window, also on a Mac where Metal is the default
             --p3       Requests a Display P3 swapchain for the window
