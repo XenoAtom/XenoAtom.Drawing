@@ -116,8 +116,9 @@ painting/fill/invalid-FuncIRI-with-a-currentColor-fallback: 1.00 0.992 0.984: re
 painting/fill/invalid-FuncIRI-with-a-fallback-color: 1.00 0.992 0.984: resvg takes the color after the link. SVG 2 supports us: a gradient without stops is a valid link and paints nothing.
 painting/fill/rgba-0-127-0-50percent: 1.00 0.946 0.952: resvg reads the alpha of 50% as 1 and the color as black. CSS Color 4 supports us.
 painting/marker/on-ArcTo: 1.00 0.337 0.123: resvg makes several curves of an arc, and draws a marker between them. SVG 2 supports us: markers are at the ends of the segments of the path.
-painting/marker/orient=auto-on-M-C-C-4: 1.00 0.210 0.002: the path goes back the way it came, so the middle between its directions is on either side. SVG 2 does not say on which. Ours is the one of browsers.
+painting/marker/orient=auto-on-M-C-C-4: 1.00 0.060 0.002: the markers are the same. Where the two sides of the thin line nearly touch, some pixels differ, because resvg counts 4 × 4 points of a pixel.
 painting/marker/orient=auto-on-M-C-C-5: 1.00 0.061 0.001: the markers are the same. Where the two sides of the thin line nearly touch, some pixels differ, because resvg counts 4 × 4 points of a pixel.
+painting/marker/orient=auto-on-M-L-Z: 1.00 0.308 0.000: where the line turns back, resvg turns the marker to the other side, and we to the one of Chromium and Firefox. SVG 2 only asks for half way between both directions.
 painting/marker/recursive-5: 1.00 0.331 0.105: resvg removes one link of a circle for the whole file, we ignore a link to what is being drawn. SVG 2 says that such links are invalid, but not which of them.
 painting/marker/recursive-via-mask: 1.00 0.831 0.655: resvg removes one link of a circle for the whole file, we ignore a link to what is being drawn. SVG 2 says that such links are invalid, but not which of them.
 painting/marker/recursive-via-pattern: 1.00 0.529 0.276: resvg removes one link of a circle for the whole file, we ignore a link to what is being drawn. SVG 2 says that such links are invalid, but not which of them.

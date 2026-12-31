@@ -25,7 +25,7 @@ internal sealed partial class SvgPainter
         {
             owner?.Omit("a clip that is a shape of CSS, or in another file");
         }
-        if (!TryOpen(link, "clipPath", out var element, out var open))
+        if (!TryOpen(link, "clipPath", null, out var element, out var open))
         {
             draw();
             return;
@@ -104,7 +104,7 @@ internal sealed partial class SvgPainter
     /// <param name="draw">Draws what is masked.</param>
     private void DrawMasked(SvgNode node, string link, Matrix3x2F64 matrix, Action draw)
     {
-        if (!TryOpen(link, "mask", out var element, out var open))
+        if (!TryOpen(link, "mask", node.Style, out var element, out var open))
         {
             draw();
             return;
@@ -324,10 +324,14 @@ internal sealed partial class SvgPainter
     }
 
     /// <summary>Gets the element to which a property links, and the open elements inside of it. A link to nothing, or to an element that is open, does nothing.</summary>
-    private bool TryOpen(string link, string name, out SvgElement element, out OpenElement? open)
+    private bool TryOpen(string link, string name, SvgStyle? owner, out SvgElement element, out OpenElement? open)
     {
         element = null!;
         open = _open;
+        if (link.StartsWith("url(", StringComparison.OrdinalIgnoreCase) && !SvgText.TryParseLink(link, out _, out _))
+        {
+            owner?.Omit($"a {name} in another file");
+        }
         if (link == "none" || !SvgText.TryParseLink(link, out var id, out _) || reader.Find(id) is not { IsSvg: true } target || target.Name != name || Contains(_open, target))
         {
             return false;

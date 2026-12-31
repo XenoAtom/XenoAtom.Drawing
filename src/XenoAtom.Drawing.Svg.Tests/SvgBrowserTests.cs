@@ -383,4 +383,62 @@ public sealed class SvgBrowserTests
     [DataRow("<svg>\r\n\r\n<script/></svg>", 3)]
     [DataRow("<svg>\n<defs><g id='a'><script/></g></defs>\n<script/><use href='#a'/></svg>", 2)]
     public void Omissions_HaveTheFirstLine(string text, int line) => Assert.AreEqual(line, SvgPicture.Parse(text).Omissions[0].Line);
+
+    // Where a line turns back, both sides are half way. WebKit does not always take the one of the others
+    [TestMethod]
+    [DataRow("M0 0L50 50L0 0", 80, 20)]
+    [DataRow("M100 100L50 50L100 100", 20, 80)]
+    [DataRow("M0 50H50H0", 50, 20)]
+    [DataRow("M100 50H50H100", 50, 80)]
+    [DataRow("M50 0V50V0", 80, 50)]
+    [DataRow("M50 100V50V100", 20, 50)]
+    public void Marker_WhereTheLineTurnsBack_IsOnOneSide(string path, int x, int y)
+    {
+        var pixels = SvgFile.Draw($"<marker id='m' orient='auto' overflow='visible' markerUnits='userSpaceOnUse' markerWidth='9' markerHeight='9'><rect y='-5' width='60' height='10' fill='lime'/></marker><path d='{path}' marker-mid='url(#m)' fill='none'/>");
+        Assert.AreEqual("00ff00 -", $"{pixels.GetHex(x, y)} {pixels.GetHex(100 - x, 100 - y)}");
+    }
+
+    [TestMethod]
+    [DataRow("scale(10)", 10, 10)]
+    [DataRow("scale(.1)", 10, 10)]
+    [DataRow("scale(3 1)", 13, 4)] // By the square root of (3² + 1²) / 2
+    public void Marker_OfALineThatDoesNotScale_DoesNotScale(string transform, int width, int height)
+    {
+        var pixels = SvgFile.Draw($"<marker id='m' overflow='visible' markerWidth='9' markerHeight='9'><rect width='10' height='10' fill='lime'/></marker><path d='M0 0H1' marker-start='url(#m)' vector-effect='non-scaling-stroke' stroke-width='1' transform='{transform}'/>");
+        Assert.AreEqual("00ff00 - -", $"{pixels.GetHex(width - 1, height - 1)} {pixels.GetHex(width + 1, height - 1)} {pixels.GetHex(width - 1, height + 1)}");
+    }
+
+    [TestMethod]
+    public void Marker_ThatIsNotShown_CanBeUsed()
+        => Assert.AreEqual("00ff00", SvgFile.Draw("<marker id='m' display='none' markerWidth='99' markerHeight='99'><rect width='99' height='99' fill='lime'/></marker><path d='M0 0H1' marker-start='url(#m)'/>").GetHex(50, 50));
+
+    [TestMethod]
+    [DataRow("marker-end", "marker")]
+    [DataRow("mask", "mask")]
+    [DataRow("filter", "filter")]
+    public void Link_ToAnotherFile_IsTold(string property, string name)
+        => Assert.AreEqual($"a {name} in another file", string.Join(", ", SvgFile.GetOmissions($"<path d='M0 0H9' {property}='url(other.svg#a)'/>")));
+
+    // Chromium has both, WebKit only the one to fill, and Firefox none
+    [TestMethod]
+    [DataRow("<use href='#a' fill='lime' stroke='red'/>", "00ff00")]
+    [DataRow("<use href='#b' fill='red' stroke='lime'/>", "00ff00")]
+    [DataRow("<g fill='lime'><use href='#a'/></g>", "00ff00")]
+    [DataRow("<use href='#a' fill='none'/>", "-")]
+    [DataRow("<use href='#a' fill='lime' fill-opacity='0'/>", "-")] // It is inherited
+    [DataRow("<g color='red'><use href='#d' fill='currentColor'/></g>", "00ff00")]
+    [DataRow("<use href='#c' fill='lime' stroke='red'/>", "00ff00")]
+    [DataRow("<marker id='m' overflow='visible'><use href='#a' fill='context-stroke'/></marker><path d='M0 0H1' stroke='lime' marker-end='url(#m)'/>", "00ff00")]
+    public void ContextPaint_IsTheOneOfTheUse(string use, string color)
+    {
+        var svg = SvgFile.Read($"<defs><rect id='a' width='100' height='100' fill='context-fill' stroke='none'/><rect id='b' width='100' height='100' fill='context-stroke' stroke='none'/><use id='c' href='#b' stroke='context-fill'/><g id='d' color='lime'><rect width='100' height='100' fill='context-fill' stroke='none'/></g></defs>{use}");
+        Assert.AreEqual(color, SvgFile.Draw(svg).GetHex(50, 50));
+        Assert.IsTrue(svg.Omissions.IsEmpty);
+    }
+
+    [TestMethod]
+    [DataRow("<rect width='9' height='9' fill='context-fill'/>", "'context-fill' outside of a marker and a 'use'")]
+    [DataRow("<linearGradient id='g'><stop/></linearGradient><defs><rect id='a' width='9' height='9' fill='context-fill'/></defs><use href='#a' fill='url(#g)'/>", "'context-fill' of a gradient or a pattern")]
+    public void ContextPaint_ThatIsMissing_IsTold(string content, string omission)
+        => Assert.AreEqual(omission, string.Join(", ", SvgFile.GetOmissions(content)));
 }

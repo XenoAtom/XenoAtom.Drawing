@@ -16,7 +16,7 @@ internal sealed partial class SvgPainter
     /// <summary>Draws a node with the property <c>filter</c>.</summary>
     private void DrawFiltered(SvgNode node, SvgStyle style, in Matrix3x2F64 matrix)
     {
-        var inner = new SvgPainter(reader, recorder, matrix * toPixels) { _open = _open, _markerFill = _markerFill, _markerStroke = _markerStroke, _isInMarker = _isInMarker };
+        var inner = new SvgPainter(reader, recorder, matrix * toPixels) { _open = _open, _paintContext = _paintContext };
         var steps = style.Get<List<Func<LayerFilter, LayerFilter>>>("filter", [], (string text, SvgStyle own, out List<Func<LayerFilter, LayerFilter>> value) => inner.TryParseFilter(text, own, node, out value));
         if (steps.Count == 0)
         {
@@ -51,7 +51,12 @@ internal sealed partial class SvgPainter
             }
             if (name.Equals("url", StringComparison.OrdinalIgnoreCase))
             {
-                if (!SvgText.TryParseLink(start[..^rest.Length].ToString(), out var id, out _) || reader.Find(id) is not { IsSvg: true, Name: "filter" } filter)
+                var isHere = SvgText.TryParseLink(start[..^rest.Length].ToString(), out var id, out _);
+                if (!isHere)
+                {
+                    style.Omit("a filter in another file");
+                }
+                if (!isHere || reader.Find(id) is not { IsSvg: true, Name: "filter" } filter)
                 {
                     return false;
                 }

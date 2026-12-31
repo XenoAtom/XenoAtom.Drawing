@@ -12,7 +12,7 @@ internal sealed partial class SvgPainter
     private Paint? GetPaint(SvgNode node, SvgStyle style, string name, out PatternTile? pattern, bool hasOpacity = true)
     {
         pattern = null;
-        var (link, color) = style.Get(name, (null, name == "fill" ? Colors.Black : null), (string text, SvgStyle _, out (string?, Color?) value) => TryParsePaint(text, style, out value));
+        var (link, color) = GetLinkAndColor(style, name, style);
         var paint = color is { } own ? own : (Paint?)null;
         if (link is not null && reader.Find(link) is { IsSvg: true } element)
         {
@@ -28,6 +28,9 @@ internal sealed partial class SvgPainter
         }
         return hasOpacity ? paint?.MultiplyOpacity(GetOpacity(style, name)) : paint;
     }
+
+    private (string? Link, Color? Color) GetLinkAndColor(SvgStyle owner, string name, SvgStyle style)
+        => owner.Get(name, (null, name == "fill" ? Colors.Black : null), (string text, SvgStyle _, out (string?, Color?) value) => TryParsePaint(text, style, out value));
 
     // The color after a link is for a link that leads to nothing.
     private bool TryParsePaint(string text, SvgStyle style, out (string? Link, Color? Color) value)
@@ -48,11 +51,10 @@ internal sealed partial class SvgPainter
             case "none":
                 return true;
             case "context-fill" or "context-stroke":
-                var paint = text == "context-fill" ? _markerFill : _markerStroke;
-                value.Color = paint.Color;
-                if (!_isInMarker || !paint.IsColor)
+                if (_paintContext is null || !TryGetContextColor(_paintContext, text["context-".Length..], style, out value.Color))
                 {
-                    style.Omit(_isInMarker ? $"'{text}' of a gradient or a pattern" : $"'{text}' outside of a marker");
+                    value.Color = null;
+                    style.Omit(_paintContext is null ? $"'{text}' outside of a marker and a 'use'" : $"'{text}' of a gradient or a pattern");
                 }
                 return true;
         }

@@ -65,7 +65,10 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
                 DrawShape(node, style, path, matrix);
             }
         }
+        var last = _paintContext;
+        _paintContext = style.Element is { IsSvg: true, Name: "use" } ? new(node, style, last) : last;
         DrawChildren(node, matrix);
+        _paintContext = last;
     }
 
     /// <summary>Gets whether an element is a group for the modes in it, whatever else it has.</summary>
@@ -182,7 +185,7 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
             return;
         }
         var stroke = GetStroke(node, style, path);
-        var isFixed = style.GetText("vector-effect") == "non-scaling-stroke";
+        var isFixed = HasFixedStroke(style);
         if (pattern is not null)
         {
             DrawPattern(pattern, path, stroke, FillRule.NonZero, GetOpacity(style, "stroke"), matrix);
@@ -201,6 +204,9 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
             style.Omit("'vector-effect' of a line with a gradient or a pattern");
         }
     }
+
+    /// <summary>Gets whether a line has its width in the target, and not in the space of the shape.</summary>
+    private static bool HasFixedStroke(SvgStyle style) => style.GetText("vector-effect") == "non-scaling-stroke";
 
     private static double GetStrokeWidth(SvgNode node, SvgStyle style)
         => style.Get("stroke-width", 1.0, (string text, SvgStyle style, out double value) => TryParseWidth(text, style, SvgReader.GetDiagonal(node.Viewport), out value) && value >= 0);
@@ -259,7 +265,7 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
     {
         var other = new PictureRecorder();
         var start = _context.SpentSteps;
-        draw(new(reader, other, pixels) { _open = open, _markerFill = _markerFill, _markerStroke = _markerStroke, _isInMarker = _isInMarker }, other);
+        draw(new(reader, other, pixels) { _open = open, _paintContext = _paintContext }, other);
         return (other.Finish(), _context.SpentSteps - start);
     }
 }

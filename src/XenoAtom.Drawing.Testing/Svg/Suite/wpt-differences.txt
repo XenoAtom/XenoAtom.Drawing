@@ -2,12 +2,6 @@
 # mean: see SvgComparison), and what. A line goes when the reader learns it: then the test fails until it is removed.
 css/filter-effects/feGaussianBlur-edgeMode-duplicate: 1.00 0.718 0.487: we ignore `edgeMode` of a blur, and `Omissions` does not say so. Filter Effects 1 supports the test, but only WebKit draws it.
 css/filter-effects/feGaussianBlur-negative-deviation: 0.29 0.150 0.007: with one negative number of two, we blur in the other direction. Filter Effects 1 supports the test: a negative value disables the filter primitive.
-svg/painting/marker-007: 1.00 0.902 0.808: we leave out a `marker` that has `display="none"` itself. SVG 2 supports the test: it can still be referenced.
-svg/painting/reftests/marker-data-uri-reference: 1.00 0.989 0.978: we leave out a marker of another file, and `Omissions` does not say so, as it does for a paint.
-svg/painting/reftests/marker-external-reference: 1.00 0.989 0.978: we leave out a marker of another file, and `Omissions` does not say so, as it does for a paint.
-svg/painting/reftests/marker-units-strokewidth-non-scaling-stroke: 1.00 0.999 0.998: with `non-scaling-stroke`, we scale the marker with the shape. SVG 2 supports the test: the marker does not scale either.
-svg/painting/reftests/marker-units-strokewidth-non-scaling-stroke-bounds: 1.00 0.989 0.978: with `non-scaling-stroke`, we scale the marker with the shape. SVG 2 supports the test: the marker does not scale either.
-svg/painting/reftests/markers-orient-002: 1.00 0.961 0.115: where a closed path turns by 180 degrees, we do not always turn the marker to the side that Chromium and Firefox take. SVG 2 only asks for half way between both directions.
 svg/path/bearing/absolute: 1.00 0.985 0.970: we do not know the command `B` of a path, and `Omissions` does not say so. No browser does.
 svg/path/bearing/relative: 1.00 0.985 0.970: we do not know the command `B` of a path, and `Omissions` does not say so. No browser does.
 svg/path/bearing/zero: 0.99 0.577 0.349: we do not know the command `B` of a path, and `Omissions` does not say so. No browser does.

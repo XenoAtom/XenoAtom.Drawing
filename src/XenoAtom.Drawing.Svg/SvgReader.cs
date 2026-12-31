@@ -351,9 +351,9 @@ internal sealed partial class SvgReader : IDisposable
         var style = GetStyle(marker);
         var size = new SizeF64(GetLength(marker, style, "markerWidth", around.Width) ?? 3, GetLength(marker, style, "markerHeight", around.Height) ?? 3);
         var viewBox = GetViewBox(marker);
-        if (size.IsEmpty || viewBox is { IsEmpty: true } || IsHidden(style))
+        if (size.IsEmpty || viewBox is { IsEmpty: true })
         {
-            return null;
+            return null; // With `display: none`, it can still be used
         }
         var rect = new RectF64(PointF64.Zero, size);
         var viewport = viewBox?.Size ?? size;
