@@ -179,7 +179,21 @@ void ShowFrame(CVBufferRef pixelBuffer)
 - **The size and the colors** come from the pixel buffer, also for HDR.
 - **You can release the pixel buffer at once.** The video keeps it until the GPU has read it. Give a pool with a fixed size three more.
 - **Ask the decoder for `420v`, or for `x420` with 10 bits.** Metal cannot read the compressed formats with 10 bits.
-- **Frames with red, green and blue** go into a `SurfaceTexture`. Ask ScreenCaptureKit for the color space sRGB, because a `TextureImage` expects it.
+- **Frames with red, green and blue** go into a `SurfaceTexture`. Set the `TextureImage.Primaries` to match the capture: sRGB is the default, and `ColorPrimaries.DisplayP3` preserves Display P3 colors.
+
+For an opaque 10-bit Display P3 capture, wrap its `BGR10A2Unorm` texture with both settings. The stored alpha bits can be zero:
+
+```csharp
+// sceneTexture is the texture of the capture's SurfaceTexture.
+var capture = new TextureImage(sceneTexture, BitmapAlpha.Opaque)
+{
+    Primaries = ColorPrimaries.DisplayP3,
+    IsSrgbEncoded = true,
+};
+recorder.DrawImage(capture, new RectF64(0, 0, 640, 360));
+```
+
+`IsSrgbEncoded` decodes opaque normalized numbers before filtering. Use it only with opaque normalized textures; an `_sRGB` format decodes them already. For transparency, use `PremultipliedEncoded` when the colors were multiplied after encoding. Floats remain linear, as do opaque normalized formats without sRGB when this setting is false.
 
 ## A faster start
 

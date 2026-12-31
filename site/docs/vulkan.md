@@ -196,11 +196,15 @@ swapchain.Present();
 Here `sceneFramebuffer` draws into `sceneTexture`. Each frame shows the new scene in the same picture. Keep the texture alive while you use the picture. The picture cannot draw into the texture it reads.
 
 - Use a 2D texture with `TextureUsage.Sampled`, one layer and one sample per pixel. For an array, give a view of one layer.
-- `R8_G8_B8_A8_UNorm_SRgb` and `R16_G16_B16_A16_Float` work both to draw into and to read. Not every target format can be read. For sRGB colors use an sRGB format or view.
+- `R8_G8_B8_A8_UNorm_SRgb` and `R16_G16_B16_A16_Float` work both to draw into and to read. Not every target format can be read.
 - For transparency use `PremultipliedLinear` if you multiplied by alpha in linear light, or `PremultipliedEncoded` if you multiplied after encoding.
-- Supply each mip level after each change. For opaque pixels and linear products you can use `commands.GenerateMipmaps(sceneTexture)` with `TextureUsage.GenerateMipmaps` and a format that supports it.
-- For `PremultipliedEncoded` mipmaps, unpremultiply, decode to linear light and premultiply again before averaging. Then unpremultiply, encode and premultiply the result (or write transparent black when alpha is zero).
-- Give `Fallback` a bitmap if you also draw [without a GPU](cpu.md).
+- Supply each mip level after each change. For linear light, or opaque pixels and linear products in an sRGB format, use `commands.GenerateMipmaps(sceneTexture)` with `TextureUsage.GenerateMipmaps` and a format that supports it.
+- With `IsSrgbEncoded` and a format without sRGB, average decoded linear light and encode the result. For `PremultipliedEncoded`, unpremultiply, decode and premultiply before averaging; afterwards unpremultiply, encode and premultiply the result (or write transparent black when alpha is zero).
+- Give `Fallback` a bitmap if you also draw [without a GPU](cpu.md). It keeps its own colors and alpha.
+
+For opaque encoded numbers, use an sRGB format or view, or set `IsSrgbEncoded = true`, including for 10-bit textures whose alpha bits may be zero.
+
+Textures use sRGB primaries by default. Set `Primaries = ColorPrimaries.DisplayP3` for Display P3, with either alpha convention or opaque pixels, including linear floats. This does not choose the transfer curve: formats without sRGB still mean linear light unless you use `IsSrgbEncoded` for opaque normalized numbers or `PremultipliedEncoded` for normalized products.
 
 A [redraw history](redraw.md) counts the texture as changed in every frame. For a scene that can pause, set `UsesExplicitInvalidation = true` and call `view.Invalidate()` when you draw a new scene.
 

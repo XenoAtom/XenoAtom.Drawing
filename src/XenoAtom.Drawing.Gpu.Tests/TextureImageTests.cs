@@ -640,13 +640,19 @@ internal sealed class TextureImageTests
     }
 
     [TestMethod]
-    public void TheSameTexture_AllocatesNothing()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void TheSameTexture_AllocatesNothing(bool encodedP3)
     {
         using var target = new GpuTarget(Width, Height);
         using var renderer = new GpuRenderer(Device);
         using var texture = CreateTexture(PixelFormat.R8_G8_B8_A8_UNorm);
         using var commands = Device.CreateCommandBuffer();
-        var image = new TextureImage(texture, BitmapAlpha.Opaque);
+        var image = new TextureImage(texture, BitmapAlpha.Opaque)
+        {
+            Primaries = encodedP3 ? ColorPrimaries.DisplayP3 : ColorPrimaries.Automatic,
+            IsSrgbEncoded = encodedP3,
+        };
         var recorder = new PictureRecorder();
         DrawFrames();
         Assert.AreEqual(0, DrawFrames());

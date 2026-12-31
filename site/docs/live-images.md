@@ -56,6 +56,8 @@ slot.SetContent(photo); // later, when it is there
 - **The size stays.** Content with another size is stretched to it.
 - **Tell the window to draw** when [another thread sets it](redraw.md#images-that-another-thread-replaces).
 
+A slot can also show a screen capture through a `TextureImage` from [Vulkan](vulkan.md#textures-of-your-program) or [Metal](metal.md#video).
+
 ### Show an image while it loads
 
 A [`BitmapDecoder`](image-files.md#files-that-arrive-in-parts) knows which pixels it already has. The slot can show only those pixels:

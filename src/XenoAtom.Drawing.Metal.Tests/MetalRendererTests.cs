@@ -239,7 +239,9 @@ internal sealed unsafe class MetalRendererTests
 
     // The texture unit decodes the colors before it exchanges them with the alpha, and no shader can undo this.
     [TestMethod]
-    public void AViewThatExchangesColorsAndAlpha_NeedsAFormatWithoutSrgb()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AViewThatExchangesColorsAndAlpha_NeedsAFormatWithoutSrgb(bool primariesFirst)
     {
         foreach (var format in new[] { MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB, MTLPixelFormat.MTLPixelFormatRGBA8Unorm })
         {
@@ -254,12 +256,41 @@ internal sealed unsafe class MetalRendererTests
             if (format == MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB)
             {
                 Assert.ThrowsExactly<ArgumentException>(() => new TextureImage(view, BitmapAlpha.PremultipliedEncoded));
+                Assert.ThrowsExactly<ArgumentException>(() => Create(BitmapAlpha.PremultipliedEncoded, false));
             }
             else
             {
-                new TextureImage(view, BitmapAlpha.PremultipliedEncoded).Dispose();
+                using var encoded = Create(BitmapAlpha.PremultipliedEncoded, false);
+                Assert.AreEqual(ImageColors.DisplayP3 | ImageColors.EncodedAlpha, encoded.Colors);
+            }
+            using (var opaque = Create(BitmapAlpha.Opaque, true))
+            {
+                Assert.AreEqual(format == MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB ? ImageColors.DisplayP3 : ImageColors.DisplayP3 | ImageColors.EncodedAlpha, opaque.Colors);
             }
             objc_release(new(view.Handle));
+
+            TextureImage Create(BitmapAlpha alpha, bool encoded) => primariesFirst
+                ? new(view, alpha) { Primaries = ColorPrimaries.DisplayP3, IsSrgbEncoded = encoded }
+                : new(view, alpha) { IsSrgbEncoded = encoded, Primaries = ColorPrimaries.DisplayP3 };
+        }
+    }
+
+    [TestMethod]
+    public void ATenBitP3Capture_IgnoresStoredAlphaThroughThePublicApi()
+    {
+        using var source = GpuDevice.Instance.CreateTexture(TextureDescription.Texture2D(4, 1, 1, 1, PixelFormat.B10_G10_R10_A2_UNorm, TextureUsage.Sampled));
+        uint[] pixels = [512u << 20 | 256u << 10 | 128u, 1u << 30 | 512u << 20 | 256u << 10 | 128u,
+            2u << 30 | 512u << 20 | 256u << 10 | 128u, 3u << 30 | 512u << 20 | 256u << 10 | 128u];
+        GpuDevice.Instance.UpdateTexture(source, pixels, 0, 0, 0, 4, 1, 1, 0, 0);
+        using var image = new TextureImage(source.Native, BitmapAlpha.Opaque) { Primaries = ColorPrimaries.DisplayP3, IsSrgbEncoded = true };
+        using var renderer = new GpuRenderer(GpuDevice.Instance);
+        using var target = new GpuTarget(4, 1);
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(image, new(0, 0, 4, 1));
+        var expected = Color.FromDisplayP3(512 / 1023.0, 256 / 1023.0, 128 / 1023.0).ToPremultiplied();
+        foreach (var color in target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default)))
+        {
+            Assert.IsLessThan(0.003f, System.Numerics.Vector4.Distance(expected, color));
         }
     }
 

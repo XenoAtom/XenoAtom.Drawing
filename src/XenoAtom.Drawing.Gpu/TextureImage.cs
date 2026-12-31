@@ -15,7 +15,10 @@ public sealed partial class TextureImage : ImageSource
 {
     private readonly TextureView? _view;
     private readonly PixelFormat _format;
+    private readonly bool _keepsAlphaApart;
     private readonly Lock _lock = new();
+    private ColorPrimaries _primaries;
+    private bool _isSrgbEncoded;
 
     // The changes since somebody has asked for them the last time, the only ones that are known.
     private long _revision = 1;
@@ -44,6 +47,10 @@ public sealed partial class TextureImage : ImageSource
         var level = (int)(view?.BaseMipLevel ?? 0);
         Size = new(Math.Max(1, (int)texture.Width >> level), Math.Max(1, (int)texture.Height >> level));
         Levels = (int)(view?.MipLevels ?? texture.MipLevels);
+        var swizzle = view?.Swizzle ?? default;
+        _keepsAlphaApart = swizzle.Red != TextureComponent.Alpha && swizzle.Green != TextureComponent.Alpha && swizzle.Blue != TextureComponent.Alpha
+            && swizzle.Alpha is not (TextureComponent.Red or TextureComponent.Green or TextureComponent.Blue);
+        CheckSwizzle(Colors, name);
     }
 
     /// <summary>Gets what the alpha means.</summary>
@@ -57,6 +64,57 @@ public sealed partial class TextureImage : ImageSource
     /// stretched to <see cref="Size"/>. The default is null: then such a renderer throws an exception.
     /// </summary>
     public Bitmap? Fallback { get; init; }
+
+    /// <summary>Gets the texture's primaries. <see cref="ColorPrimaries.Automatic"/> (the default) means sRGB.</summary>
+    /// <remarks>
+    /// Does not change the transfer curve or the interpretation of alpha. Applies to every mip level, but not to <see cref="Fallback"/>,
+    /// which has its own colors. Display P3 is also supported for linear float textures, including their extended range.
+    /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// The value is not <see cref="ColorPrimaries.Automatic"/>, <see cref="ColorPrimaries.Srgb"/>, or <see cref="ColorPrimaries.DisplayP3"/>.
+    /// </exception>
+    public ColorPrimaries Primaries
+    {
+        get => _primaries;
+        init
+        {
+            if (value is not (ColorPrimaries.Automatic or ColorPrimaries.Srgb or ColorPrimaries.DisplayP3))
+            {
+                throw new ArgumentException("A texture image supports the primaries of sRGB or Display P3.", nameof(value));
+            }
+            CheckSwizzle(GetColors(value, IsSrgbEncoded), nameof(Primaries));
+            _primaries = value;
+        }
+    }
+
+    /// <summary>Gets whether to request sRGB decoding for opaque normalized colors.</summary>
+    /// <remarks>
+    /// <para>
+    /// The default, <c>false</c>, preserves the interpretation of the format and <see cref="Alpha"/>. With <c>true</c>, stored alpha is ignored,
+    /// and RGB is decoded before filtering, using the curve shared by sRGB and Display P3. A format with sRGB already decodes the numbers:
+    /// they are not decoded twice.
+    /// </para>
+    /// <para>
+    /// Applies to every mip level, but not to <see cref="Fallback"/>. Supply mip levels averaged in linear light and then encoded;
+    /// generating them by averaging encoded numbers loses light.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// <c>true</c> is requested for a float format or an <see cref="Alpha"/> other than <see cref="BitmapAlpha.Opaque"/>.
+    /// </exception>
+    public bool IsSrgbEncoded
+    {
+        get => _isSrgbEncoded;
+        init
+        {
+            if (value && (IsFloatFormat || Alpha != BitmapAlpha.Opaque))
+            {
+                throw new ArgumentException("Explicit sRGB decoding requires an opaque texture with a normalized format.", nameof(value));
+            }
+            CheckSwizzle(GetColors(Primaries, value), nameof(IsSrgbEncoded));
+            _isSrgbEncoded = value;
+        }
+    }
 
     /// <summary>
     /// Gets whether the pixels only change with <see cref="Invalidate()"/>. By default, it is <c>false</c>, and a <see cref="RedrawHistory"/> draws the image
@@ -125,14 +183,36 @@ public sealed partial class TextureImage : ImageSource
     internal override bool IsOpaque => Alpha == BitmapAlpha.Opaque && Fallback is not { IsOpaque: false };
 
     /// <inheritdoc />
-    internal override ImageColors Colors => SurfaceColors ?? (_format switch
+    internal override ImageColors Colors => SurfaceColors ?? GetColors(Primaries, IsSrgbEncoded);
+
+    private ImageColors GetColors(ColorPrimaries primaries, bool isSrgbEncoded)
     {
-        PixelFormat.R16_G16_B16_A16_Float or PixelFormat.R11_G11_B10_Float => ImageColors.Extended,
-        _ when Alpha != BitmapAlpha.PremultipliedEncoded => ImageColors.Srgb,
-        PixelFormat.R8_G8_B8_A8_UNorm_SRgb or PixelFormat.B8_G8_R8_A8_UNorm_SRgb or PixelFormat.BC1_Rgb_UNorm_SRgb or PixelFormat.BC1_Rgba_UNorm_SRgb
-            or PixelFormat.BC2_UNorm_SRgb or PixelFormat.BC3_UNorm_SRgb or PixelFormat.BC7_UNorm_SRgb => ImageColors.DecodedAlpha,
-        _ => ImageColors.EncodedAlpha,
-    });
+        var colors = primaries == ColorPrimaries.DisplayP3 ? ImageColors.DisplayP3 : ImageColors.Srgb;
+        if (IsFloatFormat)
+        {
+            return colors | ImageColors.Extended;
+        }
+        if (Alpha == BitmapAlpha.PremultipliedEncoded)
+        {
+            return colors | (IsSrgbFormat ? ImageColors.DecodedAlpha : ImageColors.EncodedAlpha);
+        }
+        // An opaque view supplies alpha 1, so the existing per-texel path decodes without unpremultiplying.
+        return isSrgbEncoded && !IsSrgbFormat ? colors | ImageColors.EncodedAlpha : colors;
+    }
+
+    private bool IsFloatFormat => _format is PixelFormat.R16_G16_B16_A16_Float or PixelFormat.R11_G11_B10_Float;
+
+    private bool IsSrgbFormat => _format is PixelFormat.R8_G8_B8_A8_UNorm_SRgb or PixelFormat.B8_G8_R8_A8_UNorm_SRgb
+        or PixelFormat.BC1_Rgb_UNorm_SRgb or PixelFormat.BC1_Rgba_UNorm_SRgb or PixelFormat.BC2_UNorm_SRgb or PixelFormat.BC3_UNorm_SRgb or PixelFormat.BC7_UNorm_SRgb;
+
+    // The texture unit decodes RGB before it exchanges channels. Check both construction and each color initializer, before accepting it.
+    private void CheckSwizzle(ImageColors colors, string name)
+    {
+        if ((colors & ImageColors.DecodedAlpha) == ImageColors.DecodedAlpha && !_keepsAlphaApart)
+        {
+            throw new ArgumentException("Use a view without sRGB to exchange alpha and color channels of encoded products.", name);
+        }
+    }
 
     /// <summary>Gets what the shaders read.</summary>
     internal BindableResource Resource => _view is null ? Texture : _view;

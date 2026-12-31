@@ -13,13 +13,15 @@ namespace XenoAtom.Drawing.Vulkan;
 /// does not draw it again in between.
 /// </para>
 /// <para>
-/// <b>Colors.</b> A format with sRGB is decoded, and all others have linear light. If a texture without sRGB has encoded numbers, create it with
-/// <see cref="TextureUsage.MutableFormat"/>, and give a view with the format for sRGB. With <see cref="BitmapAlpha.PremultipliedEncoded"/>, this is not
-/// needed. Only floats have linear light then.
+/// <b>Colors.</b> A format with sRGB is decoded, and all others have linear light by default. For opaque normalized encoded numbers, set
+/// <see cref="IsSrgbEncoded"/>, or create the texture with <see cref="TextureUsage.MutableFormat"/> and give a view with the format for sRGB.
+/// With <see cref="BitmapAlpha.PremultipliedEncoded"/>, neither is needed: only floats have linear light then.
+/// Set <see cref="Primaries"/> for Display P3; the default is sRGB.
 /// </para>
 /// <para>
 /// <b>Levels.</b> <see href="https://xenoatom.github.io/drawing/docs/vulkan/#textures-of-your-program">Supply each level</see>.
-/// <see cref="CommandBuffer.GenerateMipmaps(Texture)"/> is right for linear products and opaque textures, not for encoded products.
+/// <see cref="CommandBuffer.GenerateMipmaps(Texture)"/> is right for linear products and opaque textures with linear numbers or an sRGB format,
+/// not for encoded products or opaque encoded numbers in a format without sRGB.
 /// </para>
 /// <para>
 /// <b>Lifetime.</b> The texture belongs to the application, and this object needs no disposal. After the texture is disposed, a renderer cannot
@@ -78,13 +80,6 @@ public sealed partial class TextureImage
         if (view.ArrayLayers != 1)
         {
             throw new ArgumentException("The view has several layers.", nameof(view));
-        }
-        // The texture unit decodes RGB before it exchanges channels. The shader must be able to undo that step on RGB alone.
-        var swizzle = view.Swizzle;
-        if (Colors == ImageColors.DecodedAlpha && (swizzle.Red == TextureComponent.Alpha || swizzle.Green == TextureComponent.Alpha
-            || swizzle.Blue == TextureComponent.Alpha || swizzle.Alpha is TextureComponent.Red or TextureComponent.Green or TextureComponent.Blue))
-        {
-            throw new ArgumentException("Use a view without sRGB to exchange alpha and color channels of encoded products.", nameof(view));
         }
     }
 

@@ -16,8 +16,10 @@ namespace XenoAtom.Drawing.Metal;
 /// does not draw it again in between.
 /// </para>
 /// <para>
-/// <b>Colors.</b> A format with sRGB is decoded, and all others have linear light. If a texture without sRGB has encoded numbers, give a view of it with
-/// the format for sRGB, from <c>newTextureViewWithPixelFormat</c>. With <see cref="BitmapAlpha.PremultipliedEncoded"/>, this is not needed. Only floats have linear light then.
+/// <b>Colors.</b> A format with sRGB is decoded, and all others have linear light by default. For opaque normalized encoded numbers, set
+/// <see cref="IsSrgbEncoded"/>, or give a view with the format for sRGB, from <c>newTextureViewWithPixelFormat</c>.
+/// With <see cref="BitmapAlpha.PremultipliedEncoded"/>, neither is needed: only floats have linear light then.
+/// Set <see cref="Primaries"/> for Display P3; the default is sRGB.
 /// </para>
 /// <para>
 /// <b>Lifetime.</b> The image keeps the texture until it is collected or until <see cref="Dispose"/>. After that, a renderer takes the <see cref="Fallback"/>, but what was
@@ -47,11 +49,15 @@ public sealed partial class TextureImage : IDisposable
     /// <see cref="BitmapAlpha.PremultipliedEncoded"/>, which needs a bit more time.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="texture"/> is null.</exception>
-    /// <exception cref="ArgumentException">A renderer cannot draw such a texture, or the alpha is <see cref="BitmapAlpha.Straight"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// A renderer cannot draw such a texture, the alpha is <see cref="BitmapAlpha.Straight"/>, or a view with sRGB and
+    /// <see cref="BitmapAlpha.PremultipliedEncoded"/> reads a color as alpha or alpha as a color.
+    /// </exception>
     public TextureImage(MTLTextureProtocol texture, BitmapAlpha alpha) : this(ExternalTexture.Create(texture, nameof(texture)), null, alpha)
     {
         var swizzle = texture.Swizzle();
-        CheckSwizzle(IsColor(swizzle.red) && IsColor(swizzle.green) && IsColor(swizzle.blue) && !GivesColor(swizzle.alpha), nameof(texture));
+        _keepsAlphaApart = IsColor(swizzle.red) && IsColor(swizzle.green) && IsColor(swizzle.blue) && !GivesColor(swizzle.alpha);
+        CheckSwizzle(Colors, nameof(texture));
 
         static bool IsColor(MTLTextureSwizzle channel) => channel != MTLTextureSwizzle.MTLTextureSwizzleAlpha;
         static bool GivesColor(MTLTextureSwizzle channel) => channel is MTLTextureSwizzle.MTLTextureSwizzleRed or MTLTextureSwizzle.MTLTextureSwizzleGreen or MTLTextureSwizzle.MTLTextureSwizzleBlue;
@@ -73,9 +79,6 @@ public sealed partial class TextureImage : IDisposable
         {
             throw new ArgumentException("The view has several layers.", nameof(view));
         }
-        var swizzle = view.Swizzle;
-        CheckSwizzle(swizzle.Red != TextureComponent.Alpha && swizzle.Green != TextureComponent.Alpha && swizzle.Blue != TextureComponent.Alpha
-            && swizzle.Alpha is not (TextureComponent.Red or TextureComponent.Green or TextureComponent.Blue), nameof(view));
     }
 
     /// <summary>Gets the texture of Metal. It belongs to the image: retain it to use it for longer.</summary>
@@ -103,15 +106,6 @@ public sealed partial class TextureImage : IDisposable
 
     /// <summary>Gets the view of a test, or null if the image has the whole texture.</summary>
     internal TextureView? View => _view;
-
-    // The texture unit decodes RGB before it exchanges channels. The shader must be able to undo that step on RGB alone.
-    private void CheckSwizzle(bool keepsAlphaApart, string name)
-    {
-        if (Colors == ImageColors.DecodedAlpha && !keepsAlphaApart)
-        {
-            throw new ArgumentException("Use a view without sRGB to exchange alpha and color channels of encoded products.", name);
-        }
-    }
 
     private static Texture GetTexture(TextureView view)
     {
