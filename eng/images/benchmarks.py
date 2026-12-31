@@ -28,7 +28,7 @@ PANELS = ['The same picture again', 'Everything changes or moves']
 CPU_PANELS = ['One thread', 'Multiple threads']
 COLORS = ['#4649d6', '#e0672f', '#0f9b8e']  # Also apart for people who see fewer colors
 INK, MUTED, LINE = '#1a2145', '#5f6888', '#e1e4f0'
-OURS = 'XenoAtom'
+OURS = ['XenoAtom, Metal', 'XenoAtom']  # On a Mac, both are in the report, and Skia also uses Metal
 MOST_EXACT = 'Skia Graphite, exact edges'
 
 
@@ -59,7 +59,7 @@ def read_ratios(path, skia='Skia'):
             return None
         times = {name: gpu[key][name] + processor[key][name] for name in gpu[key] if name in processor[key]}
         fastest = min((time for name, time in times.items() if name.startswith(skia)), default=None)
-        return speedup(fastest, times.get(OURS))
+        return speedup(fastest, next((times[name] for name in OURS if name in times), None))
 
     result = {}
     for scene in SCENES:
