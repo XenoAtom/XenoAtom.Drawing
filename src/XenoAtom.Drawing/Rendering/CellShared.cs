@@ -23,6 +23,21 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     private readonly BlurBatchWork _blurBatch = new(limits, costPerHelper);
     private LiveImages? _images;
     private FrameCancellation? _scope;
+    private bool _readsWritableBitmapsDirectly;
+
+    /// <summary>Gets or sets whether <see cref="LiveImages"/> reads <see cref="WritableBitmap"/> pixels directly under their read locks.</summary>
+    public bool ReadsWritableBitmapsDirectly
+    {
+        get => _readsWritableBitmapsDirectly;
+        set
+        {
+            _readsWritableBitmapsDirectly = value;
+            if (_images is not null)
+            {
+                _images.ReadsDirectly = value;
+            }
+        }
+    }
 
     /// <summary>Gets or sets what counts the parts of the frame, or null if nobody asks.</summary>
     public CellCounters? Counters { get; set; }
@@ -84,7 +99,7 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     public WorkLimiter Limiter { get; } = new();
 
     /// <summary>Gets the images whose pixels can change.</summary>
-    public LiveImages Images => _images ??= new(Limiter) { MaxBytesOfPictures = ImageBudget.HasValue ? long.MaxValue : ImageLevels.DefaultMaxBytes };
+    public LiveImages Images => _images ??= new(Limiter) { MaxBytesOfPictures = ImageBudget.HasValue ? long.MaxValue : ImageLevels.DefaultMaxBytes, ReadsDirectly = _readsWritableBitmapsDirectly };
 
     /// <summary>Gets the combined budget for all image copies, or null for the usual limit on picture pixels alone.</summary>
     public long? ImageBudget { get; init; }
@@ -139,16 +154,17 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     /// <param name="extent">How much of the target is drawn.</param>
     /// <param name="slots">What the slots show, as far as somebody has read them for this frame, or null.</param>
     /// <param name="headroom">The display headroom of the target, or null when unset.</param>
+    /// <param name="target">The target bitmap when drawing into a <see cref="WritableBitmap"/>, or null for a <see cref="BitmapSpan"/>.</param>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image.</exception>
-    public void Begin(in PictureContent content, Rect32 view, in PixelArea area, in RenderOptions options, FrameExtent extent = FrameExtent.Complete, FrameSlots? slots = null, double? headroom = null)
+    public void Begin(in PictureContent content, Rect32 view, in PixelArea area, in RenderOptions options, FrameExtent extent = FrameExtent.Complete, FrameSlots? slots = null, double? headroom = null, WritableBitmap? target = null)
     {
         BeginPicture();
         Surfaces.Begin(extent);
         Spaces.Clear();
         Paintings.BeginFrame();
         Pieces.BeginFrame(extent);
-        Images.Update(content, view, area, options, extent, slots, headroom);
+        Images.Update(content, view, area, options, extent, slots, headroom, target);
     }
 
     /// <summary>Gives the frame, or a picture image that is drawn before it, all of its limits.</summary>

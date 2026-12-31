@@ -21,6 +21,7 @@ internal sealed class ImagePyramid
     private readonly GainMapImage? _gainMap;
     private readonly Bitmap? _rollOffBitmap;
     private readonly int _smallLevel;
+    private readonly bool _ownsBase;
 
     // A zoom can ask for the levels in any order. Publish a bit only after all the pixels are there.
     private volatile uint _ready = 1;
@@ -33,10 +34,12 @@ internal sealed class ImagePyramid
     /// <param name="pixels">The image.</param>
     /// <param name="isLive">Whether its pixels can change.</param>
     /// <param name="isBitmap">Whether this is a bitmap. A picture has the usual levels of a texture.</param>
-    public ImagePyramid(ImagePixels pixels, bool isLive, bool isBitmap = true)
+    /// <param name="ownsBase">Whether this pyramid owns the base level memory counted in <see cref="Bytes"/>.</param>
+    public ImagePyramid(ImagePixels pixels, bool isLive, bool isBitmap = true, bool ownsBase = true)
     {
         var size = pixels.Size;
         ImageSize = size;
+        _ownsBase = ownsBase;
         _smallLevel = isBitmap ? ImageLevels.GetSmallLevel(size, pixels.Format.NeedsFloat, isLive) : 0;
         var area = new Rect32(Point32.Zero, size);
         Size = size;
@@ -47,7 +50,7 @@ internal sealed class ImagePyramid
         }
         LevelCount = PartialLevels + ImageLevels.GetCount(ImageReducer.GetPixels(area, _smallLevel).Size, ImageLevels.IsShared(size, isLive));
         _levels = new ImagePixels[Reduction + LevelCount];
-        _levels[0] = pixels;
+        _levels[0] = ownsBase ? pixels : default;
     }
 
     /// <summary>Creates a lazy per-level applied pyramid for a <see cref="GainMapImage"/>. Only requested levels are allocated and computed.</summary>
@@ -56,6 +59,7 @@ internal sealed class ImagePyramid
         var baseLevels = gainMap.Base.Levels;
         _gainMap = gainMap;
         _gainMapWeight = weight;
+        _ownsBase = true;
         _ready = 0;
 
         var baseSmall = baseLevels._smallLevel;
@@ -90,6 +94,7 @@ internal sealed class ImagePyramid
         var baseLevels = hdrBitmap.Levels;
         _rollOffBitmap = hdrBitmap;
         _gainMapWeight = headroom;
+        _ownsBase = true;
         _ready = 0;
 
         Reduction = baseLevels.Reduction;
@@ -100,13 +105,14 @@ internal sealed class ImagePyramid
         _levels = new ImagePixels[Reduction + LevelCount];
     }
 
-    /// <summary>Gets the bytes of all levels, excluding the float base that a gain map shares with its bitmap.</summary>
+    /// <summary>Gets the bytes of all levels owned by this pyramid, excluding caller-owned level 0 and the float base shared with a gain map's bitmap.</summary>
     internal long Bytes
     {
         get
         {
             var bytes = 0L;
-            foreach (ref readonly var level in _levels.AsSpan())
+            var start = _ownsBase ? 0 : 1;
+            foreach (ref readonly var level in _levels.AsSpan(start))
             {
                 bytes += level.Bytes?.Length ?? 0;
             }
@@ -331,4 +337,17 @@ internal sealed class ImagePyramid
 
     /// <summary>Forgets the smaller levels, because the image has changed. They keep their memory. No other thread may use them.</summary>
     public void Restart() => _ready = 1;
+
+    /// <summary>Binds level 0 to caller-owned pixels while the caller's read lock is held.</summary>
+    public void BindBase(ImagePixels pixels) => _levels[0] = pixels;
+
+    /// <summary>Clears the borrowed level-0 reference before releasing the caller's read lock.</summary>
+    public void UnbindBase() => _levels[0] = default;
+
+    /// <summary>Releases all reduced levels above level 0 so their memory can be reclaimed.</summary>
+    public void ReleaseReducedLevels()
+    {
+        _levels.AsSpan(1).Clear();
+        _ready = 1;
+    }
 }

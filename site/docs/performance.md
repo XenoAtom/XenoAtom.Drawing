@@ -70,6 +70,7 @@ Some blend modes and backdrops need a copy of the pixels below them. Cards side 
 - Put text over one color where you can. The renderer can look up the finished colors of its pixels.
 - Use `BitmapAlpha.Opaque` for images that have no transparency. At their own size, on whole pixels and in the format of the target, the renderer can often copy their pixels.
 - Keep bitmaps you draw at a smaller size. They keep the smaller copies that the renderer needs.
+- When compositing large `WritableBitmap` buffers at 1:1, set [`ReadsWritableBitmapsDirectly`](cpu.md#reading-writable-bitmaps-directly) to avoid keeping a second full copy of their pixels.
 - For many pictures at once, use [one renderer per worker](cpu.md#threads-and-servers) and try `MaxThreads = 1`.
 
 ## Frames without allocations

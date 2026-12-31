@@ -37,6 +37,7 @@ using (var writer = plot.LockWrite(new Rect32(100, 50, 140, 60)))
 - **End the lock before you draw.** A renderer on another thread waits for it, and one on the same thread throws an exception.
 - **If you already have the pixels,** `Write` copies them in one call.
 - **`Snapshot`** gives a `Bitmap` of this moment.
+- **Without a GPU,** `BitmapRenderer` keeps its own copy of each `WritableBitmap` by default so writers wait only for the copy. Set [`ReadsWritableBitmapsDirectly`](cpu.md#reading-writable-bitmaps-directly) to read the pixels directly under their read lock and skip the second copy. `VulkanRenderer` always uploads to its own GPU texture.
 
 ## Replace an image
 

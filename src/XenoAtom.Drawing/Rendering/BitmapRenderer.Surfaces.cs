@@ -70,7 +70,7 @@ public sealed partial class BitmapRenderer
         BeginCounting(content, options, all, all);
         try
         {
-            _shared.Begin(content, all, all, options, extent, slots);
+            _shared.Begin(content, all, all, options, extent, slots, target: bitmap);
             DrawPictureImages(options);
             var frame = GetFrameOptions(all, bitmap.Format, options);
             if (frame.BlendSpace.IsEncoded())
@@ -78,33 +78,15 @@ public sealed partial class BitmapRenderer
                 // The next recording reads these products. A pattern could leave color where alpha rounds to zero.
                 frame.DitheredBits = 0;
             }
+            if (_shared.Images.TryGetLockedTarget(out var lockedTarget))
+            {
+                return Complete(DrawSurfaceTarget(lockedTarget, bitmap.IsEncodedFloat, content, frame, all, options, out var lockedChanges, markChanges: true));
+            }
             var writer = bitmap.LockWrite();
             var changes = Rect32.Empty;
             try
             {
-                var target = writer.Target;
-                var cells = GetCells(target, all, options, isEncodedFloat: bitmap.IsEncodedFloat);
-                if (_renderer.TryBuild(content, frame, all, cells))
-                {
-                    var result = _renderer.Result.Add(content.Effects);
-                    if (result.IsComplete && !_renderer.Frame.Bounds.IsEmpty)
-                    {
-                        _renderer.DrawRows(cells);
-                        changes = _renderer.Frame.Bounds;
-                    }
-                    return Complete(result);
-                }
-                using var copy = new PooledBuffer<byte>(target.Pixels.Length);
-                target.Pixels.CopyTo(copy.Span);
-                var scratch = new BitmapSpan(target.Size, target.Format, target.Alpha, copy.Span, target.Stride);
-                _renderer.DrawHalves(content, frame, all, GetCells(scratch, all, options, isEncodedFloat: bitmap.IsEncodedFloat), cells);
-                var split = _renderer.Result.Add(content.Effects);
-                if (split.IsComplete)
-                {
-                    copy.Span.CopyTo(target.Pixels);
-                    changes = all;
-                }
-                return Complete(split);
+                return Complete(DrawSurfaceTarget(writer.Target, bitmap.IsEncodedFloat, content, frame, all, options, out changes, markChanges: false));
             }
             finally
             {
@@ -115,5 +97,40 @@ public sealed partial class BitmapRenderer
         {
             EndFrame(extent);
         }
+    }
+
+    private RenderResult DrawSurfaceTarget(BitmapSpan target, bool isEncodedFloat, in PictureContent content, in CellFrameOptions frame, Rect32 all, in RenderOptions options, out Rect32 changes, bool markChanges)
+    {
+        changes = Rect32.Empty;
+        var cells = GetCells(target, all, options, isEncodedFloat: isEncodedFloat);
+        if (_renderer.TryBuild(content, frame, all, cells))
+        {
+            var result = _renderer.Result.Add(content.Effects);
+            if (result.IsComplete && !_renderer.Frame.Bounds.IsEmpty)
+            {
+                if (markChanges)
+                {
+                    _shared.Images.MarkTargetChanges(_renderer.Frame.Bounds);
+                }
+                _renderer.DrawRows(cells);
+                changes = _renderer.Frame.Bounds;
+            }
+            return result;
+        }
+        using var copy = new PooledBuffer<byte>(target.Pixels.Length);
+        target.Pixels.CopyTo(copy.Span);
+        var scratch = new BitmapSpan(target.Size, target.Format, target.Alpha, copy.Span, target.Stride);
+        _renderer.DrawHalves(content, frame, all, GetCells(scratch, all, options, isEncodedFloat: isEncodedFloat), cells);
+        var split = _renderer.Result.Add(content.Effects);
+        if (split.IsComplete)
+        {
+            if (markChanges)
+            {
+                _shared.Images.MarkTargetChanges(all);
+            }
+            copy.Span.CopyTo(target.Pixels);
+            changes = all;
+        }
+        return split;
     }
 }

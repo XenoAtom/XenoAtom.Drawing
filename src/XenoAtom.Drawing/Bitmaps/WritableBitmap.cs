@@ -122,6 +122,45 @@ public sealed class WritableBitmap : ImageSource
     /// <summary>Gets the bytes of all pixels, for a decoder that keeps them between two changes. Use them only while the bitmap is locked.</summary>
     internal byte[] LockedPixels => _pixels;
 
+    /// <summary>Locks the bitmap for direct reading without returning a ref struct, for a renderer that keeps the lock until the frame ends.</summary>
+    internal long EnterDirectRead()
+    {
+        Enter();
+        return Revision;
+    }
+
+    /// <summary>Ends a direct read begun by <see cref="EnterDirectRead"/>.</summary>
+    internal void ExitDirectRead() => Exit();
+
+    /// <summary>Locks the bitmap for direct writing without returning a ref struct, for ordered locking with source bitmaps.</summary>
+    internal void EnterDirectWrite()
+    {
+        Enter();
+        if (_isShared)
+        {
+            try
+            {
+                _pixels = _pixels.AsSpan().ToArray();
+                _isShared = false;
+            }
+            catch
+            {
+                Exit();
+                throw;
+            }
+        }
+    }
+
+    /// <summary>Ends a direct write begun by <see cref="EnterDirectWrite"/> and records the changed area, if non-empty.</summary>
+    internal void ExitDirectWrite(Rect32 changes)
+    {
+        if (!changes.IsEmpty)
+        {
+            EndWrite(changes);
+        }
+        Exit();
+    }
+
     internal override bool IsOpaque => Alpha == BitmapAlpha.Opaque;
 
     /// <summary>Gets whether an internal <see cref="DrawingSurface"/> stores encoded half floats in this bitmap.</summary>

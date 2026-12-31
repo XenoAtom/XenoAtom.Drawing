@@ -64,6 +64,7 @@ public sealed partial class BitmapRenderer
     private CellRenderer _renderer;
     private ListUse _listUse;
     private OutputPlan? _outputPlan;
+    private bool _readsWritableBitmapsDirectly;
 
     // Tests cancel at each check in turn.
     internal Action? OnCancellationCheck { set => _shared.OnCancellationCheck = value; }
@@ -117,6 +118,37 @@ public sealed partial class BitmapRenderer
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
             _shared.MaxHelpers = value - 1;
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets whether each frame reads the pixels of a <see cref="WritableBitmap"/> directly while holding its read lock, instead of copying them.
+    /// At first, this is <see langword="false"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// By default, the renderer copies every <see cref="WritableBitmap"/> before drawing and keeps that copy between frames, so writers on other threads wait
+    /// only for the copy. Enable this when the caller already keeps large bitmaps in memory (such as off-screen buffers composited at 1:1 into a display) and
+    /// wants to avoid keeping a second full copy of their pixels.
+    /// </para>
+    /// <para>
+    /// Output pixels are identical byte for byte. All referenced bitmaps (and the target when it is a <see cref="WritableBitmap"/>) are locked in a fixed global
+    /// order so concurrent renderers never deadlock. When a picture draws into a <see cref="WritableBitmap"/> that it also shows, that target bitmap is still
+    /// copied so the renderer never reads while writing it. Reduced levels for bitmaps drawn smaller are allocated lazily only when needed, and
+    /// <see cref="RenderStatistics.ImageCache"/> reports only memory owned by the renderer.
+    /// </para>
+    /// <para>
+    /// Do not enable this when writers on other threads must not wait until the entire frame finishes, or when frames are slow. <c>VulkanRenderer</c> always
+    /// uploads bitmaps to its own GPU textures and does not have this option. <see cref="Trim"/> preserves this setting.
+    /// </para>
+    /// </remarks>
+    public bool ReadsWritableBitmapsDirectly
+    {
+        get => _readsWritableBitmapsDirectly;
+        set
+        {
+            _readsWritableBitmapsDirectly = value;
+            _shared.ReadsWritableBitmapsDirectly = value;
         }
     }
 
@@ -285,9 +317,34 @@ public sealed partial class BitmapRenderer
         var extent = options.GetExtent(area, all.Size);
         try
         {
-            _shared.Begin(content, all, BackdropArea.GetAreaToDraw(content, options.Transform, area, all, _shared.Cancellation, options.BlurQuality), options, extent, slots, headroom);
+            _shared.Begin(content, all, BackdropArea.GetAreaToDraw(content, options.Transform, area, all, _shared.Cancellation, options.BlurQuality), options, extent, slots, headroom, target);
             DrawPictureImages(options, headroom);
             var pixels = GetBounds(area);
+            if (_shared.Images.TryGetLockedTarget(out var lockedTarget))
+            {
+                if (area.Count > 1 || ReadsBackdrop(content, options))
+                {
+                    _shared.Images.MarkTargetChanges(pixels);
+                    Draw(content, all, area, lockedTarget, options, output, headroom);
+                    return Complete(_renderer.Result.Add(content.Effects));
+                }
+
+                var directFrameOptions = GetFrameOptions(all, target.Format, options, output, headroom);
+                var directView = CellFrame.GetCells(pixels, all);
+                if (!_renderer.TryBuild(content, directFrameOptions, directView))
+                {
+                    _shared.Images.MarkTargetChanges(pixels);
+                    _renderer.DrawHalves(content, directFrameOptions, directView, GetCells(lockedTarget, pixels, options, output));
+                    return Complete(_renderer.Result.Add(content.Effects));
+                }
+                var directChanges = options.Background is null ? _renderer.Frame.Bounds : pixels;
+                if (!directChanges.IsEmpty)
+                {
+                    _shared.Images.MarkTargetChanges(directChanges);
+                    _renderer.DrawRows(GetCells(lockedTarget, pixels, options, output));
+                }
+                return Complete(_renderer.Result.Add(content.Effects));
+            }
             if (area.Count > 1 || ReadsBackdrop(content, options))
             {
                 using var writer = target.LockWrite(pixels);
@@ -363,7 +420,7 @@ public sealed partial class BitmapRenderer
     }
 
     private CellShared CreateShared(int helpers)
-        => new(_limits, _costPerHelper, _budgets.Layers) { MaxHelpers = helpers, ImageBudget = _budgets.Images, Counters = _counters };
+        => new(_limits, _costPerHelper, _budgets.Layers) { MaxHelpers = helpers, ImageBudget = _budgets.Images, Counters = _counters, ReadsWritableBitmapsDirectly = _readsWritableBitmapsDirectly };
 
     /// <summary>Gets the bytes of image pixels kept by the renderer, including smaller levels.</summary>
     internal long CachedImageBytes => _shared.Images.Bytes;

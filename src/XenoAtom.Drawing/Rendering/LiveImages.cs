@@ -7,11 +7,13 @@ using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
-/// <summary>Copies of the images whose pixels change, as they were when the frame began, and the pixels of picture images.</summary>
+/// <summary>Copies or direct read locks of the images whose pixels change, as they were when the frame began, and the pixels of picture images.</summary>
 /// <remarks>
-/// All are copied before the target is locked. So a frame has the same pixels of an image in all its parts, an image can be drawn into itself, and two threads
-/// that draw two images into each other do not wait for each other. Only a picture image that is not drawn again can show older pixels: those from just before
-/// the frame, if another thread writes the image while the frame begins. The next frame then draws it.
+/// By default, all <see cref="WritableBitmap"/>s are copied before the target is locked, so a frame has the same pixels of an image in all its parts,
+/// an image can be drawn into itself, and two threads that draw two images into each other do not wait for each other.
+/// When <see cref="ReadsDirectly"/> is set, referenced <see cref="WritableBitmap"/>s (other than the target itself, which is still copied) and the
+/// <see cref="WritableBitmap"/> target are locked in ascending <see cref="ImageSource.Id"/> order for the duration of the frame, avoiding level-0 copies
+/// without deadlocking.
 /// </remarks>
 internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
 {
@@ -24,16 +26,24 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     private UnsafeDictionary<long, LiveImage> _images = new();
     private readonly LiveImageFinder _finder = new();
     private UnsafeList<long> _oldImages = new();
+    private UnsafeList<WritableBitmap> _directBitmaps = new();
+    private int _lockedCount;
+    private WritableBitmap? _lockedTarget;
+    private Rect32 _lockedTargetChanges;
     private readonly FrameSlots _ownSlots = new(); // If nobody else has read the slots
     private readonly PictureImagePlan _plan;
     private UnsafeDictionary<long, KeptPicture> _pictures = new();
     private readonly ImageVersions<KeptGainMap> _gainMaps = new();
     private UnsafeList<ImageVersion<KeptGainMap>> _oldGainMaps = new();
+
     public FrameCancellation? Cancellation
     {
         get => _finder.Cancellation;
         set => _finder.Cancellation = value;
     }
+
+    /// <summary>Gets or sets whether <see cref="WritableBitmap"/>s are read directly under their read locks instead of copied.</summary>
+    public bool ReadsDirectly { get; set; }
 
     private RenderOptions _options;
     private double? _headroom;
@@ -56,15 +66,22 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     /// <summary>Gets how many bytes they have, without their smaller copies.</summary>
     public long BytesOfPictures { get; private set; }
 
-    /// <summary>Gets the number of copies.</summary>
+    /// <summary>Gets the number of tracked live images.</summary>
     public int Count => _images.Count;
 
-    /// <summary>Gets the number of copies, picture images and images with their light changed for the display.</summary>
+    /// <summary>Gets the number of cached copies, reduced direct pyramids, picture images and images with their light changed for the display.</summary>
     public int EntryCount
     {
         get
         {
-            var count = _images.Count + _pictures.Count;
+            var count = _pictures.Count;
+            foreach (var (_, image) in _images)
+            {
+                if (image.HasCachedPixels)
+                {
+                    count++;
+                }
+            }
             foreach (var _ in _gainMaps)
             {
                 count++;
@@ -85,8 +102,23 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     /// <inheritdoc cref="PictureImagePlan.OmittedBy"/>
     public RenderLimitKinds OmittedBy => _plan.OmittedBy;
 
+    /// <summary>Gets the target span if the target <see cref="WritableBitmap"/> was already locked in ascending <see cref="ImageSource.Id"/> order.</summary>
+    public bool TryGetLockedTarget(out BitmapSpan target)
+    {
+        if (_lockedTarget is { } locked)
+        {
+            target = new(locked.Size, locked.Format, locked.Alpha, locked.LockedPixels, locked.Stride);
+            return true;
+        }
+        target = default;
+        return false;
+    }
+
+    /// <summary>Records the area of the locked target that is about to be modified, so <see cref="EndFrame"/> reports it even on cancellation.</summary>
+    public void MarkTargetChanges(Rect32 changes) => _lockedTargetChanges = changes;
+
     /// <summary>
-    /// Copies what has changed in the images of a picture, and finds its <see cref="Steps"/>. Also the images that nobody sees are copied, such as in too many
+    /// Copies or locks the live images of a picture, and finds its <see cref="Steps"/>. Also the images that nobody sees are prepared, such as in too many
     /// layers. In a picture image, this is only done for one that has to be drawn.
     /// </summary>
     /// <param name="content">The picture.</param>
@@ -96,9 +128,10 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     /// <param name="extent">How much of its target the frame draws.</param>
     /// <param name="slots">What the slots show, as far as somebody has read them for this frame, or null.</param>
     /// <param name="headroom">The display headroom of the target, or null when unset.</param>
+    /// <param name="target">The <see cref="WritableBitmap"/> target of this frame, or null when drawing into a <see cref="BitmapSpan"/>.</param>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
-    /// <exception cref="InvalidOperationException">This thread already reads or writes an image.</exception>
-    public void Update(in PictureContent content, Rect32 view, in PixelArea area, in RenderOptions options, FrameExtent extent = FrameExtent.Complete, FrameSlots? slots = null, double? headroom = null)
+    /// <exception cref="InvalidOperationException">This thread already reads or writes an image or the target.</exception>
+    public void Update(in PictureContent content, Rect32 view, in PixelArea area, in RenderOptions options, FrameExtent extent = FrameExtent.Complete, FrameSlots? slots = null, double? headroom = null, WritableBitmap? target = null)
     {
         EndFrame(); // An exception can have left something
         Slots = slots ?? _ownSlots;
@@ -107,8 +140,8 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         _headroom = headroom;
         if (content.HasLiveImages)
         {
-            // This compares the images with the kept pixels, so it comes before the copies: what another thread draws in between is then only drawn again in
-            // the next frame. The other way round, nobody would see that the pixels are old.
+            // This compares the images with the kept pixels, so it comes before the copies or locks: what another thread draws in between is then only drawn
+            // again in the next frame. The other way round, nobody would see that the pixels are old.
             _options = options;
             _plan.Find(content, options.Transform, view, area, Slots, this);
             foreach (ref readonly var step in _plan.Steps)
@@ -116,6 +149,10 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
                 _finder.Find(step.Picture.Content, this);
             }
             _finder.Find(content, this);
+            if (_directBitmaps.Count > 0)
+            {
+                AcquireDirectBitmaps(target);
+            }
         }
         Sweep(current: null, 0);
         if (BytesOfPictures > MaxBytesOfPictures)
@@ -148,9 +185,33 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         picture.State.SetDrawn(result, isReduced: image.PixelSize != image.Size);
     }
 
-    /// <summary>Forgets what the slots showed, so that nobody keeps the images alive.</summary>
+    /// <summary>Unbinds borrowed pixels, releases all direct locks, and forgets what the slots showed so nobody keeps the images alive.</summary>
     public void EndFrame()
     {
+        for (var i = 0; i < _lockedCount; i++)
+        {
+            if (_images.TryGetValue(_directBitmaps[i].Id, out var image) && image.IsDirect)
+            {
+                image.UnbindDirect();
+            }
+        }
+        var lockedTarget = _lockedTarget;
+        var lockedTargetChanges = _lockedTargetChanges;
+        (_lockedTarget, _lockedTargetChanges) = (null, default);
+        lockedTarget?.ExitDirectWrite(lockedTargetChanges);
+
+        var lockedCount = _lockedCount;
+        _lockedCount = 0;
+        for (var i = lockedCount - 1; i >= 0; i--)
+        {
+            _directBitmaps[i].ExitDirectRead();
+        }
+        if (_directBitmaps.Count > 0)
+        {
+            _directBitmaps.AsSpan().Clear();
+            _directBitmaps.Clear();
+        }
+
         Slots.Cancellation = null;
         _ownSlots.Clear();
         Slots = _ownSlots;
@@ -159,7 +220,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         _headroom = null;
     }
 
-    /// <summary>Gets the copy of an image that <see cref="Update(in PictureContent, Rect32, in PixelArea, in RenderOptions, FrameExtent, FrameSlots?, double?)"/> has found.</summary>
+    /// <summary>Gets the pixels of an image that <see cref="Update(in PictureContent, Rect32, in PixelArea, in RenderOptions, FrameExtent, FrameSlots?, double?, WritableBitmap?)"/> has prepared.</summary>
     public ImagePyramid Get(WritableBitmap image) => _images[image.Id].Levels;
 
     /// <summary>Gets a per-level applied pyramid for a <see cref="GainMapImage"/> at <paramref name="weight"/>, reusing buffers when headroom moves.</summary>
@@ -228,7 +289,14 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         }
         if (image is WritableBitmap bitmap)
         {
-            Update(bitmap);
+            if (ReadsDirectly)
+            {
+                _directBitmaps.Add(bitmap);
+            }
+            else
+            {
+                UpdateCopied(bitmap);
+            }
         }
         else if (image is { IsLive: true, FallbackBitmap: null } and not PictureImage and not GainMapImage and not Bitmap)
         {
@@ -236,16 +304,103 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         }
     }
 
-    private void Update(WritableBitmap bitmap)
+    private void UpdateCopied(WritableBitmap bitmap)
     {
         if (!_images.TryGetValue(bitmap.Id, out var image))
         {
             _images.Add(bitmap.Id, new(bitmap, Cancellation) { LastUse = _clock.Use(default) });
         }
+        else if (image.IsDirect)
+        {
+            if (image.HasCachedPixels)
+            {
+                RemovedCount++;
+            }
+            _images[bitmap.Id] = new(bitmap, Cancellation) { LastUse = _clock.Use(image.LastUse) };
+        }
         else if (image.LastUse.Frame != _clock.Frame)
         {
             image.Update(bitmap, Cancellation);
             image.LastUse = _clock.Use(image.LastUse);
+        }
+    }
+
+    private void AcquireDirectBitmaps(WritableBitmap? target)
+    {
+        // Sort by global Id and deduplicate so concurrent renderers acquire locks in one global order and never deadlock.
+        if (_directBitmaps.Count > 1)
+        {
+            var order = new BitmapIdOrder();
+            _directBitmaps.AsSpan().SortByRef(in order);
+        }
+
+        var count = 0;
+        var copiesTarget = false;
+        for (var i = 0; i < _directBitmaps.Count; i++)
+        {
+            var bitmap = _directBitmaps[i];
+            if (target is not null && bitmap.Id == target.Id)
+            {
+                copiesTarget = true;
+                continue;
+            }
+            if (count == 0 || _directBitmaps[count - 1].Id != bitmap.Id)
+            {
+                _directBitmaps[count++] = bitmap;
+            }
+        }
+        if (count < _directBitmaps.Count)
+        {
+            _directBitmaps.AsSpan()[count..].Clear();
+            _directBitmaps.UnsafeSetCount(count);
+        }
+
+        // A target bitmap that the picture also draws cannot be read directly while written, so fall back to copying it before locking anything else.
+        if (copiesTarget)
+        {
+            UpdateCopied(target!);
+        }
+
+        if (count == 0)
+        {
+            return;
+        }
+
+        // Lock sources and (when present) the WritableBitmap target in strictly ascending Id order.
+        for (var i = 0; i < count; i++)
+        {
+            var bitmap = _directBitmaps[i];
+            if (target is not null && _lockedTarget is null && target.Id < bitmap.Id)
+            {
+                Cancellation?.Check();
+                target.EnterDirectWrite();
+                _lockedTarget = target;
+            }
+
+            Cancellation?.Check();
+            var revision = bitmap.EnterDirectRead();
+            _lockedCount = i + 1;
+
+            if (!_images.TryGetValue(bitmap.Id, out var image))
+            {
+                image = LiveImage.CreateDirect(bitmap);
+                _images.Add(bitmap.Id, image);
+            }
+            else if (!image.IsDirect)
+            {
+                RemovedCount++;
+                image = LiveImage.CreateDirect(bitmap);
+                _images[bitmap.Id] = image;
+            }
+            image.BindDirect(bitmap, revision);
+            image.LastUse = _clock.Use(image.LastUse);
+        }
+
+        if (target is not null && _lockedTarget is null)
+        {
+            Cancellation?.Check();
+            target.EnterDirectWrite();
+            _lockedTarget = target;
         }
     }
 
@@ -295,8 +450,41 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         _oldImages.Clear();
         foreach (var (id, image) in _images)
         {
-            if (Remove(image.LastUse, image.Levels, MaxAge))
+            if (current is null)
             {
+                if (_clock.IsOld(image.LastUse, MaxAge))
+                {
+                    if (image.HasCachedPixels)
+                    {
+                        RemovedCount++;
+                    }
+                    _oldImages.Add(id);
+                }
+            }
+            else if (image.IsDirect)
+            {
+                if ((image.LastUse.Frame == _clock.Frame) != current.Value)
+                {
+                    continue;
+                }
+                var size = image.Levels.Bytes;
+                if (size == 0)
+                {
+                    continue; // Keep lightweight direct metadata so steady-state 1:1 frames allocate nothing even with a zero budget.
+                }
+                if (size > bytes)
+                {
+                    image.Levels.ReleaseReducedLevels();
+                    RemovedCount++;
+                }
+                else
+                {
+                    bytes -= size;
+                }
+            }
+            else if (Remove(image.LastUse, image.Levels, MaxAge))
+            {
+                RemovedCount++;
                 _oldImages.Add(id);
             }
         }
@@ -304,7 +492,6 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         {
             _images.Remove(id);
         }
-        RemovedCount += _oldImages.Count;
         _oldImages.Clear();
         foreach (var version in _gainMaps)
         {
@@ -370,6 +557,11 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         RemovedCount++;
     }
 
+    private readonly struct BitmapIdOrder : IComparerByRef<WritableBitmap>
+    {
+        public bool LessThan(in WritableBitmap left, in WritableBitmap right) => left.Id < right.Id;
+    }
+
     private sealed class KeptGainMap(ImagePyramid levels)
     {
         public ImagePyramid Levels { get; } = levels;
@@ -398,7 +590,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
 
     private sealed class LiveImage
     {
-        private readonly byte[] _pixels;
+        private readonly byte[]? _pixels;
         private long _revision;
 
         public LiveImage(WritableBitmap bitmap, FrameCancellation? cancellation)
@@ -419,9 +611,30 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
             Levels = new(new(_pixels, bitmap.Size, bitmap.Format, bitmap.Alpha, bitmap.IsEncodedFloat), isLive: true);
         }
 
+        private LiveImage(ImagePyramid levels) => Levels = levels;
+
+        public static LiveImage CreateDirect(WritableBitmap bitmap)
+            => new(new ImagePyramid(new ImagePixels([], bitmap.Size, bitmap.Format, bitmap.Alpha, bitmap.IsEncodedFloat), isLive: true, ownsBase: false));
+
+        public bool IsDirect => _pixels is null;
+
+        public bool HasCachedPixels => _pixels is not null || Levels.Bytes > 0;
+
         public ImagePyramid Levels { get; }
 
         public FrameUse LastUse { get; set; }
+
+        public void BindDirect(WritableBitmap bitmap, long revision)
+        {
+            Levels.BindBase(new(bitmap.LockedPixels, bitmap.Size, bitmap.Format, bitmap.Alpha, bitmap.IsEncodedFloat));
+            if (_revision != revision)
+            {
+                _revision = revision;
+                Levels.Restart();
+            }
+        }
+
+        public void UnbindDirect() => Levels.UnbindBase();
 
         public void Update(WritableBitmap bitmap, FrameCancellation? cancellation)
         {
