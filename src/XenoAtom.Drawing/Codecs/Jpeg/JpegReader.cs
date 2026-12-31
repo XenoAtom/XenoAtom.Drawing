@@ -220,7 +220,7 @@ internal sealed class JpegReader
         {
             var start = data[position..].IndexOf((byte)0xFF);
             position = start < 0 ? data.Length : position + start;
-            if (position + 1 >= data.Length)
+            if (position >= data.Length - 1)
             {
                 return -1;
             }

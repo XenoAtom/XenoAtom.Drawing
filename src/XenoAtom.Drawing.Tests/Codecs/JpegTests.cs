@@ -563,6 +563,159 @@ public sealed class JpegTests
     }
 
     [TestMethod]
+    public void BitReader_MissingCodesKeepTheUnreadBits()
+    {
+        var table = Codes(1, 0);
+        var block = new short[64];
+        var dc = 0;
+        byte[] data = [0x81, 2, 3, 4, 5, 6, 7, 8];
+        var reader = new JpegBitReader(data, 0);
+        Assert.IsFalse(reader.ReadDcFirst(ref block[0], ref dc, table, 0));
+        Check(reader, 0x81, 0);
+
+        reader = new JpegBitReader(data, 0);
+        Assert.AreEqual(-1, reader.ReadBlock(block, ref dc, table, table));
+        Check(reader, 0x81, 0);
+
+        reader = new JpegBitReader(data, 0);
+        Assert.IsFalse(reader.ReadAcFirst(block, table, 1, 64, 0));
+        Check(reader, 0x81, 0);
+
+        data[0] = 0x41; // A valid DC code, then a missing AC code.
+        reader = new JpegBitReader(data, 0);
+        Assert.AreEqual(-1, reader.ReadBlock(block, ref dc, table, table));
+        Check(reader, 0x82, 1);
+
+        static void Check(JpegBitReader reader, int next, int consumed)
+        {
+            Assert.IsTrue(reader.IsAtEndOfData);
+            Assert.IsFalse(reader.IsExhausted);
+            var state = reader.Save();
+            Assert.AreEqual(state.Position * 8 - consumed, state.Count);
+            Assert.AreEqual(next, (int)(state.Bits >> 56));
+        }
+    }
+
+    [TestMethod]
+    public void BitReader_EndCheckDoesNotOverflow()
+    {
+        // Check the position after the last byte of a maximum-length span without allocating one.
+        var reader = new JpegBitReader([], int.MaxValue);
+        Assert.IsTrue(reader.IsAtEndOfData);
+    }
+
+    [TestMethod]
+    public void BitReader_LongCodesRefillBeforeTheirNumbers()
+    {
+        var block = new short[64];
+        var dc = 0;
+        var zero = Codes(1, 0);
+        var reader = new JpegBitReader([0x92, 0x34], new JpegBitReader.State(0, 0, 16));
+        Assert.AreEqual(0, reader.ReadBlock(block, ref dc, Codes(16, 15), zero));
+        Assert.AreEqual(0x491A, dc);
+        Assert.IsFalse(reader.IsExhausted);
+        Assert.AreEqual(0, reader.Save().Count);
+        Array.Clear(block);
+        Assert.AreEqual(0, reader.ReadBlock(block, ref dc, zero, zero));
+        Assert.IsTrue(reader.IsExhausted);
+
+        // A 16-bit AC code, a negative 15-bit number and a 16-bit EOB. One bit is left.
+        var ac = Codes(16, 15, 0);
+        Array.Clear(block);
+        reader = new JpegBitReader([0x7F, 0xFE, 0, 3], new JpegBitReader.State(0, 0, 17));
+        Assert.AreEqual(1, reader.ReadBlock(block, ref dc, zero, ac));
+        Assert.AreEqual((short)-16384, block[1]);
+        Assert.AreEqual(new JpegBitReader.State(4, 1UL << 63, 1), reader.Save());
+
+        Array.Clear(block);
+        reader = new JpegBitReader([0x7F, 0xFE, 0, 3], new JpegBitReader.State(0, 0, 16));
+        Assert.IsTrue(reader.ReadAcFirst(block, ac, 1, 64, 0));
+        Assert.AreEqual((short)-16384, block[1]);
+        Assert.AreEqual(new JpegBitReader.State(4, 1UL << 63, 1), reader.Save());
+    }
+
+    [TestMethod]
+    public void BitReader_AllAcSymbolsConsumeExactlyTheirBits()
+    {
+        var zero = Codes(1, 0);
+        var block = new short[64];
+        var dc = 0;
+        for (var length = 1; length <= 16; length++)
+        {
+            for (var symbol = 0; symbol <= 255; symbol++)
+            {
+                // DC 0, then code 0 with all number bits zero. After a number or ZRL comes code 1 (EOB).
+                var size = symbol & 15;
+                var hasEob = size != 0 || symbol == 0xF0;
+                var count = 1 + length + size + (hasEob ? length : 0);
+                var bits = hasEob ? 1UL << (64 - count) : 0;
+                var reader = new JpegBitReader([], new JpegBitReader.State(0, bits, count));
+                var last = size == 0 ? 0 : 1 + (symbol >> 4);
+                Array.Clear(block);
+                Assert.AreEqual(last, reader.ReadBlock(block, ref dc, zero, Codes(length, (byte)symbol, 0)));
+                Assert.AreEqual((short)(1 - (1 << size)), block[JpegReader.NaturalOrder[last]]);
+                Assert.IsFalse(reader.IsExhausted);
+                Assert.AreEqual(0, reader.Save().Count);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void BitReader_ProgressiveRunRefillsBeforeItsExtraBits()
+    {
+        var block = new short[64];
+        var reader = new JpegBitReader([0x80, 0x05], new JpegBitReader.State(0, 0, 16));
+        var run = Codes(16, 0xE0);
+        var one = Codes(1, 1);
+        Assert.IsTrue(reader.ReadAcFirst(block, run, 1, 2, 0));
+        // The 14 extra bits are 0x2001. The last two bits (01) are the next coefficient.
+        for (var i = 1; i < 0x4000 + 0x2001; i++)
+        {
+            Assert.IsTrue(reader.ReadAcFirst(block, one, 1, 2, 0));
+        }
+        Assert.AreEqual((short)0, block[1]);
+        Assert.IsTrue(reader.ReadAcFirst(block, one, 1, 2, 0));
+        Assert.AreEqual((short)1, block[1]);
+        Assert.IsFalse(reader.IsExhausted);
+    }
+
+    [TestMethod]
+    public void BitReader_SeesMarkersAndStuffedBytesInEveryLane()
+    {
+        // With no codes the reader fills once without consuming anything.
+        var empty = Codes(1);
+        var block = new short[64];
+        for (var lane = 0; lane < 8; lane++)
+        {
+            foreach (var next in new byte[] { 0xFF, 0xFE, 0x00 })
+            {
+                var data = new byte[10];
+                data.AsSpan().Fill(0xFF);
+                data.AsSpan(0, lane).Fill(0xFE);
+                data[lane + 1] = next;
+                var reader = new JpegBitReader(data, 0);
+                Assert.IsFalse(reader.ReadAcFirst(block, empty, 1, 64, 0));
+                var expected = new byte[8];
+                data.AsSpan(0, lane).CopyTo(expected);
+                if (next == 0)
+                {
+                    expected[lane] = 0xFF;
+                }
+                var count = (lane + (next == 0 ? 1 : 0)) * 8;
+                var position = lane + (next == 0 ? 2 : 0);
+                Assert.AreEqual(new JpegBitReader.State(position, BinaryPrimitives.ReadUInt64BigEndian(expected), count), reader.Save());
+            }
+        }
+    }
+
+    private static JpegHuffmanTable Codes(int length, params ReadOnlySpan<byte> symbols)
+    {
+        var counts = new byte[16];
+        counts[length - 1] = (byte)symbols.Length;
+        return JpegHuffmanTable.TryCreate(counts, symbols) ?? throw new AssertFailedException();
+    }
+
+    [TestMethod]
     public void Restarts_AreChecked()
     {
         var data = TestFiles.Read("Jpeg", "420-restart-units.jpg");

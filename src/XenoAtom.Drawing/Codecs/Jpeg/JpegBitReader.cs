@@ -64,7 +64,7 @@ internal ref struct JpegBitReader
     public readonly bool IsExhausted => _addedCount > _count;
 
     /// <summary>Gets whether the data ends before the next mark, so that more data can bring more bits, or the mark that was not found.</summary>
-    public readonly bool IsAtEndOfData => _position + 1 >= _data.Length;
+    public readonly bool IsAtEndOfData => _position >= _data.Length - 1;
 
     /// <summary>Gets where the reader is, without the zeros that were added. Not more bits were used than there are.</summary>
     public readonly State Save()
@@ -261,6 +261,8 @@ internal ref struct JpegBitReader
         {
             if (entry == 0 && (entry = table.Find((int)(bits >> 48))) == 0)
             {
+                _bits = bits;
+                _count = count;
                 return false;
             }
             var size = entry >> 8;
@@ -593,7 +595,7 @@ internal ref struct JpegBitReader
             var next = _data[_position];
             if (next == 0xFF)
             {
-                if (_position + 1 >= _data.Length || _data[_position + 1] != 0)
+                if (IsAtEndOfData || _data[_position + 1] != 0)
                 {
                     AddZeros();
                     return;
