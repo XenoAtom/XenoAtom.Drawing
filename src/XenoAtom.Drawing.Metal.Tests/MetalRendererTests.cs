@@ -269,6 +269,18 @@ internal sealed unsafe class MetalRendererTests
         static extern void objc_autoreleasePoolPop(nint place);
     }
 
+    [TestMethod]
+    public void RenderersWithTheDefaultDevice_KeepNoReferenceToIt()
+    {
+        using var renderer = new MetalRenderer();
+        var count = CoreFoundation.CFGetRetainCount((void*)renderer.Device.Handle);
+        for (var i = 0; i < 20; i++)
+        {
+            new MetalRenderer().Dispose();
+        }
+        Assert.IsLessThan(count + 10, CoreFoundation.CFGetRetainCount((void*)renderer.Device.Handle));
+    }
+
     // The device has several command buffers of its own that the GPU still executes.
     [TestMethod]
     public void ADeviceThatIsDisposedEarly_KeepsNoCommandBuffer()

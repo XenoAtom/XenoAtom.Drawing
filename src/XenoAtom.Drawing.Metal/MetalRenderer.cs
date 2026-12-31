@@ -554,11 +554,22 @@ public sealed class MetalRenderer : IDisposable
     // The format of the depth of WorkingTargets, for the same reason.
     private const PixelFormat DepthFormat = PixelFormat.R32_Float;
 
-    private static MTLDeviceProtocol CreateDevice()
+    private static GraphicsDevice CreateDevice()
     {
         _ = CoreGraphics.CGMainDisplayID(); // A program without a window has to load this framework before it asks for the GPU
         var device = MTLCreateSystemDefaultDevice();
-        return device.Handle != 0 ? device : throw new PlatformNotSupportedException("This computer has no GPU with Metal.");
+        if (device.Handle == 0)
+        {
+            throw new PlatformNotSupportedException("This computer has no GPU with Metal.");
+        }
+        try
+        {
+            return CreateDevice(device);
+        }
+        finally
+        {
+            ObjCRuntime.objc_release(new(device.Handle)); // The adapter keeps it
+        }
     }
 
     private static GraphicsDevice CreateDevice(MTLDeviceProtocol device)
