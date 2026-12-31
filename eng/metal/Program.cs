@@ -9,6 +9,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace XenoAtom.Drawing.MetalShaderGenerator;
 
@@ -57,7 +58,7 @@ internal static class Program
         for (var i = 0; i < files.Length; i++)
         {
             var name = Path.GetFileName(files[i]);
-            var text = Encoding.UTF8.GetBytes(shaders[i].Source.ReplaceLineEndings("\n"));
+            var text = Encoding.UTF8.GetBytes(MakeFast(shaders[i].Source.ReplaceLineEndings("\n")));
             table.Append(CultureInfo.InvariantCulture, $"        public static CompressedShader {name.Replace('.', '_')} => new(\"{name}\", {texts.Length}, {text.Length}, {shaders[i].GroupWidth}, {shaders[i].GroupHeight});\n");
             texts.Write(text);
             if (textFolder is not null)
@@ -77,6 +78,39 @@ internal static class Program
         File.WriteAllBytes(Path.Combine(output, "Shaders.br"), compressed.AsSpan(0, length));
         Console.WriteLine($"{files.Length} shaders, {texts.Length / 1024} KB, compressed {length / 1024} KB");
         return 0;
+    }
+
+    // The library compiles with the safe math mode. With the relaxed one, two pipelines can round the same formula differently, and a part of a frame that is
+    // drawn again would not fit to the rest. Two things in the output of SPIRV-Cross are slow in this mode, and are written in another way here:
+    // - For `precise`, it calls functions that must not be optimized, so they cannot be inlined either. Without contractions, the plain operator is as exact.
+    // - A division is rounded correctly. The one of fast math is not, but it gives the same number in each pipeline, and Vulkan has the same limits.
+    private static string MakeFast(string source)
+    {
+        source = Regex.Replace(source, @"\[\[clang::optnone\]\] ([^\n]*)\n\{", "inline $1\n{\n#pragma METAL fp contract(off)")
+            .Replace("return fma(l, r, T(0));", "return l * r;", StringComparison.Ordinal)
+            .Replace("return fma(T(1), l, r);", "return l + r;", StringComparison.Ordinal)
+            .Replace("return fma(T(-1), r, l);", "return l - r;", StringComparison.Ordinal);
+        const string start = "using namespace metal;\n";
+        if (source.Contains("optnone", StringComparison.Ordinal) || !source.Contains(start, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("SPIRV-Cross writes its functions in another way.");
+        }
+
+        // `a / b` becomes `a * Over() * b`, which has the same precedence. A type of our own is needed, because nobody can overload the operator of two numbers.
+        return source.Replace(" / ", " * Over() * ", StringComparison.Ordinal).Replace(start, start + """
+            struct Over { };
+            template<typename T> struct Dividend { T Value; };
+            template<typename T> inline T GetQuotient(T l, T r) { return l / r; }
+            inline float GetQuotient(float l, float r) { return fast::divide(l, r); }
+            template<int N> inline vec<float, N> GetQuotient(vec<float, N> l, vec<float, N> r) { return fast::divide(l, r); }
+            template<typename T> inline Dividend<T> operator*(T l, Over) { return { l }; }
+            template<typename T, typename U> inline auto operator*(Dividend<T> l, U r) -> decltype(l.Value / r)
+            {
+                using R = decltype(l.Value / r);
+                return GetQuotient(R(l.Value), R(r));
+            }
+
+            """.ReplaceLineEndings("\n"), StringComparison.Ordinal);
     }
 
     private static Slot[] GetSlots()
