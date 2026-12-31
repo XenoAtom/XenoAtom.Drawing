@@ -1,45 +1,46 @@
-// What others can use of XenoAtom.Drawing.Svg
-//
-// doc/development.md, "The public API", says how this file is written. A test compares it with the code.
-//
-// record A(...)  The parameters are properties too, and the members that the compiler writes are there.
-// Not here:      what is public without the word "public", and an override that changes nothing for a caller.
-
 namespace XenoAtom.Drawing.Svg
-
-readonly record struct SvgOmission(string Feature, int Line)
-  override string ToString()
-
-sealed class SvgOptions
-  SvgOptions()
-  Color CurrentColor { get; init; }
-  static SvgOptions Default { get; }
-  FontCollection Fonts { get; init; }
-  Func<string, ImageSource?>? LoadImage { get; init; }
-  int MaxElements { get; init; }
-  long MaxImageBytes { get; init; }
-  int MaxLength { get; init; }
-  double PatternScale { get; init; }
-
-sealed class SvgPicture // only the library creates one
-  ReadOnlySpan<SvgOmission> Omissions { get; }
-  Picture Picture { get; }
-  SizeF64 Size { get; }
-  RectF64? ViewBox { get; }
-  static SvgPicture Load(Stream stream)
-  static SvgPicture Load(Stream stream, SvgOptions options)
-  static SvgPicture Load(string path)
-  static SvgPicture Load(string path, SvgOptions options)
-  static SvgPicture Parse(ReadOnlySpan<byte> data)
-  static SvgPicture Parse(ReadOnlySpan<byte> data, SvgOptions options)
-  [OverloadResolutionPriority(1)] static SvgPicture Parse(ReadOnlySpan<char> text)
-  [OverloadResolutionPriority(1)] static SvgPicture Parse(ReadOnlySpan<char> text, SvgOptions options)
-  static bool TryParse(ReadOnlySpan<byte> data, SvgOptions options, [NotNullWhen(true)] out SvgPicture? picture, [NotNullWhen(false)] out string? error)
-  static bool TryParse(ReadOnlySpan<byte> data, [NotNullWhen(true)] out SvgPicture? picture, [NotNullWhen(false)] out string? error)
-  [OverloadResolutionPriority(1)] static bool TryParse(ReadOnlySpan<char> text, SvgOptions options, [NotNullWhen(true)] out SvgPicture? picture, [NotNullWhen(false)] out string? error)
-  [OverloadResolutionPriority(1)] static bool TryParse(ReadOnlySpan<char> text, [NotNullWhen(true)] out SvgPicture? picture, [NotNullWhen(false)] out string? error)
-
-// Types of other packages in this API
-//   XenoAtom.Drawing: ImageSource, Picture
-//   XenoAtom.Drawing.Primitives: Color, RectF64, SizeF64
-//   XenoAtom.Drawing.Text: FontCollection
+{
+    public readonly struct SvgOmission : System.IEquatable<XenoAtom.Drawing.Svg.SvgOmission>
+    {
+        public SvgOmission(string Feature, int Line) { }
+        public string Feature { get; init; }
+        public int Line { get; init; }
+        public override string ToString() { }
+    }
+    public sealed class SvgOptions
+    {
+        public SvgOptions() { }
+        public XenoAtom.Drawing.Color CurrentColor { get; init; }
+        public XenoAtom.Drawing.Text.FontCollection Fonts { get; init; }
+        public System.Func<string, XenoAtom.Drawing.ImageSource?>? LoadImage { get; init; }
+        public int MaxElements { get; init; }
+        public long MaxImageBytes { get; init; }
+        public int MaxLength { get; init; }
+        public double PatternScale { get; init; }
+        public static XenoAtom.Drawing.Svg.SvgOptions Default { get; }
+    }
+    [System.Diagnostics.DebuggerDisplay("{Size.Width} × {Size.Height}, {_omissions.Length} omissions")]
+    public sealed class SvgPicture
+    {
+        public System.ReadOnlySpan<XenoAtom.Drawing.Svg.SvgOmission> Omissions { get; }
+        public XenoAtom.Drawing.Picture Picture { get; }
+        public XenoAtom.Drawing.SizeF64 Size { get; }
+        public XenoAtom.Drawing.RectF64? ViewBox { get; }
+        public static XenoAtom.Drawing.Svg.SvgPicture Load(System.IO.Stream stream) { }
+        public static XenoAtom.Drawing.Svg.SvgPicture Load(string path) { }
+        public static XenoAtom.Drawing.Svg.SvgPicture Load(System.IO.Stream stream, XenoAtom.Drawing.Svg.SvgOptions options) { }
+        public static XenoAtom.Drawing.Svg.SvgPicture Load(string path, XenoAtom.Drawing.Svg.SvgOptions options) { }
+        public static XenoAtom.Drawing.Svg.SvgPicture Parse(System.ReadOnlySpan<byte> data) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public static XenoAtom.Drawing.Svg.SvgPicture Parse(System.ReadOnlySpan<char> text) { }
+        public static XenoAtom.Drawing.Svg.SvgPicture Parse(System.ReadOnlySpan<byte> data, XenoAtom.Drawing.Svg.SvgOptions options) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public static XenoAtom.Drawing.Svg.SvgPicture Parse(System.ReadOnlySpan<char> text, XenoAtom.Drawing.Svg.SvgOptions options) { }
+        public static bool TryParse(System.ReadOnlySpan<byte> data, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Svg.SvgPicture? picture, [System.Diagnostics.CodeAnalysis.NotNullWhen(false)] out string? error) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public static bool TryParse(System.ReadOnlySpan<char> text, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Svg.SvgPicture? picture, [System.Diagnostics.CodeAnalysis.NotNullWhen(false)] out string? error) { }
+        public static bool TryParse(System.ReadOnlySpan<byte> data, XenoAtom.Drawing.Svg.SvgOptions options, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Svg.SvgPicture? picture, [System.Diagnostics.CodeAnalysis.NotNullWhen(false)] out string? error) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public static bool TryParse(System.ReadOnlySpan<char> text, XenoAtom.Drawing.Svg.SvgOptions options, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Svg.SvgPicture? picture, [System.Diagnostics.CodeAnalysis.NotNullWhen(false)] out string? error) { }
+    }
+}

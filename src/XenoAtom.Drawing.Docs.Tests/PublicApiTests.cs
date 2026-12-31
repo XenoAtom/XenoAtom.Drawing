@@ -2,8 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
+using System.Reflection;
+using PublicApiGenerator;
 
 namespace XenoAtom.Drawing.Docs.Tests;
 
@@ -13,8 +13,10 @@ public sealed class PublicApiTests
 {
     private const string Command = "XAD_API=write dotnet test XenoAtom.Drawing.Docs.Tests -c Release --filter PublicApi";
 
-    private static readonly MetadataReference[] s_references =
-        [.. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Select(static path => MetadataReference.CreateFromFile(path))];
+    private static readonly ApiGeneratorOptions s_options = new()
+    {
+        IncludeAssemblyAttributes = false,
+    };
 
     public static IEnumerable<string> Packages =>
         ["XenoAtom.Drawing.Primitives", "XenoAtom.Drawing", "XenoAtom.Drawing.Vulkan", "XenoAtom.Drawing.Text", "XenoAtom.Drawing.Text.Words", "XenoAtom.Drawing.Svg"];
@@ -24,7 +26,8 @@ public sealed class PublicApiTests
     public void Package_HasTheApiOfItsFile(string package)
     {
         var path = $"api/{package}.txt";
-        var actual = ApiWriter.Write(CSharpCompilation.Create("Api", references: s_references), package);
+        var assembly = Assembly.Load(new AssemblyName(package));
+        var actual = NormalizeLineEndings(assembly.GeneratePublicApi(s_options));
         if (Environment.GetEnvironmentVariable("XAD_API") == "write")
         {
             var fullPath = Path.Combine(Repository.Root, path);
@@ -33,7 +36,7 @@ public sealed class PublicApiTests
             return;
         }
 
-        var expected = Repository.Exists(path) ? Repository.Read(path) : "";
+        var expected = Repository.Exists(path) ? NormalizeLineEndings(Repository.Read(path)) : "";
         if (expected != actual)
         {
             Assert.Fail($"""
@@ -62,30 +65,16 @@ public sealed class PublicApiTests
         CollectionAssert.AreEquivalent(Packages.Select(static package => $"api/{package}.txt").ToArray(), files);
     }
 
-    // The lines that only one of the two has, each below the type that it belongs to
+    private static string NormalizeLineEndings(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n') + "\n";
+
     private static string GetDifference(string expected, string actual)
     {
         const int Limit = 60;
-        var (before, after) = (GetLines(expected), GetLines(actual));
-        var lines = before.Except(after).Select(static line => (line.Type, Text: $"- {line.Text}")).Concat(after.Except(before).Select(static line => (line.Type, Text: $"+ {line.Text}")))
-            .GroupBy(static line => line.Type).SelectMany(static group => group.Select(static line => line.Text).Prepend($"  {group.Key}")).ToArray();
-        return string.Join('\n', lines.Take(Limit)) + (lines.Length > Limit ? $"\n  … and {lines.Length - Limit} more lines" : "");
-
-        static List<(string Type, string Text)> GetLines(string text)
-        {
-            var type = "";
-            var lines = new List<(string, string)>();
-            foreach (var line in text.Split('\n').Where(static line => line.Length > 0))
-            {
-                if (line[0] != ' ')
-                {
-                    type = line.Split(" : ")[0];
-                }
-
-                lines.Add((type, line));
-            }
-
-            return lines;
-        }
+        var before = expected.Split('\n');
+        var after = actual.Split('\n');
+        var removed = before.Except(after).Select(static line => $"- {line}");
+        var added = after.Except(before).Select(static line => $"+ {line}");
+        var lines = removed.Concat(added).ToArray();
+        return string.Join('\n', lines.Take(Limit)) + (lines.Length > Limit ? $"\n… and {lines.Length - Limit} more lines" : "");
     }
 }

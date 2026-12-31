@@ -1,75 +1,74 @@
-// What others can use of XenoAtom.Drawing.Vulkan
-//
-// doc/development.md, "The public API", says how this file is written. A test compares it with the code.
-//
-// record A(...)  The parameters are properties too, and the members that the compiler writes are there.
-// Not here:      what is public without the word "public", and an override that changes nothing for a caller.
-
 namespace XenoAtom.Drawing.Vulkan
-
-readonly record struct GpuFrameTime(long FrameNumber, TimeSpan Time)
-
-sealed class TextureImage : ImageSource
-  TextureImage(Texture texture, BitmapAlpha alpha)
-  TextureImage(TextureView view, BitmapAlpha alpha)
-  BitmapAlpha Alpha { get; }
-  Bitmap? Fallback { get; init; }
-  Texture Texture { get; }
-  bool UsesExplicitInvalidation { get; init; }
-  TextureView? View { get; }
-  void Invalidate()
-  void Invalidate(Rect32 area)
-  override string ToString()
-
-sealed class VideoImage : ImageSource
-  VideoImage(Size32 planeSize, Rect32 visibleArea, in VideoFormat format)
-  VideoImage(Size32 size, in VideoFormat format)
-  Bitmap? Fallback { get; init; }
-  VideoFormat Format { get; }
-  bool HasAlpha { get; init; }
-  Size32 PlaneSize { get; }
-  Rect32 VisibleArea { get; }
-  void SetPlanes(in VideoPlanes planes)
-  void SetTextures(in VideoTextures textures)
-  override string ToString()
-
-readonly record struct VideoTextures
-  VideoTextures(TextureView y, TextureView u, TextureView v)
-  VideoTextures(TextureView y, TextureView uv)
-  TextureView? Alpha { get; init; }
-  bool HasPairs { get; }
-  TextureView? U { get; }
-  TextureView? V { get; }
-  TextureView? Y { get; }
-
-sealed class VulkanRenderer : IDisposable
-  VulkanRenderer(GraphicsDevice device)
-  VulkanRenderer(GraphicsDevice device, in CacheBudgets budgets)
-  bool CanMeasureGpuTime { get; }
-  bool CollectsStatistics { get; set; }
-  long FrameNumber { get; }
-  RenderStatistics? LastStatistics { get; }
-  bool MeasuresGpuTime { get; set; }
-  DrawingSurface CreateSurface(Size32 size)
-  DrawingSurface CreateSurface(Size32 size, in SurfaceOptions options)
-  void Dispose()
-  Task PrepareAsync(Picture picture, CancellationToken cancellationToken = default)
-  Task PrepareAsync(Picture picture, OutputDescription target, in RenderOptions options, CancellationToken cancellationToken = default)
-  int ReadGpuTimes(Span<GpuFrameTime> times)
-  RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, Picture picture)
-  RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, Picture picture, in RenderOptions options)
-  RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, PictureRecorder recorder)
-  RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, PictureRecorder recorder, in RenderOptions options)
-  Bitmap RenderToBitmap(Picture picture, Size32 size)
-  Bitmap RenderToBitmap(Picture picture, Size32 size, in RenderOptions options)
-  Bitmap RenderToBitmap(Picture picture, Size32 size, in RenderOptions options, out RenderResult result)
-  Bitmap RenderToBitmap(PictureRecorder recorder, Size32 size)
-  Bitmap RenderToBitmap(PictureRecorder recorder, Size32 size, in RenderOptions options)
-  Bitmap RenderToBitmap(PictureRecorder recorder, Size32 size, in RenderOptions options, out RenderResult result)
-  void Trim()
-
-// Types of other packages in this API
-//   XenoAtom.Drawing: Bitmap, BitmapAlpha, CacheBudgets, DrawingSurface, ImageSource, Picture, PictureRecorder, RenderOptions, RenderResult,
-//     RenderStatistics, SurfaceOptions, VideoFormat, VideoPlanes
-//   XenoAtom.Drawing.Primitives: Rect32, Size32
-//   XenoAtom.Graphics: CommandBuffer, Framebuffer, GraphicsDevice, OutputDescription, Texture, TextureView
+{
+    public readonly struct GpuFrameTime : System.IEquatable<XenoAtom.Drawing.Vulkan.GpuFrameTime>
+    {
+        public GpuFrameTime(long FrameNumber, System.TimeSpan Time) { }
+        public long FrameNumber { get; init; }
+        public System.TimeSpan Time { get; init; }
+    }
+    public sealed class TextureImage : XenoAtom.Drawing.ImageSource
+    {
+        public TextureImage(XenoAtom.Graphics.Texture texture, XenoAtom.Drawing.BitmapAlpha alpha) { }
+        public TextureImage(XenoAtom.Graphics.TextureView view, XenoAtom.Drawing.BitmapAlpha alpha) { }
+        public XenoAtom.Drawing.BitmapAlpha Alpha { get; }
+        public XenoAtom.Drawing.Bitmap? Fallback { get; init; }
+        public override XenoAtom.Drawing.Size32 Size { get; }
+        public XenoAtom.Graphics.Texture Texture { get; }
+        public bool UsesExplicitInvalidation { get; init; }
+        public XenoAtom.Graphics.TextureView? View { get; }
+        public void Invalidate() { }
+        public void Invalidate(XenoAtom.Drawing.Rect32 area) { }
+        public override string ToString() { }
+    }
+    public sealed class VideoImage : XenoAtom.Drawing.ImageSource
+    {
+        public VideoImage(XenoAtom.Drawing.Size32 size, in XenoAtom.Drawing.VideoFormat format) { }
+        public VideoImage(XenoAtom.Drawing.Size32 planeSize, XenoAtom.Drawing.Rect32 visibleArea, in XenoAtom.Drawing.VideoFormat format) { }
+        public XenoAtom.Drawing.Bitmap? Fallback { get; init; }
+        public XenoAtom.Drawing.VideoFormat Format { get; }
+        public bool HasAlpha { get; init; }
+        public XenoAtom.Drawing.Size32 PlaneSize { get; }
+        public override XenoAtom.Drawing.Size32 Size { get; }
+        public XenoAtom.Drawing.Rect32 VisibleArea { get; }
+        public void SetPlanes(in XenoAtom.Drawing.VideoPlanes planes) { }
+        public void SetTextures(in XenoAtom.Drawing.Vulkan.VideoTextures textures) { }
+        public override string ToString() { }
+    }
+    public readonly struct VideoTextures : System.IEquatable<XenoAtom.Drawing.Vulkan.VideoTextures>
+    {
+        public VideoTextures(XenoAtom.Graphics.TextureView y, XenoAtom.Graphics.TextureView uv) { }
+        public VideoTextures(XenoAtom.Graphics.TextureView y, XenoAtom.Graphics.TextureView u, XenoAtom.Graphics.TextureView v) { }
+        public XenoAtom.Graphics.TextureView? Alpha { get; init; }
+        public bool HasPairs { get; }
+        public XenoAtom.Graphics.TextureView? U { get; }
+        public XenoAtom.Graphics.TextureView? V { get; }
+        public XenoAtom.Graphics.TextureView? Y { get; }
+    }
+    public sealed class VulkanRenderer : System.IDisposable
+    {
+        public VulkanRenderer(XenoAtom.Graphics.GraphicsDevice device) { }
+        public VulkanRenderer(XenoAtom.Graphics.GraphicsDevice device, in XenoAtom.Drawing.CacheBudgets budgets) { }
+        public bool CanMeasureGpuTime { get; }
+        public bool CollectsStatistics { get; set; }
+        public long FrameNumber { get; }
+        public XenoAtom.Drawing.RenderStatistics? LastStatistics { get; }
+        public bool MeasuresGpuTime { get; set; }
+        public XenoAtom.Drawing.DrawingSurface CreateSurface(XenoAtom.Drawing.Size32 size) { }
+        public XenoAtom.Drawing.DrawingSurface CreateSurface(XenoAtom.Drawing.Size32 size, in XenoAtom.Drawing.SurfaceOptions options) { }
+        public void Dispose() { }
+        public System.Threading.Tasks.Task PrepareAsync(XenoAtom.Drawing.Picture picture, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.Task PrepareAsync(XenoAtom.Drawing.Picture picture, XenoAtom.Graphics.OutputDescription target, in XenoAtom.Drawing.RenderOptions options, System.Threading.CancellationToken cancellationToken = default) { }
+        public int ReadGpuTimes(System.Span<XenoAtom.Drawing.Vulkan.GpuFrameTime> times) { }
+        public XenoAtom.Drawing.RenderResult Render(XenoAtom.Graphics.CommandBuffer commands, XenoAtom.Graphics.Framebuffer framebuffer, XenoAtom.Drawing.Picture picture) { }
+        public XenoAtom.Drawing.RenderResult Render(XenoAtom.Graphics.CommandBuffer commands, XenoAtom.Graphics.Framebuffer framebuffer, XenoAtom.Drawing.PictureRecorder recorder) { }
+        public XenoAtom.Drawing.RenderResult Render(XenoAtom.Graphics.CommandBuffer commands, XenoAtom.Graphics.Framebuffer framebuffer, XenoAtom.Drawing.Picture picture, in XenoAtom.Drawing.RenderOptions options) { }
+        public XenoAtom.Drawing.RenderResult Render(XenoAtom.Graphics.CommandBuffer commands, XenoAtom.Graphics.Framebuffer framebuffer, XenoAtom.Drawing.PictureRecorder recorder, in XenoAtom.Drawing.RenderOptions options) { }
+        public XenoAtom.Drawing.Bitmap RenderToBitmap(XenoAtom.Drawing.Picture picture, XenoAtom.Drawing.Size32 size) { }
+        public XenoAtom.Drawing.Bitmap RenderToBitmap(XenoAtom.Drawing.PictureRecorder recorder, XenoAtom.Drawing.Size32 size) { }
+        public XenoAtom.Drawing.Bitmap RenderToBitmap(XenoAtom.Drawing.Picture picture, XenoAtom.Drawing.Size32 size, in XenoAtom.Drawing.RenderOptions options) { }
+        public XenoAtom.Drawing.Bitmap RenderToBitmap(XenoAtom.Drawing.PictureRecorder recorder, XenoAtom.Drawing.Size32 size, in XenoAtom.Drawing.RenderOptions options) { }
+        public XenoAtom.Drawing.Bitmap RenderToBitmap(XenoAtom.Drawing.Picture picture, XenoAtom.Drawing.Size32 size, in XenoAtom.Drawing.RenderOptions options, out XenoAtom.Drawing.RenderResult result) { }
+        public XenoAtom.Drawing.Bitmap RenderToBitmap(XenoAtom.Drawing.PictureRecorder recorder, XenoAtom.Drawing.Size32 size, in XenoAtom.Drawing.RenderOptions options, out XenoAtom.Drawing.RenderResult result) { }
+        public void Trim() { }
+    }
+}

@@ -1,1054 +1,1336 @@
-// What others can use of XenoAtom.Drawing
-//
-// doc/development.md, "The public API", says how this file is written. A test compares it with the code.
-//
-// record A(...)  The parameters are properties too, and the members that the compiler writes are there.
-// Not here:      what is public without the word "public", and an override that changes nothing for a caller.
-
 namespace XenoAtom.Drawing
-
-sealed class ArithmeticFilter : LayerFilter
-  ArithmeticFilter(double k1, double k2, double k3, double k4, LayerFilter below)
-  LayerFilter Below { get; }
-  LayerFilter Input { get; init; }
-  double K1 { get; }
-  double K2 { get; }
-  double K3 { get; }
-  double K4 { get; }
-
-readonly struct Backdrop : IEquatable<Backdrop>
-  double Blur { get; init; }
-  BlurQuality? BlurQuality { get; init; }
-  ColorMatrix? ColorMatrix { get; init; }
-  bool Equals(Backdrop other)
-  static bool operator ==(in Backdrop left, in Backdrop right)
-  static bool operator !=(in Backdrop left, in Backdrop right)
-
-sealed class Bitmap : ImageSource
-  Bitmap(Size32 size, BitmapFormat format, BitmapAlpha alpha, ReadOnlySpan<byte> pixels)
-  Bitmap(Size32 size, BitmapFormat format, BitmapAlpha alpha, ReadOnlySpan<byte> pixels, int stride)
-  BitmapAlpha Alpha { get; }
-  BitmapFormat Format { get; }
-  int Height { get; }
-  double? PeakLuminance { get; init; }
-  ReadOnlySpan<byte> Pixels { get; }
-  int Stride { get; }
-  int Width { get; }
-  Bitmap ConvertTo(BitmapFormat format)
-  Bitmap ConvertTo(BitmapFormat format, BitmapAlpha alpha)
-  static Bitmap Create<TState>(Size32 size, BitmapFormat format, BitmapAlpha alpha, TState state, SpanAction<byte, TState> write) where TState : allows ref struct
-  static Bitmap Decode(ReadOnlySpan<byte> data)
-  static Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken = default)
-  byte[] Encode(BitmapEncodeOptions options, CancellationToken cancellationToken = default)
-  ReadOnlySpan<byte> GetRow(int y)
-  static Bitmap Load(Stream stream)
-  static Bitmap Load(Stream stream, BitmapDecodeOptions options)
-  static Bitmap Load(string path)
-  static Bitmap Load(string path, BitmapDecodeOptions options)
-  static Task<Bitmap> LoadAsync(Stream stream, BitmapDecodeOptions options, CancellationToken cancellationToken = default)
-  static Task<Bitmap> LoadAsync(Stream stream, CancellationToken cancellationToken = default)
-  static Task<Bitmap> LoadAsync(string path, BitmapDecodeOptions options, CancellationToken cancellationToken = default)
-  static Task<Bitmap> LoadAsync(string path, CancellationToken cancellationToken = default)
-  void Save(Stream stream, BitmapEncodeOptions options)
-  void Save(string path)
-  void Save(string path, BitmapEncodeOptions options)
-  Task SaveAsync(Stream stream, BitmapEncodeOptions options, CancellationToken cancellationToken = default)
-  Task SaveAsync(string path, BitmapEncodeOptions options, CancellationToken cancellationToken = default)
-  Task SaveAsync(string path, CancellationToken cancellationToken = default)
-  override string ToString()
-  static bool TryDecode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, [NotNullWhen(true)] out Bitmap? bitmap, [NotNullWhen(false)] out BitmapDecodeError? error, CancellationToken cancellationToken = default)
-  static bool TryDecode(ReadOnlySpan<byte> data, [NotNullWhen(true)] out Bitmap? bitmap, [NotNullWhen(false)] out BitmapDecodeError? error, CancellationToken cancellationToken = default)
-  Bitmap WithPeakLuminance(double? peakLuminance)
-
-enum BitmapAlpha { Opaque, Straight, PremultipliedLinear, PremultipliedEncoded }
-
-static class BitmapCodecs
-  static ImmutableArray<IBitmapCodec> All { get; }
-  static IBitmapCodec Bmp { get; }
-  static IBitmapCodec Gif { get; }
-  static IBitmapCodec Ico { get; }
-  static IBitmapCodec Jpeg { get; }
-  static IBitmapCodec Png { get; }
-  static IBitmapCodec WebP { get; }
-  static IBitmapCodec? Find(ReadOnlySpan<byte> data)
-  static IBitmapCodec? FindEncoder(string path)
-  static void Register(IBitmapCodec codec)
-
-enum BitmapDecodeError { UnknownFormat, Damaged, Unsupported, LimitExceeded }
-
-sealed class BitmapDecodeException : Exception
-  BitmapDecodeException(BitmapDecodeError error, string message)
-  BitmapDecodeException(BitmapDecodeError error, string message, Exception? innerException)
-  BitmapDecodeError Error { get; }
-
-sealed class BitmapDecodeOptions
-  BitmapDecodeOptions()
-  bool AllowIncomplete { get; init; }
-  static BitmapDecodeOptions Default { get; }
-  BitmapFormat Format { get; init; }
-  bool IgnoreOrientation { get; init; }
-  bool IgnoreUnsupportedProfile { get; init; }
-  long MaxAnimationPixels { get; init; }
-  long MaxBytes { get; init; }
-  int MaxHeight { get; init; }
-  int MaxWidth { get; init; }
-  Size32 MinSize { get; init; }
-  Bitmap CreateBitmap(BitmapInfo info, Size32 size, ReadOnlySpan<byte> pixels, int stride)
-  Bitmap CreateBitmap(BitmapInfo info, Size32 size, ReadOnlySpan<ushort> pixels, int strideInElements)
-  void ThrowIfTooLarge(Size32 storedSize, Size32 decodedSize, long workingBytes)
-  void ThrowIfTooLarge(Size32 storedSize, long totalBytes)
-
-readonly record struct BitmapDecodeResult
-  Rect32 Available { get; init; }
-  Rect32 Changed { get; init; }
-  bool IsFinal { get; init; }
-
-enum BitmapDecodeStatus { NeedsHeader, NeedsData, Complete }
-
-abstract class BitmapDecoder : IDisposable
-  protected BitmapDecoder(BitmapDecodeOptions options)
-  abstract Size32 DecodedSize { get; }
-  abstract int FrameCount { get; }
-  abstract BitmapInfo? Info { get; }
-  abstract int? LoopCount { get; }
-  BitmapDecodeOptions Options { get; }
-  WritableBitmap CreateTarget()
-  abstract BitmapDecodeResult Decode(int frameIndex, WritableBitmap target, CancellationToken cancellationToken = default)
-  abstract void Dispose()
-  abstract BitmapFrameInfo GetFrame(int frameIndex)
-  abstract BitmapDecodeStatus Update(ReadOnlySpan<byte> data, bool isFinalBlock)
-
-abstract class BitmapEncodeOptions
-  protected BitmapEncodeOptions()
-  abstract IBitmapCodec Codec { get; }
-
-enum BitmapFormat { Rgba8Srgb, Bgra8Srgb, Gray8Srgb, Rgb10Srgb, RgbaF16Linear, Rgba8DisplayP3 }
-
-static class BitmapFormatExtensions
-  extension(BitmapFormat format)
-    int BytesPerPixel { get; }
-    bool HasAlpha { get; }
-    bool IsLinear { get; }
-
-readonly record struct BitmapFrameInfo
-  TimeSpan Duration { get; init; }
-  bool IsComplete { get; init; }
-  bool NeedsEarlierFrames { get; init; }
-
-sealed class BitmapInfo
-  BitmapInfo()
-  BitmapFormat BitmapFormat { get; }
-  int BitsPerColor { get; init; }
-  required IBitmapCodec Codec { get; init; }
-  SizeF64? Density { get; init; }
-  bool HasAlpha { get; init; }
-  bool HasGainMap { get; init; }
-  Point32? HotSpot { get; init; }
-  bool IsGray { get; init; }
-  Size32 NaturalSize { get; init; }
-  BitmapOrientation Orientation { get; init; }
-  double? PeakLuminance { get; init; }
-  ColorProfile Profile { get; init; }
-  Size32 Size { get; }
-  required Size32 StoredSize { get; init; }
-  static BitmapInfo Read(ReadOnlySpan<byte> data)
-  static BitmapInfo Read(Stream stream)
-  static BitmapInfo Read(string path)
-  static bool TryRead(ReadOnlySpan<byte> data, [NotNullWhen(true)] out BitmapInfo? info)
-
-enum BitmapOrientation { Normal = 1, MirrorHorizontal, Rotate180, MirrorVertical, Transpose, Rotate90, Transverse, Rotate270 }
-
-static class BitmapOrientationExtensions
-  extension(BitmapOrientation orientation)
-    bool IsTransposed { get; }
-    Size32 Turn(Size32 storedSize)
-
-sealed class BitmapRenderer
-  BitmapRenderer()
-  BitmapRenderer(in CacheBudgets budgets)
-  bool CollectsStatistics { get; set; }
-  RenderStatistics? LastStatistics { get; }
-  int MaxThreads { get; set; }
-  bool ReadsWritableBitmapsDirectly { get; set; }
-  DrawingSurface CreateSurface(Size32 size)
-  DrawingSurface CreateSurface(Size32 size, in SurfaceOptions options)
-  RenderResult Render(BitmapSpan target, Picture picture)
-  RenderResult Render(BitmapSpan target, Picture picture, in RenderOptions options, CancellationToken cancellationToken = default)
-  RenderResult Render(BitmapSpan target, PictureRecorder recorder)
-  RenderResult Render(BitmapSpan target, PictureRecorder recorder, in RenderOptions options, CancellationToken cancellationToken = default)
-  RenderResult Render(WritableBitmap target, Picture picture)
-  RenderResult Render(WritableBitmap target, Picture picture, in RenderOptions options, CancellationToken cancellationToken = default)
-  RenderResult Render(WritableBitmap target, PictureRecorder recorder)
-  RenderResult Render(WritableBitmap target, PictureRecorder recorder, in RenderOptions options, CancellationToken cancellationToken = default)
-  void Trim()
-
-readonly ref struct BitmapSpan
-  BitmapSpan(Size32 size, BitmapFormat format, BitmapAlpha alpha, Span<byte> pixels)
-  BitmapSpan(Size32 size, BitmapFormat format, BitmapAlpha alpha, Span<byte> pixels, int stride)
-  BitmapAlpha Alpha { get; }
-  BitmapFormat Format { get; }
-  Span<byte> Pixels { get; }
-  Size32 Size { get; }
-  int Stride { get; }
-  Span<byte> GetRow(int y)
-
-sealed class BlendFilter : LayerFilter
-  BlendFilter(BlendMode mode, LayerFilter below)
-  LayerFilter Below { get; }
-  LayerFilter Input { get; init; }
-  BlendMode Mode { get; }
-
-enum BlendSpace { Linear, EncodedSrgb, EncodedDisplayP3 }
-
-sealed class BlurFilter : LayerFilter
-  BlurFilter(SizeF64 blur)
-  BlurFilter(double blur)
-  SizeF64 Blur { get; }
-  ImageTile Edges { get; init; }
-  LayerFilter Input { get; init; }
-  BlurQuality? Quality { get; init; }
-
-enum BlurQuality : byte { Exact, Fast }
-
-readonly record struct CacheBudgets
-  long? Images { get; init; }
-  long? Layers { get; init; }
-  long? Shapes { get; init; }
-
-readonly record struct CacheStatistics
-  long Bytes { get; init; }
-  int Entries { get; init; }
-  int Evicted { get; init; }
-
-enum ChromaPosition : byte { Left, Center, TopLeft }
-
-enum ChromaSubsampling : byte { Chroma420, Chroma422, Chroma444 }
-
-readonly struct ClipShape : IEquatable<ClipShape>
-  ClipShape(GeometryPath path)
-  [OverloadResolutionPriority(-1)] ClipShape(PathBuilder path)
-  PathBuilder? Builder { get; }
-  FillRule FillRule { get; init; }
-  GeometryPath? Path { get; }
-  Matrix3x2F64 Transform { get; init; }
-  bool Equals(ClipShape other)
-  override bool Equals(object? obj)
-  static bool operator ==(in ClipShape left, in ClipShape right)
-  static bool operator !=(in ClipShape left, in ClipShape right)
-
-enum ColorChannel { Red, Green, Blue, Alpha }
-
-readonly struct ColorCurve : IEquatable<ColorCurve>
-  double Exponent { get; }
-  double Factor { get; }
-  ColorCurveKind Kind { get; }
-  static int MaxValueCount { get; }
-  double Start { get; }
-  ReadOnlySpan<double> Values { get; }
-  static ColorCurve CreateLine(double slope, double start)
-  static ColorCurve CreatePower(double factor, double exponent, double start)
-  static ColorCurve CreateSteps(params ReadOnlySpan<double> values)
-  static ColorCurve CreateTable(params ReadOnlySpan<double> values)
-  bool Equals(ColorCurve other)
-  double GetValue(double number)
-  static bool operator ==(in ColorCurve left, in ColorCurve right)
-  static bool operator !=(in ColorCurve left, in ColorCurve right)
-
-sealed class ColorCurveFilter : LayerFilter
-  ColorCurveFilter()
-  ColorCurve Alpha { get; init; }
-  ColorCurve Blue { get; init; }
-  ColorCurve Green { get; init; }
-  LayerFilter Input { get; init; }
-  ColorCurve Red { get; init; }
-
-enum ColorCurveKind { None, Line, Power, Table, Steps }
-
-readonly struct ColorMatrix : IEquatable<ColorMatrix>
-  ColorMatrix(ReadOnlySpan<double> values)
-  ColorMatrix(Vector4 red, Vector4 green, Vector4 blue, Vector4 alpha, Vector4 constants)
-  Vector4 Alpha { get; }
-  static ColorMatrix AlphaOnly { get; }
-  Vector4 Blue { get; }
-  Vector4 Constants { get; }
-  Vector4 Green { get; }
-  static ColorMatrix Identity { get; }
-  static ColorMatrix LuminanceToAlpha { get; }
-  Vector4 Red { get; }
-  static ColorMatrix CreateBrightness(double factor)
-  static ColorMatrix CreateContrast(double factor)
-  static ColorMatrix CreateGrayscale(double amount)
-  static ColorMatrix CreateHueRotationDegrees(double degrees)
-  static ColorMatrix CreateInversion(double amount)
-  static ColorMatrix CreateOpacity(double factor)
-  static ColorMatrix CreateSaturation(double amount)
-  static ColorMatrix CreateSepia(double amount)
-  bool Equals(ColorMatrix other)
-  override bool Equals(object? obj)
-  static bool operator ==(in ColorMatrix left, in ColorMatrix right)
-  static bool operator !=(in ColorMatrix left, in ColorMatrix right)
-
-sealed class ColorMatrixFilter : LayerFilter
-  ColorMatrixFilter(in ColorMatrix matrix)
-  LayerFilter Input { get; init; }
-  ColorMatrix Matrix { get; }
-
-enum ColorPrimaries : byte { Automatic, Srgb, DisplayP3, Rec2020 }
-
-sealed class ColorProfile : IEquatable<ColorProfile> // only the library creates one
-  static ColorProfile DisplayP3 { get; }
-  bool IsSrgb { get; }
-  bool IsSupported { get; }
-  string Name { get; }
-  static ColorProfile Srgb { get; }
-  bool Equals(ColorProfile? other)
-  override bool Equals([NotNullWhen(true)] object? obj)
-  static ColorProfile FromCicp(int primaries, int transfer)
-  static ColorProfile FromIcc(ReadOnlySpan<byte> data)
-  override string ToString()
-  static bool operator ==(ColorProfile? left, ColorProfile? right)
-  static bool operator !=(ColorProfile? left, ColorProfile? right)
-
-sealed class ConvolutionFilter : LayerFilter
-  ConvolutionFilter(int columns, int rows, params ReadOnlySpan<double> kernel)
-  double Bias { get; init; }
-  int Columns { get; }
-  double Divisor { get; init; }
-  ImageTile Edges { get; init; }
-  LayerFilter Input { get; init; }
-  ReadOnlySpan<double> Kernel { get; }
-  static int MaxSide { get; }
-  bool PreservesAlpha { get; init; }
-  int Rows { get; }
-  Point32? Target { get; init; }
-
-sealed class CropFilter : LayerFilter
-  CropFilter(RectF64 region)
-  LayerFilter Input { get; init; }
-
-sealed class DiffuseLightFilter : LayerFilter
-  DiffuseLightFilter(LightSource light)
-  Color Color { get; init; }
-  LayerFilter Input { get; init; }
-  LightSource Light { get; }
-  double Strength { get; init; }
-  double SurfaceScale { get; init; }
-
-sealed class DisplacementFilter : LayerFilter
-  DisplacementFilter(LayerFilter map, double scale)
-  ColorChannel ChannelX { get; init; }
-  ColorChannel ChannelY { get; init; }
-  LayerFilter Input { get; init; }
-  LayerFilter Map { get; }
-  double Scale { get; }
-
-sealed class DrawingSurface : IDisposable // only the library creates one
-  SurfaceOptions Options { get; }
-  Size32 Size { get; }
-  ImageSource View { get; }
-  SurfaceRead BeginRead(Rect32 area, BitmapFormat format, BitmapAlpha alpha)
-  void Dispose()
-  RenderResult Render(Picture picture)
-  RenderResult Render(PictureRecorder recorder)
-  SurfaceSnapshot Snapshot()
-  void Trim()
-  void Write(Rect32 area, BitmapFormat format, BitmapAlpha alpha, ReadOnlySpan<byte> pixels)
-  void Write(Rect32 area, BitmapFormat format, BitmapAlpha alpha, ReadOnlySpan<byte> pixels, int stride)
-
-sealed class DropShadowFilter : LayerFilter
-  DropShadowFilter(SizeF64 offset, SizeF64 blur, Color color)
-  DropShadowFilter(SizeF64 offset, double blur, Color color)
-  SizeF64 Blur { get; }
-  Color Color { get; }
-  LayerFilter Input { get; init; }
-  SizeF64 Offset { get; }
-  BlurQuality? Quality { get; init; }
-
-readonly struct FilterChange : IEquatable<FilterChange>
-  FilterChange(ArithmeticFilter step, double k1, double k2, double k3, double k4)
-  FilterChange(BlurFilter step, SizeF64 blur)
-  FilterChange(BlurFilter step, double blur)
-  FilterChange(ColorMatrixFilter step, in ColorMatrix matrix)
-  FilterChange(DiffuseLightFilter step, LightSource light)
-  FilterChange(DisplacementFilter step, double scale)
-  FilterChange(DropShadowFilter step, SizeF64 offset, SizeF64 blur, Color color)
-  FilterChange(DropShadowFilter step, SizeF64 offset, double blur, Color color)
-  FilterChange(FloodFilter step, Color color)
-  FilterChange(LayerFilter step, RectF64 region)
-  FilterChange(MorphologyFilter step, SizeF64 radius)
-  FilterChange(NoiseFilter step, SizeF64 frequency)
-  FilterChange(OffsetFilter step, SizeF64 offset)
-  FilterChange(SpecularLightFilter step, LightSource light)
-  bool IsRegion { get; }
-  LayerFilter? Step { get; }
-  bool Equals(FilterChange other)
-  SizeF64 GetBlur()
-  Color GetColor()
-  (double K1, double K2, double K3, double K4) GetFactors()
-  SizeF64 GetFrequency()
-  LightSource GetLight()
-  ColorMatrix GetMatrix()
-  SizeF64 GetOffset()
-  SizeF64 GetRadius()
-  RectF64 GetRegion()
-  double GetScale()
-  static bool operator ==(in FilterChange left, in FilterChange right)
-  static bool operator !=(in FilterChange left, in FilterChange right)
-
-ref struct FilterChangeReader
-  FilterChange Current { get; }
-  FilterChangeReader GetEnumerator()
-  bool MoveNext()
-
-sealed class FloodFilter : LayerFilter
-  FloodFilter(Color color)
-  Color Color { get; }
-
-readonly record struct GainMapChannel
-  double AlternateOffset { get; init; }
-  double BaseOffset { get; init; }
-  double Gamma { get; init; }
-  double MaxStops { get; init; }
-  double MinStops { get; init; }
-
-sealed class GainMapImage : ImageSource
-  GainMapImage(Bitmap baseImage, Bitmap gainMap, in GainMapMetadata metadata)
-  Bitmap Base { get; }
-  Bitmap GainMap { get; }
-  GainMapMetadata Metadata { get; }
-  static GainMapImage Decode(ReadOnlySpan<byte> data)
-  static GainMapImage Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken = default)
-  static GainMapImage Load(Stream stream)
-  static GainMapImage Load(Stream stream, BitmapDecodeOptions options)
-  static GainMapImage Load(string path)
-  static GainMapImage Load(string path, BitmapDecodeOptions options)
-  static Task<GainMapImage> LoadAsync(Stream stream, BitmapDecodeOptions options, CancellationToken cancellationToken = default)
-  static Task<GainMapImage> LoadAsync(Stream stream, CancellationToken cancellationToken = default)
-  static Task<GainMapImage> LoadAsync(string path, BitmapDecodeOptions options, CancellationToken cancellationToken = default)
-  static Task<GainMapImage> LoadAsync(string path, CancellationToken cancellationToken = default)
-  override string ToString()
-  static bool TryDecode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, [NotNullWhen(true)] out GainMapImage? image, [NotNullWhen(false)] out BitmapDecodeError? error, CancellationToken cancellationToken = default)
-  static bool TryDecode(ReadOnlySpan<byte> data, [NotNullWhen(true)] out GainMapImage? image, [NotNullWhen(false)] out BitmapDecodeError? error, CancellationToken cancellationToken = default)
-
-readonly struct GainMapMetadata : IEquatable<GainMapMetadata>
-  double AlternateHeadroom { get; init; }
-  double BaseHeadroom { get; init; }
-  GainMapChannel Blue { get; init; }
-  GainMapChannel Green { get; init; }
-  ColorPrimaries Primaries { get; init; }
-  GainMapChannel Red { get; init; }
-  bool Equals(GainMapMetadata other)
-  static bool operator ==(in GainMapMetadata left, in GainMapMetadata right)
-  static bool operator !=(in GainMapMetadata left, in GainMapMetadata right)
-
-readonly record struct GlyphOptions
-  bool IsExact { get; init; }
-  bool IsGray { get; init; }
-
-abstract class Gradient : PaintSource // only the library derives from it
-  ColorSpace? Gamut { get; init; }
-  HueDirection HueDirection { get; init; }
-  ColorSpace Interpolation { get; init; }
-  bool IsAlphaSeparate { get; init; }
-  GradientSpread Spread { get; init; }
-  ReadOnlySpan<GradientStop> Stops { get; }
-  Matrix3x2F64 Transform { get; init; }
-
-readonly record struct GradientStop(double Offset, Color Color)
-  GradientStop(double offset, in ColorComponents components)
-  ColorComponents? Components { get; }
-  double? MiddleOffset { get; init; }
-
-interface IBitmapCodec
-  virtual bool CanEncode { get; }
-  IReadOnlyList<string> FileExtensions { get; }
-  string Name { get; }
-  bool CanDecode(ReadOnlySpan<byte> header)
-  virtual BitmapDecoder CreateDecoder(BitmapDecodeOptions options)
-  Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken)
-  virtual void Encode(Bitmap bitmap, BitmapEncodeOptions? options, IBufferWriter<byte> destination, CancellationToken cancellationToken)
-  bool TryReadInfo(ReadOnlySpan<byte> data, [NotNullWhen(true)] out BitmapInfo? info)
-
-enum ImageFilter { LinearMipmap, Linear, Nearest, Cubic, Pixelated }
-
-readonly struct ImageOptions : IEquatable<ImageOptions>
-  ImageFilter Filter { get; init; }
-  double? MaxHeadroom { get; init; }
-  RectF64? NineSliceCenter { get; init; }
-  double NineSlicePixelsPerUnit { get; init; }
-  double Opacity { get; init; }
-  bool ReadsBesideSource { get; init; }
-  RectF64? Source { get; init; }
-  Color? TintColor { get; init; }
-  bool Equals(ImageOptions other)
-  static bool operator ==(in ImageOptions left, in ImageOptions right)
-  static bool operator !=(in ImageOptions left, in ImageOptions right)
-
-sealed class ImagePattern : PaintSource
-  ImagePattern(ImageSource image)
-  ImageFilter Filter { get; init; }
-  ImageSource Image { get; }
-  double? MaxHeadroom { get; init; }
-  RectF64? Source { get; init; }
-  ImageTile TileX { get; init; }
-  ImageTile TileY { get; init; }
-  Matrix3x2F64 Transform { get; init; }
-
-sealed class ImageSlot : ImageSource
-  ImageSlot(Size32 size)
-  ImageSource? GetContent(out Rect32 validArea)
-  void SetContent(ImageSource? content)
-  void SetContent(ImageSource? content, Rect32 validArea)
-  override string ToString()
-
-abstract class ImageSource // only the library derives from it
-  abstract Size32 Size { get; }
-
-enum ImageTile { Clamp, Repeat, Mirror, None }
-
-sealed class JpegEncodeOptions : BitmapEncodeOptions
-  JpegEncodeOptions()
-  static JpegEncodeOptions Default { get; }
-  int Quality { get; init; }
-  ChromaSubsampling Subsampling { get; init; }
-
-abstract class LayerFilter // only the library derives from it
-  BlendSpace? BlendSpace { get; init; }
-  RectF64? Region { get; init; }
-  static LayerFilter Source { get; }
-
-readonly struct LayerOptions : IEquatable<LayerOptions>
-  RoundedRectF64? BackdropArea { get; init; }
-  LayerFilter? BackdropFilter { get; init; }
-  BlendMode BlendMode { get; init; }
-  BlendSpace? BlendSpace { get; init; }
-  double Blur { get; init; }
-  BlurQuality? BlurQuality { get; init; }
-  ColorMatrix? ColorMatrix { get; init; }
-  LayerFilter? Filter { get; init; }
-  bool IsCutOnce { get; init; }
-  bool IsLuminanceMask { get; init; }
-  bool IsOpenToBackdrops { get; init; }
-  bool IsSeamless { get; init; }
-  double Opacity { get; init; }
-  Color? TintColor { get; init; }
-  bool Equals(LayerOptions other)
-  static bool operator ==(in LayerOptions left, in LayerOptions right)
-  static bool operator !=(in LayerOptions left, in LayerOptions right)
-
-readonly struct LightSource : IEquatable<LightSource>
-  double AzimuthDegrees { get; }
-  double ConeDegrees { get; }
-  double ElevationDegrees { get; }
-  double Exponent { get; }
-  double Height { get; }
-  LightSourceKind Kind { get; }
-  PointF64 Position { get; }
-  PointF64 Target { get; }
-  double TargetHeight { get; }
-  static LightSource CreateDistant(double azimuthDegrees, double elevationDegrees)
-  static LightSource CreatePoint(PointF64 position, double height)
-  static LightSource CreateSpot(PointF64 position, double height, PointF64 target, double targetHeight, double exponent)
-  static LightSource CreateSpot(PointF64 position, double height, PointF64 target, double targetHeight, double exponent, double coneDegrees)
-  bool Equals(LightSource other)
-  static bool operator ==(in LightSource left, in LightSource right)
-  static bool operator !=(in LightSource left, in LightSource right)
-
-enum LightSourceKind { Distant, Point, Spot }
-
-sealed class LinearGradient : Gradient
-  LinearGradient(PointF64 start, PointF64 end, Color startColor, Color endColor)
-  LinearGradient(PointF64 start, PointF64 end, ReadOnlySpan<GradientStop> stops)
-  PointF64 End { get; }
-  PointF64 Start { get; }
-
-sealed class MergeFilter : LayerFilter
-  MergeFilter(params ReadOnlySpan<LayerFilter> inputs)
-  ReadOnlySpan<LayerFilter> Inputs { get; }
-
-sealed class MorphologyFilter : LayerFilter
-  MorphologyFilter(SizeF64 radius)
-  LayerFilter Input { get; init; }
-  bool IsDilation { get; init; }
-  SizeF64 Radius { get; }
-
-sealed class NoiseFilter : LayerFilter
-  NoiseFilter(SizeF64 frequency)
-  SizeF64 Frequency { get; }
-  bool IsFractal { get; init; }
-  bool IsStitched { get; init; }
-  int OctaveCount { get; init; }
-  int Seed { get; init; }
-
-sealed class OffsetFilter : LayerFilter
-  OffsetFilter(SizeF64 offset)
-  LayerFilter Input { get; init; }
-  SizeF64 Offset { get; }
-
-readonly struct OutputColor : IEquatable<OutputColor>
-  OutputCurve Curve { get; init; }
-  double? Headroom { get; init; }
-  ColorPrimaries Primaries { get; init; }
-  double WhiteLevel { get; init; }
-  bool Equals(OutputColor other)
-  static bool operator ==(in OutputColor left, in OutputColor right)
-  static bool operator !=(in OutputColor left, in OutputColor right)
-
-enum OutputCurve : byte { Automatic, Srgb, Linear, ScRgb, Pq, Hlg }
-
-readonly struct Paint : IEquatable<Paint>
-  Paint(Color color)
-  Paint(PaintSource source)
-  Color Color { get; }
-  PaintSource? Source { get; }
-  bool Equals(Paint other)
-  Paint MultiplyOpacity(double opacity)
-  static bool operator ==(Paint left, Paint right)
-  static implicit operator Paint(Color color)
-  static implicit operator Paint(ColorRgba8 color)
-  static implicit operator Paint(PaintSource source)
-  static bool operator !=(Paint left, Paint right)
-
-abstract class PaintSource // only the library derives from it
-
-sealed class Picture // only the library creates one
-  RectF64 Bounds { get; }
-  static Picture Empty { get; }
-  bool IsComplete { get; }
-  bool IsEmpty { get; }
-  static int MaxDepth { get; }
-  PictureReader Read()
-  Bitmap ToBitmap(Size32 size)
-  Bitmap ToBitmap(Size32 size, in RenderOptions options)
-  Bitmap ToBitmap(Size32 size, in RenderOptions options, out RenderResult result)
-
-sealed class PictureFilter : LayerFilter
-  PictureFilter(Picture picture)
-  Picture Picture { get; }
-
-sealed class PictureImage : ImageSource
-  PictureImage(Picture picture, RectF64 area, Size32 size)
-  RectF64 Area { get; }
-  BlendSpace? BlendSpace { get; init; }
-  Picture Picture { get; }
-  override string ToString()
-
-enum PictureItemKind
-  None
-  FillRect
-  StrokeRect
-  FillRoundedRect
-  StrokeRoundedRect
-  FillEllipse
-  StrokeEllipse
-  StrokeLine
-  Fill
-  Stroke
-  Picture
-  Glyphs
-  Image
-  Shadow
-  Backdrop
-  ClipRect
-  ClipRoundedRect
-  ClipPath
-  ClipUnion
-  EndClip
-  Layer
-  EndLayer
-  SharpEdges
-  EndSharpEdges
-  Plane
-  EndPlane
-  Mark
-  EndMark
-  Space
-  EndSpace
-
-sealed class PictureLoader
-  PictureLoader()
-  Func<ulong, ImageSource?>? GetImage { get; init; }
-  long MaxBytes { get; init; }
-  bool TryLoad(ReadOnlySpan<byte> message, [NotNullWhen(true)] out Picture? picture, [NotNullWhen(false)] out string? error)
-
-ref struct PictureReader
-  Backdrop Backdrop { get; }
-  bool CanSkip { get; }
-  int ClipShapeCount { get; }
-  RectF64 Destination { get; }
-  FillRule FillRule { get; }
-  PointF64 From { get; }
-  GlyphOptions GlyphOptions { get; }
-  GlyphRun Glyphs { get; }
-  ImageSource Image { get; }
-  ImageOptions ImageOptions { get; }
-  bool IsClipOut { get; }
-  PictureItemKind Kind { get; }
-  LayerOptions LayerOptions { get; }
-  int MarkId { get; }
-  long? MaxWork { get; }
-  Paint Paint { get; }
-  GeometryPath Path { get; }
-  Picture Picture { get; }
-  PlaneOptions PlaneOptions { get; }
-  Matrix4x4F64 PlaneTransform { get; }
-  RectF64 Rect { get; }
-  RoundedRectF64 RoundedRect { get; }
-  Shadow Shadow { get; }
-  Stroke Stroke { get; }
-  PointF64 To { get; }
-  Matrix3x2F64 Transform { get; }
-  ClipShape GetClipShape(int index)
-  bool MoveNext()
-  FilterChangeReader ReadFilterChanges()
-
-sealed class PictureRecorder : ITextTarget
-  PictureRecorder()
-  RectF64 Bounds { get; }
-  bool IsEmpty { get; }
-  long RecordedBytes { get; }
-  void Clear()
-  void ClearRect(RectF64 rect)
-  void ClearRect(RectF64 rect, in Matrix3x2F64 transform)
-  RecordingScope Clip(GeometryPath path)
-  RecordingScope Clip(GeometryPath path, FillRule fillRule)
-  RecordingScope Clip(GeometryPath path, FillRule fillRule, in Matrix3x2F64 transform)
-  RecordingScope Clip(GeometryPath path, in Matrix3x2F64 transform)
-  [OverloadResolutionPriority(-1)] RecordingScope Clip(PathBuilder path)
-  [OverloadResolutionPriority(-1)] RecordingScope Clip(PathBuilder path, FillRule fillRule)
-  [OverloadResolutionPriority(-1)] RecordingScope Clip(PathBuilder path, FillRule fillRule, in Matrix3x2F64 transform)
-  [OverloadResolutionPriority(-1)] RecordingScope Clip(PathBuilder path, in Matrix3x2F64 transform)
-  [OverloadResolutionPriority(-1)] RecordingScope Clip(ReadOnlySpan<ClipShape> shapes)
-  [OverloadResolutionPriority(-1)] RecordingScope Clip(ReadOnlySpan<ClipShape> shapes, in Matrix3x2F64 transform)
-  RecordingScope Clip(RectF64 rect)
-  RecordingScope Clip(RectF64 rect, in Matrix3x2F64 transform)
-  RecordingScope Clip(in RoundedRectF64 rect)
-  RecordingScope Clip(in RoundedRectF64 rect, in Matrix3x2F64 transform)
-  RecordingScope ClipOut(GeometryPath path)
-  RecordingScope ClipOut(GeometryPath path, FillRule fillRule)
-  RecordingScope ClipOut(GeometryPath path, FillRule fillRule, in Matrix3x2F64 transform)
-  RecordingScope ClipOut(GeometryPath path, in Matrix3x2F64 transform)
-  [OverloadResolutionPriority(-1)] RecordingScope ClipOut(PathBuilder path)
-  [OverloadResolutionPriority(-1)] RecordingScope ClipOut(PathBuilder path, FillRule fillRule)
-  [OverloadResolutionPriority(-1)] RecordingScope ClipOut(PathBuilder path, FillRule fillRule, in Matrix3x2F64 transform)
-  [OverloadResolutionPriority(-1)] RecordingScope ClipOut(PathBuilder path, in Matrix3x2F64 transform)
-  RecordingScope ClipOut(RectF64 rect)
-  RecordingScope ClipOut(RectF64 rect, in Matrix3x2F64 transform)
-  RecordingScope ClipOut(in RoundedRectF64 rect)
-  RecordingScope ClipOut(in RoundedRectF64 rect, in Matrix3x2F64 transform)
-  ITextTarget CreateTextTarget(Paint paint)
-  void Draw(Picture picture)
-  [OverloadResolutionPriority(1)] void Draw(Picture picture, in Matrix3x2F64 transform)
-  void Draw(Picture picture, long maxWork)
-  void Draw(Picture picture, long maxWork, in Matrix3x2F64 transform)
-  [OverloadResolutionPriority(-1)] void Draw(PictureRecorder recorder)
-  [OverloadResolutionPriority(-1)] void Draw(PictureRecorder recorder, in Matrix3x2F64 transform)
-  void DrawBackdrop(in RoundedRectF64 area, in Backdrop backdrop)
-  void DrawBackdrop(in RoundedRectF64 area, in Backdrop backdrop, in Matrix3x2F64 transform)
-  [OverloadResolutionPriority(1)] void DrawGlyphs(GlyphRun glyphs, Paint paint)
-  [OverloadResolutionPriority(2)] void DrawGlyphs(GlyphRun glyphs, Paint paint, in GlyphOptions options)
-  [OverloadResolutionPriority(1)] void DrawGlyphs(GlyphRun glyphs, Paint paint, in GlyphOptions options, in Matrix3x2F64 transform)
-  [OverloadResolutionPriority(1)] void DrawGlyphs(GlyphRun glyphs, Paint paint, in Matrix3x2F64 transform)
-  void DrawGlyphs(GlyphSpan glyphs, Paint paint)
-  [OverloadResolutionPriority(1)] void DrawGlyphs(GlyphSpan glyphs, Paint paint, in GlyphOptions options)
-  void DrawGlyphs(GlyphSpan glyphs, Paint paint, in GlyphOptions options, in Matrix3x2F64 transform)
-  void DrawGlyphs(GlyphSpan glyphs, Paint paint, in Matrix3x2F64 transform)
-  void DrawImage(ImageSource image, RectF64 destination)
-  [OverloadResolutionPriority(1)] void DrawImage(ImageSource image, RectF64 destination, in ImageOptions options)
-  void DrawImage(ImageSource image, RectF64 destination, in ImageOptions options, in Matrix3x2F64 transform)
-  void DrawImage(ImageSource image, RectF64 destination, in Matrix3x2F64 transform)
-  void DrawShadow(in RoundedRectF64 shape, in Shadow shadow)
-  void DrawShadow(in RoundedRectF64 shape, in Shadow shadow, in Matrix3x2F64 transform)
-  void Fill(GeometryPath path, FillRule fillRule, Paint paint)
-  void Fill(GeometryPath path, FillRule fillRule, Paint paint, in Matrix3x2F64 transform)
-  void Fill(GeometryPath path, Paint paint)
-  void Fill(GeometryPath path, Paint paint, in Matrix3x2F64 transform)
-  [OverloadResolutionPriority(-1)] void Fill(PathBuilder path, FillRule fillRule, Paint paint)
-  [OverloadResolutionPriority(-1)] void Fill(PathBuilder path, FillRule fillRule, Paint paint, in Matrix3x2F64 transform)
-  [OverloadResolutionPriority(-1)] void Fill(PathBuilder path, Paint paint)
-  [OverloadResolutionPriority(-1)] void Fill(PathBuilder path, Paint paint, in Matrix3x2F64 transform)
-  void FillEllipse(RectF64 bounds, Paint paint)
-  void FillEllipse(RectF64 bounds, Paint paint, in Matrix3x2F64 transform)
-  void FillRect(RectF64 rect, Paint paint)
-  void FillRect(RectF64 rect, Paint paint, in Matrix3x2F64 transform)
-  void FillRoundedRect(in RoundedRectF64 rect, Paint paint)
-  void FillRoundedRect(in RoundedRectF64 rect, Paint paint, in Matrix3x2F64 transform)
-  Picture Finish()
-  bool HasSameContent(PictureRecorder other)
-  RecordingScope Layer(double opacity)
-  [OverloadResolutionPriority(1)] RecordingScope Layer(in LayerOptions options)
-  RecordingScope Layer(in LayerOptions options, ReadOnlySpan<FilterChange> changes)
-  RecordingScope Layer(in LayerOptions options, ReadOnlySpan<FilterChange> changes, in Matrix3x2F64 transform)
-  RecordingScope Layer(in LayerOptions options, in Matrix3x2F64 transform)
-  RecordingScope Mark(int id)
-  RecordingScope Plane(in Matrix4x4F64 planeTransform)
-  RecordingScope Plane(in Matrix4x4F64 planeTransform, in PlaneOptions options)
-  RecordingScope Plane(in Matrix4x4F64 planeTransform, in PlaneOptions options, in Matrix3x2F64 transform)
-  RecordingScope SharpEdges()
-  RecordingScope SharpEdges(in Matrix3x2F64 transform)
-  RecordingScope Space()
-  RecordingScope Space(in Matrix3x2F64 transform)
-  void Stroke(GeometryPath path, in Matrix3x2F64 pathTransform, in Stroke stroke, Paint paint)
-  void Stroke(GeometryPath path, in Matrix3x2F64 pathTransform, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
-  void Stroke(GeometryPath path, in Stroke stroke, Paint paint)
-  void Stroke(GeometryPath path, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
-  [OverloadResolutionPriority(-1)] void Stroke(PathBuilder path, in Matrix3x2F64 pathTransform, in Stroke stroke, Paint paint)
-  [OverloadResolutionPriority(-1)] void Stroke(PathBuilder path, in Matrix3x2F64 pathTransform, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
-  [OverloadResolutionPriority(-1)] void Stroke(PathBuilder path, in Stroke stroke, Paint paint)
-  [OverloadResolutionPriority(-1)] void Stroke(PathBuilder path, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
-  void StrokeEllipse(RectF64 bounds, in Stroke stroke, Paint paint)
-  void StrokeEllipse(RectF64 bounds, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
-  void StrokeLine(PointF64 from, PointF64 to, in Stroke stroke, Paint paint)
-  void StrokeLine(PointF64 from, PointF64 to, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
-  void StrokeRect(RectF64 rect, in Stroke stroke, Paint paint)
-  void StrokeRect(RectF64 rect, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
-  void StrokeRoundedRect(in RoundedRectF64 rect, in Stroke stroke, Paint paint)
-  void StrokeRoundedRect(in RoundedRectF64 rect, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
-  Bitmap ToBitmap(Size32 size)
-  Bitmap ToBitmap(Size32 size, in RenderOptions options)
-  Bitmap ToBitmap(Size32 size, in RenderOptions options, out RenderResult result)
-
-sealed class PictureWriter
-  PictureWriter()
-  Func<ImageSource, ulong>? GetImageId { get; init; }
-  void Write(Picture picture, IBufferWriter<byte> output)
-
-readonly struct PixelArea : IEquatable<PixelArea>
-  PixelArea(Rect32 rect)
-  int Count { get; }
-  static PixelArea Empty { get; }
-  static PixelArea Everything { get; }
-  bool IsEmpty { get; }
-  bool IsEverything { get; }
-  Rect32 this[int index] { get; }
-  bool Equals(PixelArea other)
-  PixelArea Intersect(Rect32 rect)
-  override string ToString()
-  PixelArea Union(Rect32 rect)
-  PixelArea Union(in PixelArea other)
-  static bool operator ==(in PixelArea left, in PixelArea right)
-  static implicit operator PixelArea(Rect32 rect)
-  static bool operator !=(in PixelArea left, in PixelArea right)
-
-readonly record struct PlaneOptions
-  bool IsBackHidden { get; init; }
-  double? Scale { get; init; }
-
-sealed class PngEncodeOptions : BitmapEncodeOptions
-  PngEncodeOptions()
-  int CompressionLevel { get; init; }
-  static PngEncodeOptions Default { get; }
-  PngFilter Filter { get; init; }
-
-enum PngFilter { Adaptive, None, Sub, Up, Average, Paeth }
-
-sealed class RadialGradient : Gradient
-  RadialGradient(PointF64 center, double radius, Color centerColor, Color edgeColor)
-  RadialGradient(PointF64 center, double radius, ReadOnlySpan<GradientStop> stops)
-  RadialGradient(PointF64 startCenter, double startRadius, PointF64 endCenter, double endRadius, Color startColor, Color endColor)
-  RadialGradient(PointF64 startCenter, double startRadius, PointF64 endCenter, double endRadius, ReadOnlySpan<GradientStop> stops)
-  PointF64 EndCenter { get; }
-  double EndRadius { get; }
-  PointF64 StartCenter { get; }
-  double StartRadius { get; }
-
-readonly struct RecordingScope : IDisposable
-  void Dispose()
-
-sealed class RedrawHistory
-  RedrawHistory()
-  void Add(in PixelArea area)
-  void EndFrame(RenderResult result)
-  PixelArea GetArea(Size32 size, int age)
-  bool HasChanges(Size32 size)
-  void Invalidate()
-  void Update(Picture picture, in RenderOptions options)
-  void Update(PictureRecorder recorder, in RenderOptions options)
-
-[Flags] enum RenderLimitKinds
-  None
-  Shapes
-  Nesting
-  LayerPixels = 4
-  Blending = 8
-  Paths = 16
-  SeamlessLayers = 32
-  ImageSize = 64
-  Memory = 128
-  Planes = 256
-  Work = 512
-
-readonly struct RenderOptions : IEquatable<RenderOptions>
-  PixelArea Area { get; init; }
-  Color? Background { get; init; }
-  BlendSpace BlendSpace { get; init; }
-  BlurQuality BlurQuality { get; init; }
-  bool ContinuesTarget { get; init; }
-  RedrawHistory? History { get; init; }
-  bool IsPrecise { get; init; }
-  bool IsSmallTextFitted { get; init; }
-  OutputColor Output { get; init; }
-  SubpixelOrder SubpixelOrder { get; init; }
-  double TextWeightCorrection { get; init; }
-  Matrix3x2F64 Transform { get; init; }
-  bool Equals(RenderOptions other)
-  static bool operator ==(in RenderOptions left, in RenderOptions right)
-  static bool operator !=(in RenderOptions left, in RenderOptions right)
-
-readonly record struct RenderResult
-  bool HasFullQuality { get; }
-  bool IsComplete { get; }
-  RenderLimitKinds OmittedBy { get; init; }
-  RenderLimitKinds ReducedBy { get; init; }
-
-readonly record struct RenderStatistics
-  PixelArea Area { get; init; }
-  int Clips { get; init; }
-  int DrawCalls { get; init; }
-  long DrawnPixels { get; }
-  long FrameNumber { get; init; }
-  CacheStatistics ImageCache { get; init; }
-  CacheStatistics LayerCache { get; init; }
-  int Layers { get; init; }
-  int NewGlyphs { get; init; }
-  int NewShapes { get; init; }
-  CacheStatistics ShapeCache { get; init; }
-  long TargetPixels { get; }
-  Size32 TargetSize { get; init; }
-
-readonly struct Shadow : IEquatable<Shadow>
-  double Blur { get; init; }
-  Color Color { get; init; }
-  bool IsInner { get; init; }
-  SizeF64 Offset { get; init; }
-  double Spread { get; init; }
-  bool Equals(Shadow other)
-  static bool operator ==(in Shadow left, in Shadow right)
-  static bool operator !=(in Shadow left, in Shadow right)
-
-sealed class SpecularLightFilter : LayerFilter
-  SpecularLightFilter(LightSource light)
-  Color Color { get; init; }
-  double Exponent { get; init; }
-  LayerFilter Input { get; init; }
-  LightSource Light { get; }
-  double Strength { get; init; }
-  double SurfaceScale { get; init; }
-
-enum SubpixelOrder { None, Rgb, Bgr }
-
-readonly record struct SurfaceOptions
-  BlendSpace BlendSpace { get; init; }
-  bool IsFloat16 { get; init; }
-  bool IsOpaque { get; init; }
-
-readonly struct SurfaceRead : IDisposable
-  BitmapAlpha Alpha { get; }
-  BitmapFormat Format { get; }
-  bool IsCompleted { get; }
-  Size32 Size { get; }
-  void CopyTo(Span<byte> pixels)
-  void CopyTo(Span<byte> pixels, int stride)
-  void Dispose()
-
-sealed class SurfaceSnapshot : ImageSource, IDisposable // only the library creates one
-  void Dispose()
-
-sealed class SweepGradient : Gradient
-  SweepGradient(PointF64 center, ReadOnlySpan<GradientStop> stops)
-  SweepGradient(PointF64 center, double startAngle, ReadOnlySpan<GradientStop> stops)
-  SweepGradient(PointF64 center, double startAngle, double endAngle, ReadOnlySpan<GradientStop> stops)
-  PointF64 Center { get; }
-  double EndAngle { get; }
-  double StartAngle { get; }
-
-sealed class TileFilter : LayerFilter
-  TileFilter()
-  LayerFilter Input { get; init; }
-
-sealed class VideoConverter
-  VideoConverter(Size32 planeSize, Rect32 visibleArea, in VideoFormat format)
-  VideoConverter(Size32 size, in VideoFormat format)
-  VideoFormat Format { get; }
-  Size32 PlaneSize { get; }
-  Size32 Size { get; }
-  Rect32 VisibleArea { get; }
-  void Convert(in VideoPlanes planes, BitmapSpan target)
-  void Convert(in VideoPlanes planes, WritableBitmap target)
-
-readonly record struct VideoFormat
-  int BitDepth { get; init; }
-  BitmapFormat BitmapFormat { get; }
-  ChromaPosition ChromaPosition { get; init; }
-  double? EffectivePeakLuminance { get; }
-  bool IsFullRange { get; init; }
-  VideoMatrix Matrix { get; init; }
-  double? PeakLuminance { get; init; }
-  ColorProfile Profile { get; init; }
-  ChromaSubsampling Subsampling { get; init; }
-  bool UsesUpperBits { get; init; }
-  Size32 GetChromaSize(Size32 size)
-
-enum VideoMatrix : byte { Bt709, Bt601, Bt2020, Identity }
-
-readonly ref struct VideoPlanes
-  VideoPlanes(ReadOnlySpan<byte> y, int strideY, ReadOnlySpan<byte> u, int strideU, ReadOnlySpan<byte> v, int strideV)
-  VideoPlanes(ReadOnlySpan<byte> y, int strideY, ReadOnlySpan<byte> uv, int strideUV)
-  ReadOnlySpan<byte> Alpha { get; init; }
-  bool HasPairs { get; }
-  int StrideAlpha { get; init; }
-  int StrideU { get; }
-  int StrideV { get; }
-  int StrideY { get; }
-  ReadOnlySpan<byte> U { get; }
-  ReadOnlySpan<byte> V { get; }
-  ReadOnlySpan<byte> Y { get; }
-
-readonly record struct VisibleImage
-  ImageSource Image { get; }
-  SizeF64 Size { get; }
-
-sealed class VisibleImages
-  VisibleImages()
-  bool IsComplete { get; }
-  ReadOnlySpan<VisibleImage> Items { get; }
-  void Clear()
-  void Update(Picture picture, Rect32 viewport)
-  void Update(Picture picture, Rect32 viewport, in Matrix3x2F64 transform)
-  void Update(PictureRecorder recorder, Rect32 viewport)
-  void Update(PictureRecorder recorder, Rect32 viewport, in Matrix3x2F64 transform)
-
-sealed class WritableBitmap : ImageSource
-  WritableBitmap(Bitmap bitmap)
-  WritableBitmap(Size32 size, BitmapFormat format, BitmapAlpha alpha)
-  BitmapAlpha Alpha { get; }
-  BitmapFormat Format { get; }
-  int Height { get; }
-  double? PeakLuminance { get; init; }
-  long Revision { get; }
-  int Stride { get; }
-  int Width { get; }
-  WritableBitmap.Reader LockRead()
-  WritableBitmap.Writer LockWrite()
-  WritableBitmap.Writer LockWrite(Rect32 area)
-  Bitmap Snapshot()
-  Bitmap ToBitmap()
-  override string ToString()
-  void Write(Rect32 area, ReadOnlySpan<byte> pixels, int stride)
-
-ref struct WritableBitmap.Reader : IDisposable
-  ReadOnlySpan<byte> Pixels { get; }
-  long Revision { get; }
-  void Dispose()
-  Rect32 GetChangesSince(long revision)
-  ReadOnlySpan<byte> GetRow(int y)
-
-ref struct WritableBitmap.Writer : IDisposable
-  Rect32 Area { get; }
-  void Dispose()
-  Span<byte> GetRow(int y)
-
-// Types of other packages in this API
-//   XenoAtom.Drawing.Primitives: BlendMode, Color, ColorComponents, ColorRgba8, ColorSpace, FillRule, GeometryPath, GlyphRun, GlyphSpan,
-//     GradientSpread, HueDirection, ITextTarget, Matrix3x2F64, Matrix4x4F64, PathBuilder, Point32, PointF64, Rect32, RectF64,
-//     RoundedRectF64, Size32, SizeF64, Stroke
+{
+    [System.Diagnostics.DebuggerDisplay("Arithmetic {K1}, {K2}, {K3}, {K4}")]
+    public sealed class ArithmeticFilter : XenoAtom.Drawing.LayerFilter
+    {
+        public ArithmeticFilter(double k1, double k2, double k3, double k4, XenoAtom.Drawing.LayerFilter below) { }
+        public XenoAtom.Drawing.LayerFilter Below { get; }
+        public XenoAtom.Drawing.LayerFilter Input { get; init; }
+        public double K1 { get; }
+        public double K2 { get; }
+        public double K3 { get; }
+        public double K4 { get; }
+    }
+    public readonly struct Backdrop : System.IEquatable<XenoAtom.Drawing.Backdrop>
+    {
+        public double Blur { get; init; }
+        public XenoAtom.Drawing.BlurQuality? BlurQuality { get; init; }
+        public XenoAtom.Drawing.ColorMatrix? ColorMatrix { get; init; }
+        public bool Equals(XenoAtom.Drawing.Backdrop other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public static bool operator !=(in XenoAtom.Drawing.Backdrop left, in XenoAtom.Drawing.Backdrop right) { }
+        public static bool operator ==(in XenoAtom.Drawing.Backdrop left, in XenoAtom.Drawing.Backdrop right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("{Width} × {Height}, {Format}, {Alpha}")]
+    public sealed class Bitmap : XenoAtom.Drawing.ImageSource
+    {
+        public Bitmap(XenoAtom.Drawing.Size32 size, XenoAtom.Drawing.BitmapFormat format, XenoAtom.Drawing.BitmapAlpha alpha, System.ReadOnlySpan<byte> pixels) { }
+        public Bitmap(XenoAtom.Drawing.Size32 size, XenoAtom.Drawing.BitmapFormat format, XenoAtom.Drawing.BitmapAlpha alpha, System.ReadOnlySpan<byte> pixels, int stride) { }
+        public XenoAtom.Drawing.BitmapAlpha Alpha { get; }
+        public XenoAtom.Drawing.BitmapFormat Format { get; }
+        public int Height { get; }
+        public double? PeakLuminance { get; init; }
+        public System.ReadOnlySpan<byte> Pixels { get; }
+        public override XenoAtom.Drawing.Size32 Size { get; }
+        public int Stride { get; }
+        public int Width { get; }
+        public XenoAtom.Drawing.Bitmap ConvertTo(XenoAtom.Drawing.BitmapFormat format) { }
+        public XenoAtom.Drawing.Bitmap ConvertTo(XenoAtom.Drawing.BitmapFormat format, XenoAtom.Drawing.BitmapAlpha alpha) { }
+        public byte[] Encode(XenoAtom.Drawing.BitmapEncodeOptions options, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.ReadOnlySpan<byte> GetRow(int y) { }
+        public void Save(string path) { }
+        public void Save(System.IO.Stream stream, XenoAtom.Drawing.BitmapEncodeOptions options) { }
+        public void Save(string path, XenoAtom.Drawing.BitmapEncodeOptions options) { }
+        public System.Threading.Tasks.Task SaveAsync(string path, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.Task SaveAsync(System.IO.Stream stream, XenoAtom.Drawing.BitmapEncodeOptions options, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.Task SaveAsync(string path, XenoAtom.Drawing.BitmapEncodeOptions options, System.Threading.CancellationToken cancellationToken = default) { }
+        public override string ToString() { }
+        public XenoAtom.Drawing.Bitmap WithPeakLuminance(double? peakLuminance) { }
+        public static XenoAtom.Drawing.Bitmap Create<TState>(XenoAtom.Drawing.Size32 size, XenoAtom.Drawing.BitmapFormat format, XenoAtom.Drawing.BitmapAlpha alpha, TState state, System.Buffers.SpanAction<byte, TState> write) { }
+        public static XenoAtom.Drawing.Bitmap Decode(System.ReadOnlySpan<byte> data) { }
+        public static XenoAtom.Drawing.Bitmap Decode(System.ReadOnlySpan<byte> data, XenoAtom.Drawing.BitmapDecodeOptions options, System.Threading.CancellationToken cancellationToken = default) { }
+        public static XenoAtom.Drawing.Bitmap Load(System.IO.Stream stream) { }
+        public static XenoAtom.Drawing.Bitmap Load(string path) { }
+        public static XenoAtom.Drawing.Bitmap Load(System.IO.Stream stream, XenoAtom.Drawing.BitmapDecodeOptions options) { }
+        public static XenoAtom.Drawing.Bitmap Load(string path, XenoAtom.Drawing.BitmapDecodeOptions options) { }
+        public static System.Threading.Tasks.Task<XenoAtom.Drawing.Bitmap> LoadAsync(System.IO.Stream stream, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.Task<XenoAtom.Drawing.Bitmap> LoadAsync(string path, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.Task<XenoAtom.Drawing.Bitmap> LoadAsync(System.IO.Stream stream, XenoAtom.Drawing.BitmapDecodeOptions options, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.Task<XenoAtom.Drawing.Bitmap> LoadAsync(string path, XenoAtom.Drawing.BitmapDecodeOptions options, System.Threading.CancellationToken cancellationToken = default) { }
+        public static bool TryDecode(System.ReadOnlySpan<byte> data, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Bitmap? bitmap, [System.Diagnostics.CodeAnalysis.NotNullWhen(false)] out XenoAtom.Drawing.BitmapDecodeError? error, System.Threading.CancellationToken cancellationToken = default) { }
+        public static bool TryDecode(System.ReadOnlySpan<byte> data, XenoAtom.Drawing.BitmapDecodeOptions options, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Bitmap? bitmap, [System.Diagnostics.CodeAnalysis.NotNullWhen(false)] out XenoAtom.Drawing.BitmapDecodeError? error, System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public enum BitmapAlpha
+    {
+        Opaque = 0,
+        Straight = 1,
+        PremultipliedLinear = 2,
+        PremultipliedEncoded = 3,
+    }
+    public static class BitmapCodecs
+    {
+        public static System.Collections.Immutable.ImmutableArray<XenoAtom.Drawing.IBitmapCodec> All { get; }
+        public static XenoAtom.Drawing.IBitmapCodec Bmp { get; }
+        public static XenoAtom.Drawing.IBitmapCodec Gif { get; }
+        public static XenoAtom.Drawing.IBitmapCodec Ico { get; }
+        public static XenoAtom.Drawing.IBitmapCodec Jpeg { get; }
+        public static XenoAtom.Drawing.IBitmapCodec Png { get; }
+        public static XenoAtom.Drawing.IBitmapCodec WebP { get; }
+        public static XenoAtom.Drawing.IBitmapCodec? Find(System.ReadOnlySpan<byte> data) { }
+        public static XenoAtom.Drawing.IBitmapCodec? FindEncoder(string path) { }
+        public static void Register(XenoAtom.Drawing.IBitmapCodec codec) { }
+    }
+    public enum BitmapDecodeError
+    {
+        UnknownFormat = 0,
+        Damaged = 1,
+        Unsupported = 2,
+        LimitExceeded = 3,
+    }
+    public sealed class BitmapDecodeException : System.Exception
+    {
+        public BitmapDecodeException(XenoAtom.Drawing.BitmapDecodeError error, string message) { }
+        public BitmapDecodeException(XenoAtom.Drawing.BitmapDecodeError error, string message, System.Exception? innerException) { }
+        public XenoAtom.Drawing.BitmapDecodeError Error { get; }
+    }
+    public sealed class BitmapDecodeOptions
+    {
+        public BitmapDecodeOptions() { }
+        public bool AllowIncomplete { get; init; }
+        public XenoAtom.Drawing.BitmapFormat Format { get; init; }
+        public bool IgnoreOrientation { get; init; }
+        public bool IgnoreUnsupportedProfile { get; init; }
+        public long MaxAnimationPixels { get; init; }
+        public long MaxBytes { get; init; }
+        public int MaxHeight { get; init; }
+        public int MaxWidth { get; init; }
+        public XenoAtom.Drawing.Size32 MinSize { get; init; }
+        public static XenoAtom.Drawing.BitmapDecodeOptions Default { get; }
+        public XenoAtom.Drawing.Bitmap CreateBitmap(XenoAtom.Drawing.BitmapInfo info, XenoAtom.Drawing.Size32 size, System.ReadOnlySpan<byte> pixels, int stride) { }
+        public XenoAtom.Drawing.Bitmap CreateBitmap(XenoAtom.Drawing.BitmapInfo info, XenoAtom.Drawing.Size32 size, System.ReadOnlySpan<ushort> pixels, int strideInElements) { }
+        public void ThrowIfTooLarge(XenoAtom.Drawing.Size32 storedSize, long totalBytes) { }
+        public void ThrowIfTooLarge(XenoAtom.Drawing.Size32 storedSize, XenoAtom.Drawing.Size32 decodedSize, long workingBytes) { }
+    }
+    public readonly struct BitmapDecodeResult : System.IEquatable<XenoAtom.Drawing.BitmapDecodeResult>
+    {
+        public XenoAtom.Drawing.Rect32 Available { get; init; }
+        public XenoAtom.Drawing.Rect32 Changed { get; init; }
+        public bool IsFinal { get; init; }
+    }
+    public enum BitmapDecodeStatus
+    {
+        NeedsHeader = 0,
+        NeedsData = 1,
+        Complete = 2,
+    }
+    public abstract class BitmapDecoder : System.IDisposable
+    {
+        protected BitmapDecoder(XenoAtom.Drawing.BitmapDecodeOptions options) { }
+        public abstract XenoAtom.Drawing.Size32 DecodedSize { get; }
+        public abstract int FrameCount { get; }
+        public abstract XenoAtom.Drawing.BitmapInfo? Info { get; }
+        public abstract int? LoopCount { get; }
+        public XenoAtom.Drawing.BitmapDecodeOptions Options { get; }
+        public XenoAtom.Drawing.WritableBitmap CreateTarget() { }
+        public abstract XenoAtom.Drawing.BitmapDecodeResult Decode(int frameIndex, XenoAtom.Drawing.WritableBitmap target, System.Threading.CancellationToken cancellationToken = default);
+        public abstract void Dispose();
+        public abstract XenoAtom.Drawing.BitmapFrameInfo GetFrame(int frameIndex);
+        public abstract XenoAtom.Drawing.BitmapDecodeStatus Update(System.ReadOnlySpan<byte> data, bool isFinalBlock);
+    }
+    public abstract class BitmapEncodeOptions
+    {
+        protected BitmapEncodeOptions() { }
+        public abstract XenoAtom.Drawing.IBitmapCodec Codec { get; }
+    }
+    public enum BitmapFormat
+    {
+        Rgba8Srgb = 0,
+        Bgra8Srgb = 1,
+        Gray8Srgb = 2,
+        Rgb10Srgb = 3,
+        RgbaF16Linear = 4,
+        Rgba8DisplayP3 = 5,
+    }
+    public static class BitmapFormatExtensions
+    {
+        extension(XenoAtom.Drawing.BitmapFormat format)
+        {
+            public int BytesPerPixel { get; }
+            public bool HasAlpha { get; }
+            public bool IsLinear { get; }
+        }
+    }
+    public readonly struct BitmapFrameInfo : System.IEquatable<XenoAtom.Drawing.BitmapFrameInfo>
+    {
+        public System.TimeSpan Duration { get; init; }
+        public bool IsComplete { get; init; }
+        public bool NeedsEarlierFrames { get; init; }
+    }
+    [System.Diagnostics.DebuggerDisplay("{Codec.Name}, {Size.Width} × {Size.Height}")]
+    public sealed class BitmapInfo
+    {
+        public BitmapInfo() { }
+        public XenoAtom.Drawing.BitmapFormat BitmapFormat { get; }
+        public int BitsPerColor { get; init; }
+        public required XenoAtom.Drawing.IBitmapCodec Codec { get; init; }
+        public XenoAtom.Drawing.SizeF64? Density { get; init; }
+        public bool HasAlpha { get; init; }
+        public bool HasGainMap { get; init; }
+        public XenoAtom.Drawing.Point32? HotSpot { get; init; }
+        public bool IsGray { get; init; }
+        public XenoAtom.Drawing.Size32 NaturalSize { get; init; }
+        public XenoAtom.Drawing.BitmapOrientation Orientation { get; init; }
+        public double? PeakLuminance { get; init; }
+        public XenoAtom.Drawing.ColorProfile Profile { get; init; }
+        public XenoAtom.Drawing.Size32 Size { get; }
+        public required XenoAtom.Drawing.Size32 StoredSize { get; init; }
+        public static XenoAtom.Drawing.BitmapInfo Read(System.IO.Stream stream) { }
+        public static XenoAtom.Drawing.BitmapInfo Read(System.ReadOnlySpan<byte> data) { }
+        public static XenoAtom.Drawing.BitmapInfo Read(string path) { }
+        public static bool TryRead(System.ReadOnlySpan<byte> data, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.BitmapInfo? info) { }
+    }
+    public enum BitmapOrientation
+    {
+        Normal = 1,
+        MirrorHorizontal = 2,
+        Rotate180 = 3,
+        MirrorVertical = 4,
+        Transpose = 5,
+        Rotate90 = 6,
+        Transverse = 7,
+        Rotate270 = 8,
+    }
+    public static class BitmapOrientationExtensions
+    {
+        extension(XenoAtom.Drawing.BitmapOrientation orientation)
+        {
+            public bool IsTransposed { get; }
+            public XenoAtom.Drawing.Size32 Turn(XenoAtom.Drawing.Size32 storedSize) { }
+        }
+    }
+    public sealed class BitmapRenderer
+    {
+        public BitmapRenderer() { }
+        public BitmapRenderer(in XenoAtom.Drawing.CacheBudgets budgets) { }
+        public bool CollectsStatistics { get; set; }
+        public XenoAtom.Drawing.RenderStatistics? LastStatistics { get; }
+        public int MaxThreads { get; set; }
+        public bool ReadsWritableBitmapsDirectly { get; set; }
+        public XenoAtom.Drawing.DrawingSurface CreateSurface(XenoAtom.Drawing.Size32 size) { }
+        public XenoAtom.Drawing.DrawingSurface CreateSurface(XenoAtom.Drawing.Size32 size, in XenoAtom.Drawing.SurfaceOptions options) { }
+        public XenoAtom.Drawing.RenderResult Render(XenoAtom.Drawing.BitmapSpan target, XenoAtom.Drawing.Picture picture) { }
+        public XenoAtom.Drawing.RenderResult Render(XenoAtom.Drawing.BitmapSpan target, XenoAtom.Drawing.PictureRecorder recorder) { }
+        public XenoAtom.Drawing.RenderResult Render(XenoAtom.Drawing.WritableBitmap target, XenoAtom.Drawing.Picture picture) { }
+        public XenoAtom.Drawing.RenderResult Render(XenoAtom.Drawing.WritableBitmap target, XenoAtom.Drawing.PictureRecorder recorder) { }
+        public XenoAtom.Drawing.RenderResult Render(XenoAtom.Drawing.BitmapSpan target, XenoAtom.Drawing.Picture picture, in XenoAtom.Drawing.RenderOptions options, System.Threading.CancellationToken cancellationToken = default) { }
+        public XenoAtom.Drawing.RenderResult Render(XenoAtom.Drawing.BitmapSpan target, XenoAtom.Drawing.PictureRecorder recorder, in XenoAtom.Drawing.RenderOptions options, System.Threading.CancellationToken cancellationToken = default) { }
+        public XenoAtom.Drawing.RenderResult Render(XenoAtom.Drawing.WritableBitmap target, XenoAtom.Drawing.Picture picture, in XenoAtom.Drawing.RenderOptions options, System.Threading.CancellationToken cancellationToken = default) { }
+        public XenoAtom.Drawing.RenderResult Render(XenoAtom.Drawing.WritableBitmap target, XenoAtom.Drawing.PictureRecorder recorder, in XenoAtom.Drawing.RenderOptions options, System.Threading.CancellationToken cancellationToken = default) { }
+        public void Trim() { }
+    }
+    public readonly ref struct BitmapSpan
+    {
+        public BitmapSpan(XenoAtom.Drawing.Size32 size, XenoAtom.Drawing.BitmapFormat format, XenoAtom.Drawing.BitmapAlpha alpha, System.Span<byte> pixels) { }
+        public BitmapSpan(XenoAtom.Drawing.Size32 size, XenoAtom.Drawing.BitmapFormat format, XenoAtom.Drawing.BitmapAlpha alpha, System.Span<byte> pixels, int stride) { }
+        public XenoAtom.Drawing.BitmapAlpha Alpha { get; }
+        public XenoAtom.Drawing.BitmapFormat Format { get; }
+        public System.Span<byte> Pixels { get; }
+        public XenoAtom.Drawing.Size32 Size { get; }
+        public int Stride { get; }
+        public System.Span<byte> GetRow(int y) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("Blend {Mode}")]
+    public sealed class BlendFilter : XenoAtom.Drawing.LayerFilter
+    {
+        public BlendFilter(XenoAtom.Drawing.BlendMode mode, XenoAtom.Drawing.LayerFilter below) { }
+        public XenoAtom.Drawing.LayerFilter Below { get; }
+        public XenoAtom.Drawing.LayerFilter Input { get; init; }
+        public XenoAtom.Drawing.BlendMode Mode { get; }
+    }
+    public enum BlendSpace
+    {
+        Linear = 0,
+        EncodedSrgb = 1,
+        EncodedDisplayP3 = 2,
+    }
+    [System.Diagnostics.DebuggerDisplay("Blur {Blur}")]
+    public sealed class BlurFilter : XenoAtom.Drawing.LayerFilter
+    {
+        public BlurFilter(XenoAtom.Drawing.SizeF64 blur) { }
+        public BlurFilter(double blur) { }
+        public XenoAtom.Drawing.SizeF64 Blur { get; }
+        public XenoAtom.Drawing.ImageTile Edges { get; init; }
+        public XenoAtom.Drawing.LayerFilter Input { get; init; }
+        public XenoAtom.Drawing.BlurQuality? Quality { get; init; }
+    }
+    public enum BlurQuality : byte
+    {
+        Exact = 0,
+        Fast = 1,
+    }
+    public readonly struct CacheBudgets : System.IEquatable<XenoAtom.Drawing.CacheBudgets>
+    {
+        public long? Images { get; init; }
+        public long? Layers { get; init; }
+        public long? Shapes { get; init; }
+    }
+    public readonly struct CacheStatistics : System.IEquatable<XenoAtom.Drawing.CacheStatistics>
+    {
+        public long Bytes { get; init; }
+        public int Entries { get; init; }
+        public int Evicted { get; init; }
+    }
+    public enum ChromaPosition : byte
+    {
+        Left = 0,
+        Center = 1,
+        TopLeft = 2,
+    }
+    public enum ChromaSubsampling : byte
+    {
+        Chroma420 = 0,
+        Chroma422 = 1,
+        Chroma444 = 2,
+    }
+    public readonly struct ClipShape : System.IEquatable<XenoAtom.Drawing.ClipShape>
+    {
+        public ClipShape(XenoAtom.Drawing.GeometryPath path) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public ClipShape(XenoAtom.Drawing.PathBuilder path) { }
+        public XenoAtom.Drawing.PathBuilder? Builder { get; }
+        public XenoAtom.Drawing.FillRule FillRule { get; init; }
+        public XenoAtom.Drawing.GeometryPath? Path { get; }
+        public XenoAtom.Drawing.Matrix3x2F64 Transform { get; init; }
+        public bool Equals(XenoAtom.Drawing.ClipShape other) { }
+        public override bool Equals(object? obj) { }
+        public override int GetHashCode() { }
+        public static bool operator !=(in XenoAtom.Drawing.ClipShape left, in XenoAtom.Drawing.ClipShape right) { }
+        public static bool operator ==(in XenoAtom.Drawing.ClipShape left, in XenoAtom.Drawing.ClipShape right) { }
+    }
+    public enum ColorChannel
+    {
+        Red = 0,
+        Green = 1,
+        Blue = 2,
+        Alpha = 3,
+    }
+    public readonly struct ColorCurve : System.IEquatable<XenoAtom.Drawing.ColorCurve>
+    {
+        public double Exponent { get; }
+        public double Factor { get; }
+        public XenoAtom.Drawing.ColorCurveKind Kind { get; }
+        public double Start { get; }
+        public System.ReadOnlySpan<double> Values { get; }
+        public static int MaxValueCount { get; }
+        public bool Equals(XenoAtom.Drawing.ColorCurve other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public double GetValue(double number) { }
+        public static XenoAtom.Drawing.ColorCurve CreateLine(double slope, double start) { }
+        public static XenoAtom.Drawing.ColorCurve CreatePower(double factor, double exponent, double start) { }
+        public static XenoAtom.Drawing.ColorCurve CreateSteps([System.Runtime.CompilerServices.ParamCollection] [System.Runtime.CompilerServices.ScopedRef] System.ReadOnlySpan<double> values) { }
+        public static XenoAtom.Drawing.ColorCurve CreateTable([System.Runtime.CompilerServices.ParamCollection] [System.Runtime.CompilerServices.ScopedRef] System.ReadOnlySpan<double> values) { }
+        public static bool operator !=(in XenoAtom.Drawing.ColorCurve left, in XenoAtom.Drawing.ColorCurve right) { }
+        public static bool operator ==(in XenoAtom.Drawing.ColorCurve left, in XenoAtom.Drawing.ColorCurve right) { }
+    }
+    public sealed class ColorCurveFilter : XenoAtom.Drawing.LayerFilter
+    {
+        public ColorCurveFilter() { }
+        public XenoAtom.Drawing.ColorCurve Alpha { get; init; }
+        public XenoAtom.Drawing.ColorCurve Blue { get; init; }
+        public XenoAtom.Drawing.ColorCurve Green { get; init; }
+        public XenoAtom.Drawing.LayerFilter Input { get; init; }
+        public XenoAtom.Drawing.ColorCurve Red { get; init; }
+    }
+    public enum ColorCurveKind
+    {
+        None = 0,
+        Line = 1,
+        Power = 2,
+        Table = 3,
+        Steps = 4,
+    }
+    public readonly struct ColorMatrix : System.IEquatable<XenoAtom.Drawing.ColorMatrix>
+    {
+        public ColorMatrix(System.ReadOnlySpan<double> values) { }
+        public ColorMatrix(System.Numerics.Vector4 red, System.Numerics.Vector4 green, System.Numerics.Vector4 blue, System.Numerics.Vector4 alpha, System.Numerics.Vector4 constants) { }
+        public System.Numerics.Vector4 Alpha { get; }
+        public System.Numerics.Vector4 Blue { get; }
+        public System.Numerics.Vector4 Constants { get; }
+        public System.Numerics.Vector4 Green { get; }
+        public System.Numerics.Vector4 Red { get; }
+        public static XenoAtom.Drawing.ColorMatrix AlphaOnly { get; }
+        public static XenoAtom.Drawing.ColorMatrix Identity { get; }
+        public static XenoAtom.Drawing.ColorMatrix LuminanceToAlpha { get; }
+        public bool Equals(XenoAtom.Drawing.ColorMatrix other) { }
+        public override bool Equals(object? obj) { }
+        public override int GetHashCode() { }
+        public static XenoAtom.Drawing.ColorMatrix CreateBrightness(double factor) { }
+        public static XenoAtom.Drawing.ColorMatrix CreateContrast(double factor) { }
+        public static XenoAtom.Drawing.ColorMatrix CreateGrayscale(double amount) { }
+        public static XenoAtom.Drawing.ColorMatrix CreateHueRotationDegrees(double degrees) { }
+        public static XenoAtom.Drawing.ColorMatrix CreateInversion(double amount) { }
+        public static XenoAtom.Drawing.ColorMatrix CreateOpacity(double factor) { }
+        public static XenoAtom.Drawing.ColorMatrix CreateSaturation(double amount) { }
+        public static XenoAtom.Drawing.ColorMatrix CreateSepia(double amount) { }
+        public static bool operator !=(in XenoAtom.Drawing.ColorMatrix left, in XenoAtom.Drawing.ColorMatrix right) { }
+        public static bool operator ==(in XenoAtom.Drawing.ColorMatrix left, in XenoAtom.Drawing.ColorMatrix right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("ColorMatrix {Matrix}")]
+    public sealed class ColorMatrixFilter : XenoAtom.Drawing.LayerFilter
+    {
+        public ColorMatrixFilter(in XenoAtom.Drawing.ColorMatrix matrix) { }
+        public XenoAtom.Drawing.LayerFilter Input { get; init; }
+        public XenoAtom.Drawing.ColorMatrix Matrix { get; }
+    }
+    public enum ColorPrimaries : byte
+    {
+        Automatic = 0,
+        Srgb = 1,
+        DisplayP3 = 2,
+        Rec2020 = 3,
+    }
+    [System.Diagnostics.DebuggerDisplay("{Name}")]
+    public sealed class ColorProfile : System.IEquatable<XenoAtom.Drawing.ColorProfile>
+    {
+        public bool IsSrgb { get; }
+        public bool IsSupported { get; }
+        public string Name { get; }
+        public static XenoAtom.Drawing.ColorProfile DisplayP3 { get; }
+        public static XenoAtom.Drawing.ColorProfile Srgb { get; }
+        public bool Equals(XenoAtom.Drawing.ColorProfile? other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public static XenoAtom.Drawing.ColorProfile FromCicp(int primaries, int transfer) { }
+        public static XenoAtom.Drawing.ColorProfile FromIcc(System.ReadOnlySpan<byte> data) { }
+        public static bool operator !=(XenoAtom.Drawing.ColorProfile? left, XenoAtom.Drawing.ColorProfile? right) { }
+        public static bool operator ==(XenoAtom.Drawing.ColorProfile? left, XenoAtom.Drawing.ColorProfile? right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("Convolution {Columns} x {Rows}")]
+    public sealed class ConvolutionFilter : XenoAtom.Drawing.LayerFilter
+    {
+        public ConvolutionFilter(int columns, int rows, [System.Runtime.CompilerServices.ParamCollection] [System.Runtime.CompilerServices.ScopedRef] System.ReadOnlySpan<double> kernel) { }
+        public double Bias { get; init; }
+        public int Columns { get; }
+        public double Divisor { get; init; }
+        public XenoAtom.Drawing.ImageTile Edges { get; init; }
+        public XenoAtom.Drawing.LayerFilter Input { get; init; }
+        public System.ReadOnlySpan<double> Kernel { get; }
+        public bool PreservesAlpha { get; init; }
+        public int Rows { get; }
+        public XenoAtom.Drawing.Point32? Target { get; init; }
+        public static int MaxSide { get; }
+    }
+    [System.Diagnostics.DebuggerDisplay("Crop {Region}")]
+    public sealed class CropFilter : XenoAtom.Drawing.LayerFilter
+    {
+        public CropFilter(XenoAtom.Drawing.RectF64 region) { }
+        public XenoAtom.Drawing.LayerFilter Input { get; init; }
+    }
+    [System.Diagnostics.DebuggerDisplay("Diffuse light")]
+    public sealed class DiffuseLightFilter : XenoAtom.Drawing.LayerFilter
+    {
+        public DiffuseLightFilter(XenoAtom.Drawing.LightSource light) { }
+        public XenoAtom.Drawing.Color Color { get; init; }
+        public XenoAtom.Drawing.LayerFilter Input { get; init; }
+        public XenoAtom.Drawing.LightSource Light { get; }
+        public double Strength { get; init; }
+        public double SurfaceScale { get; init; }
+    }
+    [System.Diagnostics.DebuggerDisplay("Displacement {Scale}")]
+    public sealed class DisplacementFilter : XenoAtom.Drawing.LayerFilter
+    {
+        public DisplacementFilter(XenoAtom.Drawing.LayerFilter map, double scale) { }
+        public XenoAtom.Drawing.ColorChannel ChannelX { get; init; }
+        public XenoAtom.Drawing.ColorChannel ChannelY { get; init; }
+        public XenoAtom.Drawing.LayerFilter Input { get; init; }
+        public XenoAtom.Drawing.LayerFilter Map { get; }
+        public double Scale { get; }
+    }
+    public sealed class DrawingSurface : System.IDisposable
+    {
+        public XenoAtom.Drawing.SurfaceOptions Options { get; }
+        public XenoAtom.Drawing.Size32 Size { get; }
+        public XenoAtom.Drawing.ImageSource View { get; }
+        public XenoAtom.Drawing.SurfaceRead BeginRead(XenoAtom.Drawing.Rect32 area, XenoAtom.Drawing.BitmapFormat format, XenoAtom.Drawing.BitmapAlpha alpha) { }
+        public void Dispose() { }
+        public XenoAtom.Drawing.RenderResult Render(XenoAtom.Drawing.Picture picture) { }
+        public XenoAtom.Drawing.RenderResult Render(XenoAtom.Drawing.PictureRecorder recorder) { }
+        public XenoAtom.Drawing.SurfaceSnapshot Snapshot() { }
+        public void Trim() { }
+        public void Write(XenoAtom.Drawing.Rect32 area, XenoAtom.Drawing.BitmapFormat format, XenoAtom.Drawing.BitmapAlpha alpha, System.ReadOnlySpan<byte> pixels) { }
+        public void Write(XenoAtom.Drawing.Rect32 area, XenoAtom.Drawing.BitmapFormat format, XenoAtom.Drawing.BitmapAlpha alpha, System.ReadOnlySpan<byte> pixels, int stride) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("DropShadow {Offset}, {Blur}, {Color}")]
+    public sealed class DropShadowFilter : XenoAtom.Drawing.LayerFilter
+    {
+        public DropShadowFilter(XenoAtom.Drawing.SizeF64 offset, XenoAtom.Drawing.SizeF64 blur, XenoAtom.Drawing.Color color) { }
+        public DropShadowFilter(XenoAtom.Drawing.SizeF64 offset, double blur, XenoAtom.Drawing.Color color) { }
+        public XenoAtom.Drawing.SizeF64 Blur { get; }
+        public XenoAtom.Drawing.Color Color { get; }
+        public XenoAtom.Drawing.LayerFilter Input { get; init; }
+        public XenoAtom.Drawing.SizeF64 Offset { get; }
+        public XenoAtom.Drawing.BlurQuality? Quality { get; init; }
+    }
+    public readonly struct FilterChange : System.IEquatable<XenoAtom.Drawing.FilterChange>
+    {
+        public FilterChange(XenoAtom.Drawing.BlurFilter step, XenoAtom.Drawing.SizeF64 blur) { }
+        public FilterChange(XenoAtom.Drawing.BlurFilter step, double blur) { }
+        public FilterChange(XenoAtom.Drawing.ColorMatrixFilter step, in XenoAtom.Drawing.ColorMatrix matrix) { }
+        public FilterChange(XenoAtom.Drawing.DiffuseLightFilter step, XenoAtom.Drawing.LightSource light) { }
+        public FilterChange(XenoAtom.Drawing.DisplacementFilter step, double scale) { }
+        public FilterChange(XenoAtom.Drawing.FloodFilter step, XenoAtom.Drawing.Color color) { }
+        public FilterChange(XenoAtom.Drawing.LayerFilter step, XenoAtom.Drawing.RectF64 region) { }
+        public FilterChange(XenoAtom.Drawing.MorphologyFilter step, XenoAtom.Drawing.SizeF64 radius) { }
+        public FilterChange(XenoAtom.Drawing.NoiseFilter step, XenoAtom.Drawing.SizeF64 frequency) { }
+        public FilterChange(XenoAtom.Drawing.OffsetFilter step, XenoAtom.Drawing.SizeF64 offset) { }
+        public FilterChange(XenoAtom.Drawing.SpecularLightFilter step, XenoAtom.Drawing.LightSource light) { }
+        public FilterChange(XenoAtom.Drawing.DropShadowFilter step, XenoAtom.Drawing.SizeF64 offset, XenoAtom.Drawing.SizeF64 blur, XenoAtom.Drawing.Color color) { }
+        public FilterChange(XenoAtom.Drawing.DropShadowFilter step, XenoAtom.Drawing.SizeF64 offset, double blur, XenoAtom.Drawing.Color color) { }
+        public FilterChange(XenoAtom.Drawing.ArithmeticFilter step, double k1, double k2, double k3, double k4) { }
+        public bool IsRegion { get; }
+        public XenoAtom.Drawing.LayerFilter? Step { get; }
+        public bool Equals(XenoAtom.Drawing.FilterChange other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public XenoAtom.Drawing.SizeF64 GetBlur() { }
+        public XenoAtom.Drawing.Color GetColor() { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "K1",
+                "K2",
+                "K3",
+                "K4"})]
+        public System.ValueTuple<double, double, double, double> GetFactors() { }
+        public XenoAtom.Drawing.SizeF64 GetFrequency() { }
+        public override int GetHashCode() { }
+        public XenoAtom.Drawing.LightSource GetLight() { }
+        public XenoAtom.Drawing.ColorMatrix GetMatrix() { }
+        public XenoAtom.Drawing.SizeF64 GetOffset() { }
+        public XenoAtom.Drawing.SizeF64 GetRadius() { }
+        public XenoAtom.Drawing.RectF64 GetRegion() { }
+        public double GetScale() { }
+        public static bool operator !=(in XenoAtom.Drawing.FilterChange left, in XenoAtom.Drawing.FilterChange right) { }
+        public static bool operator ==(in XenoAtom.Drawing.FilterChange left, in XenoAtom.Drawing.FilterChange right) { }
+    }
+    public ref struct FilterChangeReader
+    {
+        public XenoAtom.Drawing.FilterChange Current { get; }
+        public XenoAtom.Drawing.FilterChangeReader GetEnumerator() { }
+        public bool MoveNext() { }
+    }
+    [System.Diagnostics.DebuggerDisplay("Flood {Color}")]
+    public sealed class FloodFilter : XenoAtom.Drawing.LayerFilter
+    {
+        public FloodFilter(XenoAtom.Drawing.Color color) { }
+        public XenoAtom.Drawing.Color Color { get; }
+    }
+    public readonly struct GainMapChannel : System.IEquatable<XenoAtom.Drawing.GainMapChannel>
+    {
+        public double AlternateOffset { get; init; }
+        public double BaseOffset { get; init; }
+        public double Gamma { get; init; }
+        public double MaxStops { get; init; }
+        public double MinStops { get; init; }
+    }
+    [System.Diagnostics.DebuggerDisplay("{Base.Width} × {Base.Height}, GainMap {GainMap.Width} × {GainMap.Height}")]
+    public sealed class GainMapImage : XenoAtom.Drawing.ImageSource
+    {
+        public GainMapImage(XenoAtom.Drawing.Bitmap baseImage, XenoAtom.Drawing.Bitmap gainMap, in XenoAtom.Drawing.GainMapMetadata metadata) { }
+        public XenoAtom.Drawing.Bitmap Base { get; }
+        public XenoAtom.Drawing.Bitmap GainMap { get; }
+        public XenoAtom.Drawing.GainMapMetadata Metadata { get; }
+        public override XenoAtom.Drawing.Size32 Size { get; }
+        public override string ToString() { }
+        public static XenoAtom.Drawing.GainMapImage Decode(System.ReadOnlySpan<byte> data) { }
+        public static XenoAtom.Drawing.GainMapImage Decode(System.ReadOnlySpan<byte> data, XenoAtom.Drawing.BitmapDecodeOptions options, System.Threading.CancellationToken cancellationToken = default) { }
+        public static XenoAtom.Drawing.GainMapImage Load(System.IO.Stream stream) { }
+        public static XenoAtom.Drawing.GainMapImage Load(string path) { }
+        public static XenoAtom.Drawing.GainMapImage Load(System.IO.Stream stream, XenoAtom.Drawing.BitmapDecodeOptions options) { }
+        public static XenoAtom.Drawing.GainMapImage Load(string path, XenoAtom.Drawing.BitmapDecodeOptions options) { }
+        public static System.Threading.Tasks.Task<XenoAtom.Drawing.GainMapImage> LoadAsync(System.IO.Stream stream, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.Task<XenoAtom.Drawing.GainMapImage> LoadAsync(string path, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.Task<XenoAtom.Drawing.GainMapImage> LoadAsync(System.IO.Stream stream, XenoAtom.Drawing.BitmapDecodeOptions options, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.Task<XenoAtom.Drawing.GainMapImage> LoadAsync(string path, XenoAtom.Drawing.BitmapDecodeOptions options, System.Threading.CancellationToken cancellationToken = default) { }
+        public static bool TryDecode(System.ReadOnlySpan<byte> data, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.GainMapImage? image, [System.Diagnostics.CodeAnalysis.NotNullWhen(false)] out XenoAtom.Drawing.BitmapDecodeError? error, System.Threading.CancellationToken cancellationToken = default) { }
+        public static bool TryDecode(System.ReadOnlySpan<byte> data, XenoAtom.Drawing.BitmapDecodeOptions options, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.GainMapImage? image, [System.Diagnostics.CodeAnalysis.NotNullWhen(false)] out XenoAtom.Drawing.BitmapDecodeError? error, System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public readonly struct GainMapMetadata : System.IEquatable<XenoAtom.Drawing.GainMapMetadata>
+    {
+        public double AlternateHeadroom { get; init; }
+        public double BaseHeadroom { get; init; }
+        public XenoAtom.Drawing.GainMapChannel Blue { get; init; }
+        public XenoAtom.Drawing.GainMapChannel Green { get; init; }
+        public XenoAtom.Drawing.ColorPrimaries Primaries { get; init; }
+        public XenoAtom.Drawing.GainMapChannel Red { get; init; }
+        public bool Equals(XenoAtom.Drawing.GainMapMetadata other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public static bool operator !=(in XenoAtom.Drawing.GainMapMetadata left, in XenoAtom.Drawing.GainMapMetadata right) { }
+        public static bool operator ==(in XenoAtom.Drawing.GainMapMetadata left, in XenoAtom.Drawing.GainMapMetadata right) { }
+    }
+    public readonly struct GlyphOptions : System.IEquatable<XenoAtom.Drawing.GlyphOptions>
+    {
+        public bool IsExact { get; init; }
+        public bool IsGray { get; init; }
+    }
+    public abstract class Gradient : XenoAtom.Drawing.PaintSource
+    {
+        public XenoAtom.Drawing.ColorSpace? Gamut { get; init; }
+        public XenoAtom.Drawing.HueDirection HueDirection { get; init; }
+        public XenoAtom.Drawing.ColorSpace Interpolation { get; init; }
+        public bool IsAlphaSeparate { get; init; }
+        public XenoAtom.Drawing.GradientSpread Spread { get; init; }
+        public System.ReadOnlySpan<XenoAtom.Drawing.GradientStop> Stops { get; }
+        public XenoAtom.Drawing.Matrix3x2F64 Transform { get; init; }
+    }
+    public readonly struct GradientStop : System.IEquatable<XenoAtom.Drawing.GradientStop>
+    {
+        public GradientStop(double Offset, XenoAtom.Drawing.Color Color) { }
+        public GradientStop(double offset, in XenoAtom.Drawing.ColorComponents components) { }
+        public XenoAtom.Drawing.Color Color { get; init; }
+        public XenoAtom.Drawing.ColorComponents? Components { get; }
+        public double? MiddleOffset { get; init; }
+        public double Offset { get; init; }
+    }
+    public interface IBitmapCodec
+    {
+        bool CanEncode { get; }
+        System.Collections.Generic.IReadOnlyList<string> FileExtensions { get; }
+        string Name { get; }
+        bool CanDecode(System.ReadOnlySpan<byte> header);
+        XenoAtom.Drawing.BitmapDecoder CreateDecoder(XenoAtom.Drawing.BitmapDecodeOptions options);
+        XenoAtom.Drawing.Bitmap Decode(System.ReadOnlySpan<byte> data, XenoAtom.Drawing.BitmapDecodeOptions options, System.Threading.CancellationToken cancellationToken);
+        void Encode(XenoAtom.Drawing.Bitmap bitmap, XenoAtom.Drawing.BitmapEncodeOptions? options, System.Buffers.IBufferWriter<byte> destination, System.Threading.CancellationToken cancellationToken);
+        bool TryReadInfo(System.ReadOnlySpan<byte> data, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.BitmapInfo? info);
+    }
+    public enum ImageFilter
+    {
+        LinearMipmap = 0,
+        Linear = 1,
+        Nearest = 2,
+        Cubic = 3,
+        Pixelated = 4,
+    }
+    public readonly struct ImageOptions : System.IEquatable<XenoAtom.Drawing.ImageOptions>
+    {
+        public XenoAtom.Drawing.ImageFilter Filter { get; init; }
+        public double? MaxHeadroom { get; init; }
+        public XenoAtom.Drawing.RectF64? NineSliceCenter { get; init; }
+        public double NineSlicePixelsPerUnit { get; init; }
+        public double Opacity { get; init; }
+        public bool ReadsBesideSource { get; init; }
+        public XenoAtom.Drawing.RectF64? Source { get; init; }
+        public XenoAtom.Drawing.Color? TintColor { get; init; }
+        public bool Equals(XenoAtom.Drawing.ImageOptions other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public static bool operator !=(in XenoAtom.Drawing.ImageOptions left, in XenoAtom.Drawing.ImageOptions right) { }
+        public static bool operator ==(in XenoAtom.Drawing.ImageOptions left, in XenoAtom.Drawing.ImageOptions right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("{Image}, {TileX}, {TileY}, {Filter}")]
+    public sealed class ImagePattern : XenoAtom.Drawing.PaintSource
+    {
+        public ImagePattern(XenoAtom.Drawing.ImageSource image) { }
+        public XenoAtom.Drawing.ImageFilter Filter { get; init; }
+        public XenoAtom.Drawing.ImageSource Image { get; }
+        public double? MaxHeadroom { get; init; }
+        public XenoAtom.Drawing.RectF64? Source { get; init; }
+        public XenoAtom.Drawing.ImageTile TileX { get; init; }
+        public XenoAtom.Drawing.ImageTile TileY { get; init; }
+        public XenoAtom.Drawing.Matrix3x2F64 Transform { get; init; }
+    }
+    public sealed class ImageSlot : XenoAtom.Drawing.ImageSource
+    {
+        public ImageSlot(XenoAtom.Drawing.Size32 size) { }
+        public override XenoAtom.Drawing.Size32 Size { get; }
+        public XenoAtom.Drawing.ImageSource? GetContent(out XenoAtom.Drawing.Rect32 validArea) { }
+        public void SetContent(XenoAtom.Drawing.ImageSource? content) { }
+        public void SetContent(XenoAtom.Drawing.ImageSource? content, XenoAtom.Drawing.Rect32 validArea) { }
+        public override string ToString() { }
+    }
+    public abstract class ImageSource
+    {
+        public abstract XenoAtom.Drawing.Size32 Size { get; }
+    }
+    public enum ImageTile
+    {
+        Clamp = 0,
+        Repeat = 1,
+        Mirror = 2,
+        None = 3,
+    }
+    public sealed class JpegEncodeOptions : XenoAtom.Drawing.BitmapEncodeOptions
+    {
+        public JpegEncodeOptions() { }
+        public override XenoAtom.Drawing.IBitmapCodec Codec { get; }
+        public int Quality { get; init; }
+        public XenoAtom.Drawing.ChromaSubsampling Subsampling { get; init; }
+        public static XenoAtom.Drawing.JpegEncodeOptions Default { get; }
+    }
+    public abstract class LayerFilter
+    {
+        public XenoAtom.Drawing.BlendSpace? BlendSpace { get; init; }
+        public XenoAtom.Drawing.RectF64? Region { get; init; }
+        public static XenoAtom.Drawing.LayerFilter Source { get; }
+    }
+    public readonly struct LayerOptions : System.IEquatable<XenoAtom.Drawing.LayerOptions>
+    {
+        public XenoAtom.Drawing.RoundedRectF64? BackdropArea { get; init; }
+        public XenoAtom.Drawing.LayerFilter? BackdropFilter { get; init; }
+        public XenoAtom.Drawing.BlendMode BlendMode { get; init; }
+        public XenoAtom.Drawing.BlendSpace? BlendSpace { get; init; }
+        public double Blur { get; init; }
+        public XenoAtom.Drawing.BlurQuality? BlurQuality { get; init; }
+        public XenoAtom.Drawing.ColorMatrix? ColorMatrix { get; init; }
+        public XenoAtom.Drawing.LayerFilter? Filter { get; init; }
+        public bool IsCutOnce { get; init; }
+        public bool IsLuminanceMask { get; init; }
+        public bool IsOpenToBackdrops { get; init; }
+        public bool IsSeamless { get; init; }
+        public double Opacity { get; init; }
+        public XenoAtom.Drawing.Color? TintColor { get; init; }
+        public bool Equals(XenoAtom.Drawing.LayerOptions other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public static bool operator !=(in XenoAtom.Drawing.LayerOptions left, in XenoAtom.Drawing.LayerOptions right) { }
+        public static bool operator ==(in XenoAtom.Drawing.LayerOptions left, in XenoAtom.Drawing.LayerOptions right) { }
+    }
+    public readonly struct LightSource : System.IEquatable<XenoAtom.Drawing.LightSource>
+    {
+        public double AzimuthDegrees { get; }
+        public double ConeDegrees { get; }
+        public double ElevationDegrees { get; }
+        public double Exponent { get; }
+        public double Height { get; }
+        public XenoAtom.Drawing.LightSourceKind Kind { get; }
+        public XenoAtom.Drawing.PointF64 Position { get; }
+        public XenoAtom.Drawing.PointF64 Target { get; }
+        public double TargetHeight { get; }
+        public bool Equals(XenoAtom.Drawing.LightSource other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public static XenoAtom.Drawing.LightSource CreateDistant(double azimuthDegrees, double elevationDegrees) { }
+        public static XenoAtom.Drawing.LightSource CreatePoint(XenoAtom.Drawing.PointF64 position, double height) { }
+        public static XenoAtom.Drawing.LightSource CreateSpot(XenoAtom.Drawing.PointF64 position, double height, XenoAtom.Drawing.PointF64 target, double targetHeight, double exponent) { }
+        public static XenoAtom.Drawing.LightSource CreateSpot(XenoAtom.Drawing.PointF64 position, double height, XenoAtom.Drawing.PointF64 target, double targetHeight, double exponent, double coneDegrees) { }
+        public static bool operator !=(in XenoAtom.Drawing.LightSource left, in XenoAtom.Drawing.LightSource right) { }
+        public static bool operator ==(in XenoAtom.Drawing.LightSource left, in XenoAtom.Drawing.LightSource right) { }
+    }
+    public enum LightSourceKind
+    {
+        Distant = 0,
+        Point = 1,
+        Spot = 2,
+    }
+    [System.Diagnostics.DebuggerDisplay("{Start}, {End}, {Stops.Length} stops")]
+    public sealed class LinearGradient : XenoAtom.Drawing.Gradient
+    {
+        public LinearGradient(XenoAtom.Drawing.PointF64 start, XenoAtom.Drawing.PointF64 end, System.ReadOnlySpan<XenoAtom.Drawing.GradientStop> stops) { }
+        public LinearGradient(XenoAtom.Drawing.PointF64 start, XenoAtom.Drawing.PointF64 end, XenoAtom.Drawing.Color startColor, XenoAtom.Drawing.Color endColor) { }
+        public XenoAtom.Drawing.PointF64 End { get; }
+        public XenoAtom.Drawing.PointF64 Start { get; }
+    }
+    [System.Diagnostics.DebuggerDisplay("Merge {Inputs.Length}")]
+    public sealed class MergeFilter : XenoAtom.Drawing.LayerFilter
+    {
+        public MergeFilter([System.Runtime.CompilerServices.ParamCollection] [System.Runtime.CompilerServices.ScopedRef] System.ReadOnlySpan<XenoAtom.Drawing.LayerFilter> inputs) { }
+        public System.ReadOnlySpan<XenoAtom.Drawing.LayerFilter> Inputs { get; }
+    }
+    [System.Diagnostics.DebuggerDisplay("Morphology {Radius}")]
+    public sealed class MorphologyFilter : XenoAtom.Drawing.LayerFilter
+    {
+        public MorphologyFilter(XenoAtom.Drawing.SizeF64 radius) { }
+        public XenoAtom.Drawing.LayerFilter Input { get; init; }
+        public bool IsDilation { get; init; }
+        public XenoAtom.Drawing.SizeF64 Radius { get; }
+    }
+    [System.Diagnostics.DebuggerDisplay("Noise {Frequency}")]
+    public sealed class NoiseFilter : XenoAtom.Drawing.LayerFilter
+    {
+        public NoiseFilter(XenoAtom.Drawing.SizeF64 frequency) { }
+        public XenoAtom.Drawing.SizeF64 Frequency { get; }
+        public bool IsFractal { get; init; }
+        public bool IsStitched { get; init; }
+        public int OctaveCount { get; init; }
+        public int Seed { get; init; }
+    }
+    [System.Diagnostics.DebuggerDisplay("Offset {Offset}")]
+    public sealed class OffsetFilter : XenoAtom.Drawing.LayerFilter
+    {
+        public OffsetFilter(XenoAtom.Drawing.SizeF64 offset) { }
+        public XenoAtom.Drawing.LayerFilter Input { get; init; }
+        public XenoAtom.Drawing.SizeF64 Offset { get; }
+    }
+    public readonly struct OutputColor : System.IEquatable<XenoAtom.Drawing.OutputColor>
+    {
+        public XenoAtom.Drawing.OutputCurve Curve { get; init; }
+        public double? Headroom { get; init; }
+        public XenoAtom.Drawing.ColorPrimaries Primaries { get; init; }
+        public double WhiteLevel { get; init; }
+        public bool Equals(XenoAtom.Drawing.OutputColor other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public static bool operator !=(in XenoAtom.Drawing.OutputColor left, in XenoAtom.Drawing.OutputColor right) { }
+        public static bool operator ==(in XenoAtom.Drawing.OutputColor left, in XenoAtom.Drawing.OutputColor right) { }
+    }
+    public enum OutputCurve : byte
+    {
+        Automatic = 0,
+        Srgb = 1,
+        Linear = 2,
+        ScRgb = 3,
+        Pq = 4,
+        Hlg = 5,
+    }
+    [System.Diagnostics.DebuggerDisplay("{Source ?? (object)Color}")]
+    public readonly struct Paint : System.IEquatable<XenoAtom.Drawing.Paint>
+    {
+        public Paint(XenoAtom.Drawing.Color color) { }
+        public Paint(XenoAtom.Drawing.PaintSource source) { }
+        public XenoAtom.Drawing.Color Color { get; }
+        public XenoAtom.Drawing.PaintSource? Source { get; }
+        public bool Equals(XenoAtom.Drawing.Paint other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public XenoAtom.Drawing.Paint MultiplyOpacity(double opacity) { }
+        public static XenoAtom.Drawing.Paint op_Implicit(XenoAtom.Drawing.Color color) { }
+        public static XenoAtom.Drawing.Paint op_Implicit(XenoAtom.Drawing.ColorRgba8 color) { }
+        public static XenoAtom.Drawing.Paint op_Implicit(XenoAtom.Drawing.PaintSource source) { }
+        public static bool operator !=(XenoAtom.Drawing.Paint left, XenoAtom.Drawing.Paint right) { }
+        public static bool operator ==(XenoAtom.Drawing.Paint left, XenoAtom.Drawing.Paint right) { }
+    }
+    public abstract class PaintSource { }
+    [System.Diagnostics.DebuggerDisplay("{_commands.Length} commands, Bounds = {Bounds}")]
+    public sealed class Picture
+    {
+        public XenoAtom.Drawing.RectF64 Bounds { get; }
+        public bool IsComplete { get; }
+        public bool IsEmpty { get; }
+        public static XenoAtom.Drawing.Picture Empty { get; }
+        public static int MaxDepth { get; }
+        public XenoAtom.Drawing.PictureReader Read() { }
+        public XenoAtom.Drawing.Bitmap ToBitmap(XenoAtom.Drawing.Size32 size) { }
+        public XenoAtom.Drawing.Bitmap ToBitmap(XenoAtom.Drawing.Size32 size, in XenoAtom.Drawing.RenderOptions options) { }
+        public XenoAtom.Drawing.Bitmap ToBitmap(XenoAtom.Drawing.Size32 size, in XenoAtom.Drawing.RenderOptions options, out XenoAtom.Drawing.RenderResult result) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("Picture {Picture.Bounds}")]
+    public sealed class PictureFilter : XenoAtom.Drawing.LayerFilter
+    {
+        public PictureFilter(XenoAtom.Drawing.Picture picture) { }
+        public XenoAtom.Drawing.Picture Picture { get; }
+    }
+    public sealed class PictureImage : XenoAtom.Drawing.ImageSource
+    {
+        public PictureImage(XenoAtom.Drawing.Picture picture, XenoAtom.Drawing.RectF64 area, XenoAtom.Drawing.Size32 size) { }
+        public XenoAtom.Drawing.RectF64 Area { get; }
+        public XenoAtom.Drawing.BlendSpace? BlendSpace { get; init; }
+        public XenoAtom.Drawing.Picture Picture { get; }
+        public override XenoAtom.Drawing.Size32 Size { get; }
+        public override string ToString() { }
+    }
+    public enum PictureItemKind
+    {
+        None = 0,
+        FillRect = 1,
+        StrokeRect = 2,
+        FillRoundedRect = 3,
+        StrokeRoundedRect = 4,
+        FillEllipse = 5,
+        StrokeEllipse = 6,
+        StrokeLine = 7,
+        Fill = 8,
+        Stroke = 9,
+        Picture = 10,
+        Glyphs = 11,
+        Image = 12,
+        Shadow = 13,
+        Backdrop = 14,
+        ClipRect = 15,
+        ClipRoundedRect = 16,
+        ClipPath = 17,
+        ClipUnion = 18,
+        EndClip = 19,
+        Layer = 20,
+        EndLayer = 21,
+        SharpEdges = 22,
+        EndSharpEdges = 23,
+        Plane = 24,
+        EndPlane = 25,
+        Mark = 26,
+        EndMark = 27,
+        Space = 28,
+        EndSpace = 29,
+    }
+    public sealed class PictureLoader
+    {
+        public PictureLoader() { }
+        public System.Func<ulong, XenoAtom.Drawing.ImageSource?>? GetImage { get; init; }
+        public long MaxBytes { get; init; }
+        public bool TryLoad(System.ReadOnlySpan<byte> message, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Picture? picture, [System.Diagnostics.CodeAnalysis.NotNullWhen(false)] out string? error) { }
+    }
+    public ref struct PictureReader
+    {
+        public XenoAtom.Drawing.Backdrop Backdrop { get; }
+        public bool CanSkip { get; }
+        public int ClipShapeCount { get; }
+        public XenoAtom.Drawing.RectF64 Destination { get; }
+        public XenoAtom.Drawing.FillRule FillRule { get; }
+        public XenoAtom.Drawing.PointF64 From { get; }
+        public XenoAtom.Drawing.GlyphOptions GlyphOptions { get; }
+        public XenoAtom.Drawing.GlyphRun Glyphs { get; }
+        public XenoAtom.Drawing.ImageSource Image { get; }
+        public XenoAtom.Drawing.ImageOptions ImageOptions { get; }
+        public bool IsClipOut { get; }
+        public XenoAtom.Drawing.PictureItemKind Kind { get; }
+        public XenoAtom.Drawing.LayerOptions LayerOptions { get; }
+        public int MarkId { get; }
+        public long? MaxWork { get; }
+        public XenoAtom.Drawing.Paint Paint { get; }
+        public XenoAtom.Drawing.GeometryPath Path { get; }
+        public XenoAtom.Drawing.Picture Picture { get; }
+        public XenoAtom.Drawing.PlaneOptions PlaneOptions { get; }
+        public XenoAtom.Drawing.Matrix4x4F64 PlaneTransform { get; }
+        public XenoAtom.Drawing.RectF64 Rect { get; }
+        public XenoAtom.Drawing.RoundedRectF64 RoundedRect { get; }
+        public XenoAtom.Drawing.Shadow Shadow { get; }
+        public XenoAtom.Drawing.Stroke Stroke { get; }
+        public XenoAtom.Drawing.PointF64 To { get; }
+        public XenoAtom.Drawing.Matrix3x2F64 Transform { get; }
+        public XenoAtom.Drawing.ClipShape GetClipShape(int index) { }
+        public bool MoveNext() { }
+        public XenoAtom.Drawing.FilterChangeReader ReadFilterChanges() { }
+    }
+    public sealed class PictureRecorder : XenoAtom.Drawing.ITextTarget
+    {
+        public PictureRecorder() { }
+        public XenoAtom.Drawing.RectF64 Bounds { get; }
+        public bool IsEmpty { get; }
+        public long RecordedBytes { get; }
+        public void Clear() { }
+        public void ClearRect(XenoAtom.Drawing.RectF64 rect) { }
+        public void ClearRect(XenoAtom.Drawing.RectF64 rect, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public XenoAtom.Drawing.RecordingScope Clip(System.ReadOnlySpan<XenoAtom.Drawing.ClipShape> shapes) { }
+        public XenoAtom.Drawing.RecordingScope Clip(XenoAtom.Drawing.GeometryPath path) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public XenoAtom.Drawing.RecordingScope Clip(XenoAtom.Drawing.PathBuilder path) { }
+        public XenoAtom.Drawing.RecordingScope Clip(XenoAtom.Drawing.RectF64 rect) { }
+        public XenoAtom.Drawing.RecordingScope Clip(in XenoAtom.Drawing.RoundedRectF64 rect) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public XenoAtom.Drawing.RecordingScope Clip(System.ReadOnlySpan<XenoAtom.Drawing.ClipShape> shapes, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public XenoAtom.Drawing.RecordingScope Clip(XenoAtom.Drawing.GeometryPath path, XenoAtom.Drawing.FillRule fillRule) { }
+        public XenoAtom.Drawing.RecordingScope Clip(XenoAtom.Drawing.GeometryPath path, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public XenoAtom.Drawing.RecordingScope Clip(XenoAtom.Drawing.PathBuilder path, XenoAtom.Drawing.FillRule fillRule) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public XenoAtom.Drawing.RecordingScope Clip(XenoAtom.Drawing.PathBuilder path, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public XenoAtom.Drawing.RecordingScope Clip(XenoAtom.Drawing.RectF64 rect, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public XenoAtom.Drawing.RecordingScope Clip(in XenoAtom.Drawing.RoundedRectF64 rect, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public XenoAtom.Drawing.RecordingScope Clip(XenoAtom.Drawing.GeometryPath path, XenoAtom.Drawing.FillRule fillRule, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public XenoAtom.Drawing.RecordingScope Clip(XenoAtom.Drawing.PathBuilder path, XenoAtom.Drawing.FillRule fillRule, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public XenoAtom.Drawing.RecordingScope ClipOut(XenoAtom.Drawing.GeometryPath path) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public XenoAtom.Drawing.RecordingScope ClipOut(XenoAtom.Drawing.PathBuilder path) { }
+        public XenoAtom.Drawing.RecordingScope ClipOut(XenoAtom.Drawing.RectF64 rect) { }
+        public XenoAtom.Drawing.RecordingScope ClipOut(in XenoAtom.Drawing.RoundedRectF64 rect) { }
+        public XenoAtom.Drawing.RecordingScope ClipOut(XenoAtom.Drawing.GeometryPath path, XenoAtom.Drawing.FillRule fillRule) { }
+        public XenoAtom.Drawing.RecordingScope ClipOut(XenoAtom.Drawing.GeometryPath path, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public XenoAtom.Drawing.RecordingScope ClipOut(XenoAtom.Drawing.PathBuilder path, XenoAtom.Drawing.FillRule fillRule) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public XenoAtom.Drawing.RecordingScope ClipOut(XenoAtom.Drawing.PathBuilder path, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public XenoAtom.Drawing.RecordingScope ClipOut(XenoAtom.Drawing.RectF64 rect, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public XenoAtom.Drawing.RecordingScope ClipOut(in XenoAtom.Drawing.RoundedRectF64 rect, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public XenoAtom.Drawing.RecordingScope ClipOut(XenoAtom.Drawing.GeometryPath path, XenoAtom.Drawing.FillRule fillRule, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public XenoAtom.Drawing.RecordingScope ClipOut(XenoAtom.Drawing.PathBuilder path, XenoAtom.Drawing.FillRule fillRule, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public XenoAtom.Drawing.ITextTarget CreateTextTarget(XenoAtom.Drawing.Paint paint) { }
+        public void Draw(XenoAtom.Drawing.Picture picture) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public void Draw(XenoAtom.Drawing.PictureRecorder recorder) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public void Draw(XenoAtom.Drawing.Picture picture, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public void Draw(XenoAtom.Drawing.Picture picture, long maxWork) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public void Draw(XenoAtom.Drawing.PictureRecorder recorder, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public void Draw(XenoAtom.Drawing.Picture picture, long maxWork, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public void DrawBackdrop(in XenoAtom.Drawing.RoundedRectF64 area, in XenoAtom.Drawing.Backdrop backdrop) { }
+        public void DrawBackdrop(in XenoAtom.Drawing.RoundedRectF64 area, in XenoAtom.Drawing.Backdrop backdrop, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public void DrawGlyphs(XenoAtom.Drawing.GlyphRun glyphs, XenoAtom.Drawing.Paint paint) { }
+        public void DrawGlyphs(XenoAtom.Drawing.GlyphSpan glyphs, XenoAtom.Drawing.Paint paint) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(2)]
+        public void DrawGlyphs(XenoAtom.Drawing.GlyphRun glyphs, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.GlyphOptions options) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public void DrawGlyphs(XenoAtom.Drawing.GlyphRun glyphs, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public void DrawGlyphs(XenoAtom.Drawing.GlyphSpan glyphs, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.GlyphOptions options) { }
+        public void DrawGlyphs(XenoAtom.Drawing.GlyphSpan glyphs, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public void DrawGlyphs(XenoAtom.Drawing.GlyphRun glyphs, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.GlyphOptions options, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public void DrawGlyphs(XenoAtom.Drawing.GlyphSpan glyphs, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.GlyphOptions options, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public void DrawImage(XenoAtom.Drawing.ImageSource image, XenoAtom.Drawing.RectF64 destination) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public void DrawImage(XenoAtom.Drawing.ImageSource image, XenoAtom.Drawing.RectF64 destination, in XenoAtom.Drawing.ImageOptions options) { }
+        public void DrawImage(XenoAtom.Drawing.ImageSource image, XenoAtom.Drawing.RectF64 destination, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public void DrawImage(XenoAtom.Drawing.ImageSource image, XenoAtom.Drawing.RectF64 destination, in XenoAtom.Drawing.ImageOptions options, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public void DrawShadow(in XenoAtom.Drawing.RoundedRectF64 shape, in XenoAtom.Drawing.Shadow shadow) { }
+        public void DrawShadow(in XenoAtom.Drawing.RoundedRectF64 shape, in XenoAtom.Drawing.Shadow shadow, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public void Fill(XenoAtom.Drawing.GeometryPath path, XenoAtom.Drawing.Paint paint) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public void Fill(XenoAtom.Drawing.PathBuilder path, XenoAtom.Drawing.Paint paint) { }
+        public void Fill(XenoAtom.Drawing.GeometryPath path, XenoAtom.Drawing.FillRule fillRule, XenoAtom.Drawing.Paint paint) { }
+        public void Fill(XenoAtom.Drawing.GeometryPath path, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public void Fill(XenoAtom.Drawing.PathBuilder path, XenoAtom.Drawing.FillRule fillRule, XenoAtom.Drawing.Paint paint) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public void Fill(XenoAtom.Drawing.PathBuilder path, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public void Fill(XenoAtom.Drawing.GeometryPath path, XenoAtom.Drawing.FillRule fillRule, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public void Fill(XenoAtom.Drawing.PathBuilder path, XenoAtom.Drawing.FillRule fillRule, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public void FillEllipse(XenoAtom.Drawing.RectF64 bounds, XenoAtom.Drawing.Paint paint) { }
+        public void FillEllipse(XenoAtom.Drawing.RectF64 bounds, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public void FillRect(XenoAtom.Drawing.RectF64 rect, XenoAtom.Drawing.Paint paint) { }
+        public void FillRect(XenoAtom.Drawing.RectF64 rect, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public void FillRoundedRect(in XenoAtom.Drawing.RoundedRectF64 rect, XenoAtom.Drawing.Paint paint) { }
+        public void FillRoundedRect(in XenoAtom.Drawing.RoundedRectF64 rect, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public XenoAtom.Drawing.Picture Finish() { }
+        public bool HasSameContent(XenoAtom.Drawing.PictureRecorder other) { }
+        public XenoAtom.Drawing.RecordingScope Layer(double opacity) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public XenoAtom.Drawing.RecordingScope Layer(in XenoAtom.Drawing.LayerOptions options) { }
+        public XenoAtom.Drawing.RecordingScope Layer(in XenoAtom.Drawing.LayerOptions options, System.ReadOnlySpan<XenoAtom.Drawing.FilterChange> changes) { }
+        public XenoAtom.Drawing.RecordingScope Layer(in XenoAtom.Drawing.LayerOptions options, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public XenoAtom.Drawing.RecordingScope Layer(in XenoAtom.Drawing.LayerOptions options, System.ReadOnlySpan<XenoAtom.Drawing.FilterChange> changes, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public XenoAtom.Drawing.RecordingScope Mark(int id) { }
+        public XenoAtom.Drawing.RecordingScope Plane(in XenoAtom.Drawing.Matrix4x4F64 planeTransform) { }
+        public XenoAtom.Drawing.RecordingScope Plane(in XenoAtom.Drawing.Matrix4x4F64 planeTransform, in XenoAtom.Drawing.PlaneOptions options) { }
+        public XenoAtom.Drawing.RecordingScope Plane(in XenoAtom.Drawing.Matrix4x4F64 planeTransform, in XenoAtom.Drawing.PlaneOptions options, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public XenoAtom.Drawing.RecordingScope SharpEdges() { }
+        public XenoAtom.Drawing.RecordingScope SharpEdges(in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public XenoAtom.Drawing.RecordingScope Space() { }
+        public XenoAtom.Drawing.RecordingScope Space(in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public void Stroke(XenoAtom.Drawing.GeometryPath path, in XenoAtom.Drawing.Stroke stroke, XenoAtom.Drawing.Paint paint) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public void Stroke(XenoAtom.Drawing.PathBuilder path, in XenoAtom.Drawing.Stroke stroke, XenoAtom.Drawing.Paint paint) { }
+        public void Stroke(XenoAtom.Drawing.GeometryPath path, in XenoAtom.Drawing.Matrix3x2F64 pathTransform, in XenoAtom.Drawing.Stroke stroke, XenoAtom.Drawing.Paint paint) { }
+        public void Stroke(XenoAtom.Drawing.GeometryPath path, in XenoAtom.Drawing.Stroke stroke, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public void Stroke(XenoAtom.Drawing.PathBuilder path, in XenoAtom.Drawing.Matrix3x2F64 pathTransform, in XenoAtom.Drawing.Stroke stroke, XenoAtom.Drawing.Paint paint) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public void Stroke(XenoAtom.Drawing.PathBuilder path, in XenoAtom.Drawing.Stroke stroke, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public void Stroke(XenoAtom.Drawing.GeometryPath path, in XenoAtom.Drawing.Matrix3x2F64 pathTransform, in XenoAtom.Drawing.Stroke stroke, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]
+        public void Stroke(XenoAtom.Drawing.PathBuilder path, in XenoAtom.Drawing.Matrix3x2F64 pathTransform, in XenoAtom.Drawing.Stroke stroke, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public void StrokeEllipse(XenoAtom.Drawing.RectF64 bounds, in XenoAtom.Drawing.Stroke stroke, XenoAtom.Drawing.Paint paint) { }
+        public void StrokeEllipse(XenoAtom.Drawing.RectF64 bounds, in XenoAtom.Drawing.Stroke stroke, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public void StrokeLine(XenoAtom.Drawing.PointF64 from, XenoAtom.Drawing.PointF64 to, in XenoAtom.Drawing.Stroke stroke, XenoAtom.Drawing.Paint paint) { }
+        public void StrokeLine(XenoAtom.Drawing.PointF64 from, XenoAtom.Drawing.PointF64 to, in XenoAtom.Drawing.Stroke stroke, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public void StrokeRect(XenoAtom.Drawing.RectF64 rect, in XenoAtom.Drawing.Stroke stroke, XenoAtom.Drawing.Paint paint) { }
+        public void StrokeRect(XenoAtom.Drawing.RectF64 rect, in XenoAtom.Drawing.Stroke stroke, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public void StrokeRoundedRect(in XenoAtom.Drawing.RoundedRectF64 rect, in XenoAtom.Drawing.Stroke stroke, XenoAtom.Drawing.Paint paint) { }
+        public void StrokeRoundedRect(in XenoAtom.Drawing.RoundedRectF64 rect, in XenoAtom.Drawing.Stroke stroke, XenoAtom.Drawing.Paint paint, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public XenoAtom.Drawing.Bitmap ToBitmap(XenoAtom.Drawing.Size32 size) { }
+        public XenoAtom.Drawing.Bitmap ToBitmap(XenoAtom.Drawing.Size32 size, in XenoAtom.Drawing.RenderOptions options) { }
+        public XenoAtom.Drawing.Bitmap ToBitmap(XenoAtom.Drawing.Size32 size, in XenoAtom.Drawing.RenderOptions options, out XenoAtom.Drawing.RenderResult result) { }
+    }
+    public sealed class PictureWriter
+    {
+        public PictureWriter() { }
+        public System.Func<XenoAtom.Drawing.ImageSource, ulong>? GetImageId { get; init; }
+        public void Write(XenoAtom.Drawing.Picture picture, System.Buffers.IBufferWriter<byte> output) { }
+    }
+    public readonly struct PixelArea : System.IEquatable<XenoAtom.Drawing.PixelArea>
+    {
+        public PixelArea(XenoAtom.Drawing.Rect32 rect) { }
+        public int Count { get; }
+        public bool IsEmpty { get; }
+        public bool IsEverything { get; }
+        public XenoAtom.Drawing.Rect32 this[int index] { get; }
+        public static XenoAtom.Drawing.PixelArea Empty { get; }
+        public static XenoAtom.Drawing.PixelArea Everything { get; }
+        public bool Equals(XenoAtom.Drawing.PixelArea other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public XenoAtom.Drawing.PixelArea Intersect(XenoAtom.Drawing.Rect32 rect) { }
+        public override string ToString() { }
+        public XenoAtom.Drawing.PixelArea Union(XenoAtom.Drawing.Rect32 rect) { }
+        public XenoAtom.Drawing.PixelArea Union(in XenoAtom.Drawing.PixelArea other) { }
+        public static XenoAtom.Drawing.PixelArea op_Implicit(XenoAtom.Drawing.Rect32 rect) { }
+        public static bool operator !=(in XenoAtom.Drawing.PixelArea left, in XenoAtom.Drawing.PixelArea right) { }
+        public static bool operator ==(in XenoAtom.Drawing.PixelArea left, in XenoAtom.Drawing.PixelArea right) { }
+    }
+    public readonly struct PlaneOptions : System.IEquatable<XenoAtom.Drawing.PlaneOptions>
+    {
+        public bool IsBackHidden { get; init; }
+        public double? Scale { get; init; }
+    }
+    public sealed class PngEncodeOptions : XenoAtom.Drawing.BitmapEncodeOptions
+    {
+        public PngEncodeOptions() { }
+        public override XenoAtom.Drawing.IBitmapCodec Codec { get; }
+        public int CompressionLevel { get; init; }
+        public XenoAtom.Drawing.PngFilter Filter { get; init; }
+        public static XenoAtom.Drawing.PngEncodeOptions Default { get; }
+    }
+    public enum PngFilter
+    {
+        Adaptive = 0,
+        None = 1,
+        Sub = 2,
+        Up = 3,
+        Average = 4,
+        Paeth = 5,
+    }
+    [System.Diagnostics.DebuggerDisplay("{StartCenter} {StartRadius}, {EndCenter} {EndRadius}, {Stops.Length} stops")]
+    public sealed class RadialGradient : XenoAtom.Drawing.Gradient
+    {
+        public RadialGradient(XenoAtom.Drawing.PointF64 center, double radius, System.ReadOnlySpan<XenoAtom.Drawing.GradientStop> stops) { }
+        public RadialGradient(XenoAtom.Drawing.PointF64 center, double radius, XenoAtom.Drawing.Color centerColor, XenoAtom.Drawing.Color edgeColor) { }
+        public RadialGradient(XenoAtom.Drawing.PointF64 startCenter, double startRadius, XenoAtom.Drawing.PointF64 endCenter, double endRadius, System.ReadOnlySpan<XenoAtom.Drawing.GradientStop> stops) { }
+        public RadialGradient(XenoAtom.Drawing.PointF64 startCenter, double startRadius, XenoAtom.Drawing.PointF64 endCenter, double endRadius, XenoAtom.Drawing.Color startColor, XenoAtom.Drawing.Color endColor) { }
+        public XenoAtom.Drawing.PointF64 EndCenter { get; }
+        public double EndRadius { get; }
+        public XenoAtom.Drawing.PointF64 StartCenter { get; }
+        public double StartRadius { get; }
+    }
+    public readonly struct RecordingScope : System.IDisposable
+    {
+        public void Dispose() { }
+    }
+    public sealed class RedrawHistory
+    {
+        public RedrawHistory() { }
+        public void Add(in XenoAtom.Drawing.PixelArea area) { }
+        public void EndFrame(XenoAtom.Drawing.RenderResult result) { }
+        public XenoAtom.Drawing.PixelArea GetArea(XenoAtom.Drawing.Size32 size, int age) { }
+        public bool HasChanges(XenoAtom.Drawing.Size32 size) { }
+        public void Invalidate() { }
+        public void Update(XenoAtom.Drawing.Picture picture, in XenoAtom.Drawing.RenderOptions options) { }
+        public void Update(XenoAtom.Drawing.PictureRecorder recorder, in XenoAtom.Drawing.RenderOptions options) { }
+    }
+    [System.Flags]
+    public enum RenderLimitKinds
+    {
+        None = 0,
+        Shapes = 1,
+        Nesting = 2,
+        LayerPixels = 4,
+        Blending = 8,
+        Paths = 16,
+        SeamlessLayers = 32,
+        ImageSize = 64,
+        Memory = 128,
+        Planes = 256,
+        Work = 512,
+    }
+    public readonly struct RenderOptions : System.IEquatable<XenoAtom.Drawing.RenderOptions>
+    {
+        public XenoAtom.Drawing.PixelArea Area { get; init; }
+        public XenoAtom.Drawing.Color? Background { get; init; }
+        public XenoAtom.Drawing.BlendSpace BlendSpace { get; init; }
+        public XenoAtom.Drawing.BlurQuality BlurQuality { get; init; }
+        public bool ContinuesTarget { get; init; }
+        public XenoAtom.Drawing.RedrawHistory? History { get; init; }
+        public bool IsPrecise { get; init; }
+        public bool IsSmallTextFitted { get; init; }
+        public XenoAtom.Drawing.OutputColor Output { get; init; }
+        public XenoAtom.Drawing.SubpixelOrder SubpixelOrder { get; init; }
+        public double TextWeightCorrection { get; init; }
+        public XenoAtom.Drawing.Matrix3x2F64 Transform { get; init; }
+        public bool Equals(XenoAtom.Drawing.RenderOptions other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public static bool operator !=(in XenoAtom.Drawing.RenderOptions left, in XenoAtom.Drawing.RenderOptions right) { }
+        public static bool operator ==(in XenoAtom.Drawing.RenderOptions left, in XenoAtom.Drawing.RenderOptions right) { }
+    }
+    public readonly struct RenderResult : System.IEquatable<XenoAtom.Drawing.RenderResult>
+    {
+        public bool HasFullQuality { get; }
+        public bool IsComplete { get; }
+        public XenoAtom.Drawing.RenderLimitKinds OmittedBy { get; init; }
+        public XenoAtom.Drawing.RenderLimitKinds ReducedBy { get; init; }
+    }
+    public readonly struct RenderStatistics : System.IEquatable<XenoAtom.Drawing.RenderStatistics>
+    {
+        public XenoAtom.Drawing.PixelArea Area { get; init; }
+        public int Clips { get; init; }
+        public int DrawCalls { get; init; }
+        public long DrawnPixels { get; }
+        public long FrameNumber { get; init; }
+        public XenoAtom.Drawing.CacheStatistics ImageCache { get; init; }
+        public XenoAtom.Drawing.CacheStatistics LayerCache { get; init; }
+        public int Layers { get; init; }
+        public int NewGlyphs { get; init; }
+        public int NewShapes { get; init; }
+        public XenoAtom.Drawing.CacheStatistics ShapeCache { get; init; }
+        public long TargetPixels { get; }
+        public XenoAtom.Drawing.Size32 TargetSize { get; init; }
+    }
+    public readonly struct Shadow : System.IEquatable<XenoAtom.Drawing.Shadow>
+    {
+        public double Blur { get; init; }
+        public XenoAtom.Drawing.Color Color { get; init; }
+        public bool IsInner { get; init; }
+        public XenoAtom.Drawing.SizeF64 Offset { get; init; }
+        public double Spread { get; init; }
+        public bool Equals(XenoAtom.Drawing.Shadow other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public static bool operator !=(in XenoAtom.Drawing.Shadow left, in XenoAtom.Drawing.Shadow right) { }
+        public static bool operator ==(in XenoAtom.Drawing.Shadow left, in XenoAtom.Drawing.Shadow right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("Specular light")]
+    public sealed class SpecularLightFilter : XenoAtom.Drawing.LayerFilter
+    {
+        public SpecularLightFilter(XenoAtom.Drawing.LightSource light) { }
+        public XenoAtom.Drawing.Color Color { get; init; }
+        public double Exponent { get; init; }
+        public XenoAtom.Drawing.LayerFilter Input { get; init; }
+        public XenoAtom.Drawing.LightSource Light { get; }
+        public double Strength { get; init; }
+        public double SurfaceScale { get; init; }
+    }
+    public enum SubpixelOrder
+    {
+        None = 0,
+        Rgb = 1,
+        Bgr = 2,
+    }
+    public readonly struct SurfaceOptions : System.IEquatable<XenoAtom.Drawing.SurfaceOptions>
+    {
+        public XenoAtom.Drawing.BlendSpace BlendSpace { get; init; }
+        public bool IsFloat16 { get; init; }
+        public bool IsOpaque { get; init; }
+    }
+    public readonly struct SurfaceRead : System.IDisposable
+    {
+        public XenoAtom.Drawing.BitmapAlpha Alpha { get; }
+        public XenoAtom.Drawing.BitmapFormat Format { get; }
+        public bool IsCompleted { get; }
+        public XenoAtom.Drawing.Size32 Size { get; }
+        public void CopyTo(System.Span<byte> pixels) { }
+        public void CopyTo(System.Span<byte> pixels, int stride) { }
+        public void Dispose() { }
+    }
+    public sealed class SurfaceSnapshot : XenoAtom.Drawing.ImageSource, System.IDisposable
+    {
+        public override XenoAtom.Drawing.Size32 Size { get; }
+        public void Dispose() { }
+    }
+    [System.Diagnostics.DebuggerDisplay("{Center}, {StartAngle} to {EndAngle}, {Stops.Length} stops")]
+    public sealed class SweepGradient : XenoAtom.Drawing.Gradient
+    {
+        public SweepGradient(XenoAtom.Drawing.PointF64 center, System.ReadOnlySpan<XenoAtom.Drawing.GradientStop> stops) { }
+        public SweepGradient(XenoAtom.Drawing.PointF64 center, double startAngle, System.ReadOnlySpan<XenoAtom.Drawing.GradientStop> stops) { }
+        public SweepGradient(XenoAtom.Drawing.PointF64 center, double startAngle, double endAngle, System.ReadOnlySpan<XenoAtom.Drawing.GradientStop> stops) { }
+        public XenoAtom.Drawing.PointF64 Center { get; }
+        public double EndAngle { get; }
+        public double StartAngle { get; }
+    }
+    [System.Diagnostics.DebuggerDisplay("Tile")]
+    public sealed class TileFilter : XenoAtom.Drawing.LayerFilter
+    {
+        public TileFilter() { }
+        public XenoAtom.Drawing.LayerFilter Input { get; init; }
+    }
+    public sealed class VideoConverter
+    {
+        public VideoConverter(XenoAtom.Drawing.Size32 size, in XenoAtom.Drawing.VideoFormat format) { }
+        public VideoConverter(XenoAtom.Drawing.Size32 planeSize, XenoAtom.Drawing.Rect32 visibleArea, in XenoAtom.Drawing.VideoFormat format) { }
+        public XenoAtom.Drawing.VideoFormat Format { get; }
+        public XenoAtom.Drawing.Size32 PlaneSize { get; }
+        public XenoAtom.Drawing.Size32 Size { get; }
+        public XenoAtom.Drawing.Rect32 VisibleArea { get; }
+        public void Convert(in XenoAtom.Drawing.VideoPlanes planes, XenoAtom.Drawing.BitmapSpan target) { }
+        public void Convert(in XenoAtom.Drawing.VideoPlanes planes, XenoAtom.Drawing.WritableBitmap target) { }
+    }
+    public readonly struct VideoFormat : System.IEquatable<XenoAtom.Drawing.VideoFormat>
+    {
+        public int BitDepth { get; init; }
+        public XenoAtom.Drawing.BitmapFormat BitmapFormat { get; }
+        public XenoAtom.Drawing.ChromaPosition ChromaPosition { get; init; }
+        public double? EffectivePeakLuminance { get; }
+        public bool IsFullRange { get; init; }
+        public XenoAtom.Drawing.VideoMatrix Matrix { get; init; }
+        public double? PeakLuminance { get; init; }
+        public XenoAtom.Drawing.ColorProfile Profile { get; init; }
+        public XenoAtom.Drawing.ChromaSubsampling Subsampling { get; init; }
+        public bool UsesUpperBits { get; init; }
+        public XenoAtom.Drawing.Size32 GetChromaSize(XenoAtom.Drawing.Size32 size) { }
+    }
+    public enum VideoMatrix : byte
+    {
+        Bt709 = 0,
+        Bt601 = 1,
+        Bt2020 = 2,
+        Identity = 3,
+    }
+    public readonly ref struct VideoPlanes
+    {
+        public VideoPlanes(System.ReadOnlySpan<byte> y, int strideY, System.ReadOnlySpan<byte> uv, int strideUV) { }
+        public VideoPlanes(System.ReadOnlySpan<byte> y, int strideY, System.ReadOnlySpan<byte> u, int strideU, System.ReadOnlySpan<byte> v, int strideV) { }
+        public System.ReadOnlySpan<byte> Alpha { get; init; }
+        public bool HasPairs { get; }
+        public int StrideAlpha { get; init; }
+        public int StrideU { get; }
+        public int StrideV { get; }
+        public int StrideY { get; }
+        public System.ReadOnlySpan<byte> U { get; }
+        public System.ReadOnlySpan<byte> V { get; }
+        public System.ReadOnlySpan<byte> Y { get; }
+    }
+    public readonly struct VisibleImage : System.IEquatable<XenoAtom.Drawing.VisibleImage>
+    {
+        public XenoAtom.Drawing.ImageSource Image { get; }
+        public XenoAtom.Drawing.SizeF64 Size { get; }
+    }
+    public sealed class VisibleImages
+    {
+        public VisibleImages() { }
+        public bool IsComplete { get; }
+        public System.ReadOnlySpan<XenoAtom.Drawing.VisibleImage> Items { get; }
+        public void Clear() { }
+        public void Update(XenoAtom.Drawing.Picture picture, XenoAtom.Drawing.Rect32 viewport) { }
+        public void Update(XenoAtom.Drawing.PictureRecorder recorder, XenoAtom.Drawing.Rect32 viewport) { }
+        public void Update(XenoAtom.Drawing.Picture picture, XenoAtom.Drawing.Rect32 viewport, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public void Update(XenoAtom.Drawing.PictureRecorder recorder, XenoAtom.Drawing.Rect32 viewport, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("{Width} × {Height}, {Format}, {Alpha}")]
+    public sealed class WritableBitmap : XenoAtom.Drawing.ImageSource
+    {
+        public WritableBitmap(XenoAtom.Drawing.Bitmap bitmap) { }
+        public WritableBitmap(XenoAtom.Drawing.Size32 size, XenoAtom.Drawing.BitmapFormat format, XenoAtom.Drawing.BitmapAlpha alpha) { }
+        public XenoAtom.Drawing.BitmapAlpha Alpha { get; }
+        public XenoAtom.Drawing.BitmapFormat Format { get; }
+        public int Height { get; }
+        public double? PeakLuminance { get; init; }
+        public long Revision { get; }
+        public override XenoAtom.Drawing.Size32 Size { get; }
+        public int Stride { get; }
+        public int Width { get; }
+        public XenoAtom.Drawing.WritableBitmap.Reader LockRead() { }
+        public XenoAtom.Drawing.WritableBitmap.Writer LockWrite() { }
+        public XenoAtom.Drawing.WritableBitmap.Writer LockWrite(XenoAtom.Drawing.Rect32 area) { }
+        public XenoAtom.Drawing.Bitmap Snapshot() { }
+        public XenoAtom.Drawing.Bitmap ToBitmap() { }
+        public override string ToString() { }
+        public void Write(XenoAtom.Drawing.Rect32 area, System.ReadOnlySpan<byte> pixels, int stride) { }
+        public ref struct Reader : System.IDisposable
+        {
+            public System.ReadOnlySpan<byte> Pixels { get; }
+            public long Revision { get; }
+            public void Dispose() { }
+            public XenoAtom.Drawing.Rect32 GetChangesSince(long revision) { }
+            public System.ReadOnlySpan<byte> GetRow(int y) { }
+        }
+        public ref struct Writer : System.IDisposable
+        {
+            public XenoAtom.Drawing.Rect32 Area { get; }
+            public void Dispose() { }
+            public System.Span<byte> GetRow(int y) { }
+        }
+    }
+}

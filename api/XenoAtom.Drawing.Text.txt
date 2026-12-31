@@ -1,603 +1,728 @@
-// What others can use of XenoAtom.Drawing.Text
-//
-// doc/development.md, "The public API", says how this file is written. A test compares it with the code.
-//
-// record A(...)  The parameters are properties too, and the members that the compiler writes are there.
-// Not here:      what is public without the word "public", and an override that changes nothing for a caller.
-
 namespace XenoAtom.Drawing.Text
-
-enum EmojiLook { Automatic, Text, Emoji }
-
-sealed class Font : IEquatable<Font>
-  Font(FontFace face, double size)
-  Font(FontFace face, double size, in FontOptions options)
-  FontFace Face { get; }
-  GlyphSource GlyphSource { get; }
-  FontMetrics Metrics { get; }
-  FontOptions Options { get; }
-  double Size { get; }
-  FontStyle Style { get; }
-  FontVerticalMetrics VerticalMetrics { get; }
-  bool Equals([NotNullWhen(true)] Font? other)
-  override bool Equals([NotNullWhen(true)] object? obj)
-  double GetBaseline(FontBaseline baseline, UnicodeScript script)
-  override string ToString()
-  static bool TryGetFont(GlyphSource source, [NotNullWhen(true)] out Font? font)
-  Font WithPalette(int palette)
-  Font WithSize(double size)
-  static bool operator ==(Font? left, Font? right)
-  static bool operator !=(Font? left, Font? right)
-
-sealed class FontAxis // only the library creates one
-  double Default { get; }
-  bool IsHidden { get; }
-  double Maximum { get; }
-  double Minimum { get; }
-  string Name { get; }
-  OpenTypeTag Tag { get; }
-  override string ToString()
-
-enum FontBaseline
-  Alphabetic
-  Hanging
-  Mathematical
-  IdeographicBottom
-  IdeographicCenter
-  IdeographicTop
-  IdeographicInkBottom
-  IdeographicInkTop
-
-sealed class FontCollection // only the library creates one
-  static FontCollection Empty { get; }
-  static FontCollection System { get; }
-  static FontCollection Combine(params ReadOnlySpan<FontCollection> collections)
-  static FontCollection FromFaces(params ReadOnlySpan<FontFace> faces)
-  static FontCollection FromFolder(string path)
-  string[] GetFamilyNames()
-  Font GetFont(string family, double size)
-  Font GetFont(string family, double size, FontStyle style)
-  bool TryGetFallback(ReadOnlySpan<char> text, double size, FontStyle style, string? language, EmojiLook look, [NotNullWhen(true)] out Font? font, out int length)
-  bool TryGetFallback(ReadOnlySpan<char> text, double size, FontStyle style, string? language, [NotNullWhen(true)] out Font? font, out int length)
-  bool TryGetFont(string family, double size, FontStyle style, [NotNullWhen(true)] out Font? font)
-  bool TryGetFont(string family, double size, [NotNullWhen(true)] out Font? font)
-
-sealed class FontFace // only the library creates one
-  ReadOnlySpan<FontAxis> Axes { get; }
-  int DataLength { get; }
-  int FaceCount { get; }
-  int FaceIndex { get; }
-  string FamilyName { get; }
-  string FullName { get; }
-  int GlyphCount { get; }
-  bool HasColorGlyphs { get; }
-  ReadOnlySpan<FontPalette> Palettes { get; }
-  string PostScriptName { get; }
-  FontStyle Style { get; }
-  string StyleName { get; }
-  FontStyleRange StyleRange { get; }
-  int UnitsPerEm { get; }
-  void CopyDataTo(Span<byte> destination)
-  FontVariation[] GetVariations(FontStyle style)
-  bool HasCharacter(int codePoint)
-  bool HasCharacter(int codePoint, int variationSelector)
-  static FontFace Load(ReadOnlyMemory<byte> data)
-  static FontFace Load(ReadOnlyMemory<byte> data, int index)
-  static FontFace Load(ReadOnlyMemory<byte> data, int index, FontLoadOptions options)
-  static FontFace Load(Stream stream)
-  static FontFace Load(Stream stream, int index)
-  static FontFace Load(Stream stream, int index, FontLoadOptions options)
-  static FontFace Load(string path)
-  static FontFace Load(string path, int index)
-  static FontFace Load(string path, int index, FontLoadOptions options)
-  byte[] ReadTable(OpenTypeTag tag)
-  override string ToString()
-  static bool TryLoad(ReadOnlyMemory<byte> data, [NotNullWhen(true)] out FontFace? face)
-  static bool TryLoad(ReadOnlyMemory<byte> data, int index, FontLoadOptions options, [NotNullWhen(true)] out FontFace? face)
-  static bool TryLoad(ReadOnlyMemory<byte> data, int index, [NotNullWhen(true)] out FontFace? face)
-
-readonly struct FontFeature : IEquatable<FontFeature>
-  FontFeature(OpenTypeTag tag, int value)
-  FontFeature(string tag)
-  FontFeature(string tag, int value)
-  OpenTypeTag Tag { get; }
-  int Value { get; }
-  bool Equals(FontFeature other)
-  override string ToString()
-  static bool operator ==(FontFeature left, FontFeature right)
-  static bool operator !=(FontFeature left, FontFeature right)
-
-sealed class FontLoadOptions
-  FontLoadOptions()
-  static FontLoadOptions Default { get; }
-  long MaxUnpackedBytes { get; init; }
-
-readonly record struct FontMetrics
-  double Ascent { get; }
-  double CapHeight { get; }
-  double Descent { get; }
-  double LineGap { get; }
-  double LineHeight { get; }
-  double StrikethroughPosition { get; }
-  double StrikethroughThickness { get; }
-  double SubscriptPosition { get; }
-  double SubscriptSize { get; }
-  double SuperscriptPosition { get; }
-  double SuperscriptSize { get; }
-  double UnderlinePosition { get; }
-  double UnderlineThickness { get; }
-  double XHeight { get; }
-
-readonly struct FontOptions : IEquatable<FontOptions>
-  double? AscentOverrideEm { get; init; }
-  double? DescentOverrideEm { get; init; }
-  ReadOnlySpan<FontFeature> Features { get; init; }
-  double? LineGapOverrideEm { get; init; }
-  int Palette { get; init; }
-  ReadOnlySpan<FontPaletteColor> PaletteColors { get; init; }
-  double SyntheticBoldEm { get; init; }
-  double SyntheticSlantDegrees { get; init; }
-  ReadOnlySpan<FontVariation> Variations { get; init; }
-  bool Equals(FontOptions other)
-  override string ToString()
-  static bool operator ==(in FontOptions left, in FontOptions right)
-  static bool operator !=(in FontOptions left, in FontOptions right)
-
-sealed class FontPalette // only the library creates one
-  ReadOnlySpan<Color> Colors { get; }
-  bool IsForDarkBackground { get; }
-  bool IsForLightBackground { get; }
-  string Name { get; }
-  override string ToString()
-
-readonly record struct FontPaletteColor
-  FontPaletteColor(int index, Color color)
-  Color Color { get; }
-  int Index { get; }
-  override string ToString()
-
-enum FontSlant { Upright, Italic, Oblique }
-
-readonly struct FontStyle : IEquatable<FontStyle>
-  FontStyle(FontWeight weight)
-  FontStyle(FontWeight weight, FontSlant slant)
-  FontStyle(FontWeight weight, FontSlant slant, double widthPercent)
-  double ObliqueDegrees { get; }
-  FontSlant Slant { get; }
-  FontWeight Weight { get; }
-  double WidthPercent { get; }
-  static FontStyle CreateOblique(FontWeight weight, double degrees)
-  static FontStyle CreateOblique(FontWeight weight, double degrees, double widthPercent)
-  bool Equals(FontStyle other)
-  override string ToString()
-  static bool operator ==(FontStyle left, FontStyle right)
-  static bool operator !=(FontStyle left, FontStyle right)
-
-readonly struct FontStyleRange : IEquatable<FontStyleRange>
-  FontStyleRange(FontStyle from, FontStyle to)
-  FontStyleRange(FontStyle style)
-  FontStyle From { get; }
-  bool HasItalic { get; }
-  FontStyle To { get; }
-  bool Equals(FontStyleRange other)
-  static int FindBest(ReadOnlySpan<FontStyleRange> styles, FontStyle wanted)
-  (double BoldEm, double SlantDegrees) GetSynthesis(FontStyle wanted)
-  override string ToString()
-  static bool operator ==(in FontStyleRange left, in FontStyleRange right)
-  static bool operator !=(in FontStyleRange left, in FontStyleRange right)
-
-readonly struct FontVariation : IEquatable<FontVariation>
-  FontVariation(OpenTypeTag tag, double value)
-  FontVariation(string tag, double value)
-  OpenTypeTag Tag { get; }
-  double Value { get; }
-  bool Equals(FontVariation other)
-  override string ToString()
-  static bool operator ==(FontVariation left, FontVariation right)
-  static bool operator !=(FontVariation left, FontVariation right)
-
-readonly record struct FontVerticalMetrics
-  double Ascent { get; }
-  double Descent { get; }
-  double LineGap { get; }
-  double LineHeight { get; }
-
-enum FontWeight
-  Thin = 100
-  ExtraLight = 200
-  Light = 300
-  Regular = 400
-  Medium = 500
-  SemiBold = 600
-  Bold = 700
-  ExtraBold = 800
-  Black = 900
-
-interface IWordSegmenter
-  bool TryFindWords(ReadOnlySpan<char> text, UnicodeScript script, string? language, Span<bool> isWordStart)
-
-readonly record struct InlineBox
-  RectF64 Bounds { get; }
-  int Index { get; }
-
-readonly record struct LineBreakOptions
-  string? Language { get; init; }
-  IWordSegmenter? Segmenter { get; init; }
-  LineBreakStrictness Strictness { get; init; }
-  WordBreakMode WordBreak { get; init; }
-
-readonly record struct LineBreakPart(TextRange Range, LineBreakOptions Options)
-
-enum LineBreakStrictness { Default, Loose, Normal, Strict, Anywhere }
-
-readonly struct OpenTypeTag : IEquatable<OpenTypeTag>
-  OpenTypeTag(string text)
-  uint Value { get; }
-  bool Equals(OpenTypeTag other)
-  static OpenTypeTag Parse(ReadOnlySpan<char> text)
-  override string ToString()
-  static bool TryParse(ReadOnlySpan<char> text, out OpenTypeTag tag)
-  static bool operator ==(OpenTypeTag left, OpenTypeTag right)
-  static bool operator !=(OpenTypeTag left, OpenTypeTag right)
-
-sealed class ReusableTextLayout : TextLayoutBase
-  ReusableTextLayout()
-
-readonly struct ShapedText : IEquatable<ShapedText>
-  double Advance { get; }
-  Font Font { get; }
-  int GlyphCount { get; }
-  bool HasMissingGlyphs { get; }
-  bool IsRightToLeft { get; }
-  bool IsVertical { get; }
-  TextRange Range { get; }
-  bool CanCutAt(int index)
-  void CopyAdvances(Span<double> advances)
-  void CopyClusters(Span<TextRange> clusters)
-  void CopyGlyphs(PointF64 origin, ReadOnlySpan<double> advances, Span<uint> glyphs, Span<PointF64> positions)
-  void CopyGlyphs(PointF64 origin, ReadOnlySpan<double> advances, Span<uint> glyphs, Span<PointF64> positions, Span<GlyphRotation> rotations)
-  void CopyGlyphs(PointF64 origin, Span<uint> glyphs, Span<PointF64> positions)
-  void CopyGlyphs(PointF64 origin, Span<uint> glyphs, Span<PointF64> positions, Span<GlyphRotation> rotations)
-  GlyphRun CreateRun(PointF64 origin)
-  GlyphRun CreateRun(PointF64 origin, ReadOnlySpan<double> advances)
-  bool Equals(ShapedText other)
-  double GetAdvance(TextRange part)
-  (int Start, int Count) GetGlyphs(TextRange part)
-  double GetOffset(int index)
-  override string ToString()
-  bool TryFindMissing(int start, out TextRange missing)
-  static bool operator ==(in ShapedText left, in ShapedText right)
-  static bool operator !=(in ShapedText left, in ShapedText right)
-
-readonly record struct ShapingOptions
-  TextDirection Direction { get; init; }
-  bool IsVertical { get; init; }
-  string? Language { get; init; }
-  UnicodeScript? Script { get; init; }
-
-enum TextAlignment { Start, End, Left, Right, Center, Justify }
-
-static class TextAnalysis
-  static void ApplyLineRules(ReadOnlySpan<char> line, TextDirection direction, Span<byte> levels)
-  static void GetBoundaries(ReadOnlySpan<char> text, TextBoundaries kinds, ReadOnlySpan<LineBreakPart> parts, Span<TextBoundaries> boundaries)
-  static void GetBoundaries(ReadOnlySpan<char> text, TextBoundaries kinds, Span<TextBoundaries> boundaries)
-  static void GetBoundaries(ReadOnlySpan<char> text, TextBoundaries kinds, in LineBreakOptions options, Span<TextBoundaries> boundaries)
-  static TextDirection GetDirection(ReadOnlySpan<char> paragraph)
-  static TextDirection GetDirection(byte level)
-  static void GetLevels(ReadOnlySpan<char> text, TextDirection direction, Span<byte> levels)
-  static void GetScripts(ReadOnlySpan<char> text, Span<UnicodeScript> scripts)
-  static void GetUprights(ReadOnlySpan<char> text, Span<bool> isUpright)
-  static void GetVisualOrder(ReadOnlySpan<byte> levels, Span<int> order)
-  static bool IsEmoji(ReadOnlySpan<char> character)
-
-[Flags] enum TextBoundaries : byte { None, Character, Word, Line = 4, MandatoryLine = 8, Sentence = 16 }
-
-readonly record struct TextDecorationLine
-  RectF64 Bounds { get; }
-  Color Color { get; }
-
-[Flags] enum TextDecorations { None, Underline, Strikethrough }
-
-enum TextDirection { Automatic, LeftToRight, RightToLeft }
-
-readonly record struct TextFeature(FontFeature Feature, TextRange Range)
-
-readonly record struct TextHit
-  TextRange Character { get; }
-  bool IsInside { get; }
-  TextPosition Position { get; }
-
-sealed class TextLayout : TextLayoutBase // only the library creates one
-  ReadOnlySpan<TextRun> Runs { get; }
-  string Text { get; }
-  static TextLayout Create(ReadOnlySpan<char> text, TextStyle style)
-  static TextLayout Create(ReadOnlySpan<char> text, TextStyle style, TextLayoutOptions options)
-
-abstract class TextLayoutBase // only the library derives from it
-  ReadOnlySpan<TextDecorationLine> Decorations { get; }
-  double Height { get; }
-  ReadOnlySpan<InlineBox> InlineBoxes { get; }
-  bool IsTruncated { get; }
-  ReadOnlySpan<TextLine> Lines { get; }
-  ReadOnlySpan<char> Text { get; }
-  double Width { get; }
-  abstract void AddOutline(PathBuilder builder)
-  void Draw(ITextTarget target, PointF64 position)
-  void Draw(ITextTarget target, PointF64 position, Color color)
-  abstract void Draw(ITextTarget target, in Matrix3x2F64 transform)
-  abstract void Draw(ITextTarget target, in Matrix3x2F64 transform, Color color)
-  RectF64 GetCaret(TextPosition position)
-  RectF64 GetCaret(TextPosition position, double width)
-  TextRange GetCharacter(int index)
-  int GetLineIndex(TextPosition position)
-  TextPosition GetPositionLeftOf(TextPosition position)
-  TextPosition GetPositionRightOf(TextPosition position)
-  RectF64[] GetSelection(TextRange range)
-  int GetSelection(TextRange range, Span<RectF64> destination)
-  TextRange GetWord(int index)
-  TextHit HitTest(PointF64 point)
-
-sealed class TextLayoutBuilder : IDisposable
-  TextLayoutBuilder()
-  TextLayoutBuilder(FontCollection fallback)
-  TextLayoutBuilder(FontCollection fallback, long cacheBudget)
-  TextLayoutBuilder(long cacheBudget)
-  int Length { get; }
-  TextLayoutBuilder Append(ReadOnlySpan<char> text, TextStyle style)
-  TextLayoutBuilder AppendInlineBox(SizeF64 size, double baseline, TextStyle style)
-  TextLayout Build()
-  void Build(ReusableTextLayout layout)
-  [OverloadResolutionPriority(1)] TextLayout Build(TextLayoutOptions options)
-  void Build(TextLayoutOptions options, ReusableTextLayout layout)
-  TextLayoutBuilder Clear()
-  void Dispose()
-  SizeF64 Measure()
-  SizeF64 Measure(TextLayoutOptions options)
-
-sealed record TextLayoutOptions
-  TextLayoutOptions()
-  TextAlignment Alignment { get; init; }
-  static TextLayoutOptions Default { get; }
-  TextDirection Direction { get; init; }
-  string? Ellipsis { get; init; }
-  bool IncludeTextInGlyphs { get; init; }
-  double LineHeight { get; init; }
-  int MaxLines { get; init; }
-  double MaxWidth { get; init; }
-  IWordSegmenter? Segmenter { get; init; }
-  double TabWidth { get; init; }
-  TextWrapping Wrapping { get; init; }
-
-readonly record struct TextLine
-  double Baseline { get; }
-  RectF64 Bounds { get; }
-  int ContentEnd { get; }
-  int FirstRun { get; }
-  bool HasEllipsis { get; }
-  double Height { get; }
-  bool IsRightToLeft { get; }
-  double Left { get; }
-  TextRange Range { get; }
-  int RunCount { get; }
-  int ShownEnd { get; }
-  double Top { get; }
-  double Width { get; }
-
-readonly record struct TextPosition(int Index)
-  bool IsAfterPrevious { get; init; }
-
-readonly record struct TextRun
-  Font Font { get; }
-  GlyphRun? Glyphs { get; }
-  bool IsRightToLeft { get; }
-  double Left { get; }
-  TextRange Range { get; }
-  TextStyle Style { get; }
-  double Width { get; }
-
-sealed class TextShaper : IDisposable
-  TextShaper()
-  TextShaper(long cacheBudget)
-  void Clear()
-  ShapedText Cut(in ShapedText text, TextRange part)
-  void Dispose()
-  ShapedText Shape(ReadOnlySpan<char> paragraph, TextRange range, Font font, in ShapingOptions options)
-  ShapedText Shape(ReadOnlySpan<char> paragraph, TextRange range, Font font, in ShapingOptions options, ReadOnlySpan<TextFeature> features)
-
-sealed record TextStyle
-  TextStyle(Font font)
-  TextStyle(Font font, Color color)
-  Color Color { get; init; }
-  TextDecorations Decorations { get; init; }
-  Font Font { get; init; }
-  string? Language { get; init; }
-  double LetterSpacing { get; init; }
-  double WordSpacing { get; init; }
-
-enum TextWrapping { Wrap, WrapWholeWords, NoWrap }
-
-enum UnicodeScript : byte
-  Common
-  Inherited
-  Unknown
-  Adlam
-  Ahom
-  AnatolianHieroglyphs
-  Arabic
-  Armenian
-  Avestan
-  Balinese
-  Bamum
-  BassaVah
-  Batak
-  Bengali
-  BeriaErfe
-  Bhaiksuki
-  Bopomofo
-  Brahmi
-  Braille
-  Buginese
-  Buhid
-  CanadianAboriginal
-  Carian
-  CaucasianAlbanian
-  Chakma
-  Cham
-  Cherokee
-  Chorasmian
-  Coptic
-  Cuneiform
-  Cypriot
-  CyproMinoan
-  Cyrillic
-  Deseret
-  Devanagari
-  DivesAkuru
-  Dogra
-  Duployan
-  EgyptianHieroglyphs
-  Elbasan
-  Elymaic
-  Ethiopic
-  Garay
-  Georgian
-  Glagolitic
-  Gothic
-  Grantha
-  Greek
-  Gujarati
-  GunjalaGondi
-  Gurmukhi
-  GurungKhema
-  Han
-  Hangul
-  HanifiRohingya
-  Hanunoo
-  Hatran
-  Hebrew
-  Hiragana
-  ImperialAramaic
-  InscriptionalPahlavi
-  InscriptionalParthian
-  Javanese
-  Jurchen
-  Kaithi
-  Kannada
-  Katakana
-  Kawi
-  KayahLi
-  Kharoshthi
-  KhitanSmallScript
-  Khmer
-  Khojki
-  Khudawadi
-  KiratRai
-  Lao
-  Latin
-  Lepcha
-  Limbu
-  LinearA
-  LinearB
-  Lisu
-  Lycian
-  Lydian
-  Mahajani
-  Makasar
-  Malayalam
-  Mandaic
-  Manichaean
-  Marchen
-  MasaramGondi
-  Medefaidrin
-  MeeteiMayek
-  MendeKikakui
-  MeroiticCursive
-  MeroiticHieroglyphs
-  Miao
-  Modi
-  Mongolian
-  Mro
-  Multani
-  Myanmar
-  Nabataean
-  NagMundari
-  Nandinagari
-  NewTaiLue
-  Newa
-  Nko
-  Nushu
-  NyiakengPuachueHmong
-  Ogham
-  OlChiki
-  OlOnal
-  OldHungarian
-  OldItalic
-  OldNorthArabian
-  OldPermic
-  OldPersian
-  OldSogdian
-  OldSouthArabian
-  OldTurkic
-  OldUyghur
-  Oriya
-  Osage
-  Osmanya
-  PahawhHmong
-  Palmyrene
-  PauCinHau
-  PhagsPa
-  Phoenician
-  ProtoCuneiform
-  PsalterPahlavi
-  Rejang
-  Runic
-  Samaritan
-  Saurashtra
-  Seal
-  Sharada
-  Shavian
-  Siddham
-  Sidetic
-  SignWriting
-  Sinhala
-  Sogdian
-  SoraSompeng
-  Soyombo
-  Sundanese
-  Sunuwar
-  SylotiNagri
-  Syriac
-  Tagalog
-  Tagbanwa
-  TaiLe
-  TaiTham
-  TaiViet
-  TaiYo
-  Takri
-  Tamil
-  Tangsa
-  Tangut
-  Telugu
-  Thaana
-  Thai
-  Tibetan
-  Tifinagh
-  Tirhuta
-  Todhri
-  TolongSiki
-  Toto
-  TuluTigalari
-  Ugaritic
-  Vai
-  Vithkuqi
-  Wancho
-  WarangCiti
-  Yezidi
-  Yi
-  ZanabazarSquare
-
-enum WordBreakMode { Normal, BreakAll, KeepAll }
-
-// Types of other packages in this API
-//   XenoAtom.Drawing.Primitives: Color, GlyphRotation, GlyphRun, GlyphSource, ITextTarget, Matrix3x2F64, PathBuilder, PointF64, RectF64,
-//     SizeF64, TextRange
+{
+    public enum EmojiLook
+    {
+        Automatic = 0,
+        Text = 1,
+        Emoji = 2,
+    }
+    [System.Diagnostics.DebuggerDisplay("{ToString(),nq}")]
+    public sealed class Font : System.IEquatable<XenoAtom.Drawing.Text.Font>
+    {
+        public Font(XenoAtom.Drawing.Text.FontFace face, double size) { }
+        public Font(XenoAtom.Drawing.Text.FontFace face, double size, in XenoAtom.Drawing.Text.FontOptions options) { }
+        public XenoAtom.Drawing.Text.FontFace Face { get; }
+        public XenoAtom.Drawing.GlyphSource GlyphSource { get; }
+        public XenoAtom.Drawing.Text.FontMetrics Metrics { get; }
+        public XenoAtom.Drawing.Text.FontOptions Options { get; }
+        public double Size { get; }
+        public XenoAtom.Drawing.Text.FontStyle Style { get; }
+        public XenoAtom.Drawing.Text.FontVerticalMetrics VerticalMetrics { get; }
+        public bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] XenoAtom.Drawing.Text.Font? other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public double GetBaseline(XenoAtom.Drawing.Text.FontBaseline baseline, XenoAtom.Drawing.Text.UnicodeScript script) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public XenoAtom.Drawing.Text.Font WithPalette(int palette) { }
+        public XenoAtom.Drawing.Text.Font WithSize(double size) { }
+        public static bool TryGetFont(XenoAtom.Drawing.GlyphSource source, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Text.Font? font) { }
+        public static bool operator !=(XenoAtom.Drawing.Text.Font? left, XenoAtom.Drawing.Text.Font? right) { }
+        public static bool operator ==(XenoAtom.Drawing.Text.Font? left, XenoAtom.Drawing.Text.Font? right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("{ToString(),nq}")]
+    public sealed class FontAxis
+    {
+        public double Default { get; }
+        public bool IsHidden { get; }
+        public double Maximum { get; }
+        public double Minimum { get; }
+        public string Name { get; }
+        public XenoAtom.Drawing.Text.OpenTypeTag Tag { get; }
+        public override string ToString() { }
+    }
+    public enum FontBaseline
+    {
+        Alphabetic = 0,
+        Hanging = 1,
+        Mathematical = 2,
+        IdeographicBottom = 3,
+        IdeographicCenter = 4,
+        IdeographicTop = 5,
+        IdeographicInkBottom = 6,
+        IdeographicInkTop = 7,
+    }
+    public sealed class FontCollection
+    {
+        public static XenoAtom.Drawing.Text.FontCollection Empty { get; }
+        public static XenoAtom.Drawing.Text.FontCollection System { get; }
+        public string[] GetFamilyNames() { }
+        public XenoAtom.Drawing.Text.Font GetFont(string family, double size) { }
+        public XenoAtom.Drawing.Text.Font GetFont(string family, double size, XenoAtom.Drawing.Text.FontStyle style) { }
+        public bool TryGetFallback(System.ReadOnlySpan<char> text, double size, XenoAtom.Drawing.Text.FontStyle style, string? language, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Text.Font? font, out int length) { }
+        public bool TryGetFallback(System.ReadOnlySpan<char> text, double size, XenoAtom.Drawing.Text.FontStyle style, string? language, XenoAtom.Drawing.Text.EmojiLook look, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Text.Font? font, out int length) { }
+        public bool TryGetFont(string family, double size, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Text.Font? font) { }
+        public bool TryGetFont(string family, double size, XenoAtom.Drawing.Text.FontStyle style, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Text.Font? font) { }
+        public static XenoAtom.Drawing.Text.FontCollection Combine([System.Runtime.CompilerServices.ParamCollection] [System.Runtime.CompilerServices.ScopedRef] System.ReadOnlySpan<XenoAtom.Drawing.Text.FontCollection> collections) { }
+        public static XenoAtom.Drawing.Text.FontCollection FromFaces([System.Runtime.CompilerServices.ParamCollection] [System.Runtime.CompilerServices.ScopedRef] System.ReadOnlySpan<XenoAtom.Drawing.Text.FontFace> faces) { }
+        public static XenoAtom.Drawing.Text.FontCollection FromFolder(string path) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("{FullName,nq}")]
+    public sealed class FontFace
+    {
+        public System.ReadOnlySpan<XenoAtom.Drawing.Text.FontAxis> Axes { get; }
+        public int DataLength { get; }
+        public int FaceCount { get; }
+        public int FaceIndex { get; }
+        public string FamilyName { get; }
+        public string FullName { get; }
+        public int GlyphCount { get; }
+        public bool HasColorGlyphs { get; }
+        public System.ReadOnlySpan<XenoAtom.Drawing.Text.FontPalette> Palettes { get; }
+        public string PostScriptName { get; }
+        public XenoAtom.Drawing.Text.FontStyle Style { get; }
+        public string StyleName { get; }
+        public XenoAtom.Drawing.Text.FontStyleRange StyleRange { get; }
+        public int UnitsPerEm { get; }
+        public void CopyDataTo(System.Span<byte> destination) { }
+        protected override void Finalize() { }
+        public XenoAtom.Drawing.Text.FontVariation[] GetVariations(XenoAtom.Drawing.Text.FontStyle style) { }
+        public bool HasCharacter(int codePoint) { }
+        public bool HasCharacter(int codePoint, int variationSelector) { }
+        public byte[] ReadTable(XenoAtom.Drawing.Text.OpenTypeTag tag) { }
+        public override string ToString() { }
+        public static XenoAtom.Drawing.Text.FontFace Load(System.IO.Stream stream) { }
+        public static XenoAtom.Drawing.Text.FontFace Load(System.ReadOnlyMemory<byte> data) { }
+        public static XenoAtom.Drawing.Text.FontFace Load(string path) { }
+        public static XenoAtom.Drawing.Text.FontFace Load(System.IO.Stream stream, int index) { }
+        public static XenoAtom.Drawing.Text.FontFace Load(System.ReadOnlyMemory<byte> data, int index) { }
+        public static XenoAtom.Drawing.Text.FontFace Load(string path, int index) { }
+        public static XenoAtom.Drawing.Text.FontFace Load(System.IO.Stream stream, int index, XenoAtom.Drawing.Text.FontLoadOptions options) { }
+        public static XenoAtom.Drawing.Text.FontFace Load(System.ReadOnlyMemory<byte> data, int index, XenoAtom.Drawing.Text.FontLoadOptions options) { }
+        public static XenoAtom.Drawing.Text.FontFace Load(string path, int index, XenoAtom.Drawing.Text.FontLoadOptions options) { }
+        public static bool TryLoad(System.ReadOnlyMemory<byte> data, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Text.FontFace? face) { }
+        public static bool TryLoad(System.ReadOnlyMemory<byte> data, int index, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Text.FontFace? face) { }
+        public static bool TryLoad(System.ReadOnlyMemory<byte> data, int index, XenoAtom.Drawing.Text.FontLoadOptions options, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Text.FontFace? face) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("{ToString(),nq}")]
+    public readonly struct FontFeature : System.IEquatable<XenoAtom.Drawing.Text.FontFeature>
+    {
+        public FontFeature(string tag) { }
+        public FontFeature(XenoAtom.Drawing.Text.OpenTypeTag tag, int value) { }
+        public FontFeature(string tag, int value) { }
+        public XenoAtom.Drawing.Text.OpenTypeTag Tag { get; }
+        public int Value { get; }
+        public bool Equals(XenoAtom.Drawing.Text.FontFeature other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public static bool operator !=(XenoAtom.Drawing.Text.FontFeature left, XenoAtom.Drawing.Text.FontFeature right) { }
+        public static bool operator ==(XenoAtom.Drawing.Text.FontFeature left, XenoAtom.Drawing.Text.FontFeature right) { }
+    }
+    public sealed class FontLoadOptions
+    {
+        public FontLoadOptions() { }
+        public long MaxUnpackedBytes { get; init; }
+        public static XenoAtom.Drawing.Text.FontLoadOptions Default { get; }
+    }
+    public readonly struct FontMetrics : System.IEquatable<XenoAtom.Drawing.Text.FontMetrics>
+    {
+        public double Ascent { get; }
+        public double CapHeight { get; }
+        public double Descent { get; }
+        public double LineGap { get; }
+        public double LineHeight { get; }
+        public double StrikethroughPosition { get; }
+        public double StrikethroughThickness { get; }
+        public double SubscriptPosition { get; }
+        public double SubscriptSize { get; }
+        public double SuperscriptPosition { get; }
+        public double SuperscriptSize { get; }
+        public double UnderlinePosition { get; }
+        public double UnderlineThickness { get; }
+        public double XHeight { get; }
+    }
+    [System.Diagnostics.DebuggerDisplay("{ToString(),nq}")]
+    public readonly struct FontOptions : System.IEquatable<XenoAtom.Drawing.Text.FontOptions>
+    {
+        public double? AscentOverrideEm { get; init; }
+        public double? DescentOverrideEm { get; init; }
+        public System.ReadOnlySpan<XenoAtom.Drawing.Text.FontFeature> Features { get; init; }
+        public double? LineGapOverrideEm { get; init; }
+        public int Palette { get; init; }
+        public System.ReadOnlySpan<XenoAtom.Drawing.Text.FontPaletteColor> PaletteColors { get; init; }
+        public double SyntheticBoldEm { get; init; }
+        public double SyntheticSlantDegrees { get; init; }
+        public System.ReadOnlySpan<XenoAtom.Drawing.Text.FontVariation> Variations { get; init; }
+        public bool Equals(XenoAtom.Drawing.Text.FontOptions other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public static bool operator !=(in XenoAtom.Drawing.Text.FontOptions left, in XenoAtom.Drawing.Text.FontOptions right) { }
+        public static bool operator ==(in XenoAtom.Drawing.Text.FontOptions left, in XenoAtom.Drawing.Text.FontOptions right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("{ToString(),nq}")]
+    public sealed class FontPalette
+    {
+        public System.ReadOnlySpan<XenoAtom.Drawing.Color> Colors { get; }
+        public bool IsForDarkBackground { get; }
+        public bool IsForLightBackground { get; }
+        public string Name { get; }
+        public override string ToString() { }
+    }
+    [System.Diagnostics.DebuggerDisplay("{ToString(),nq}")]
+    public readonly struct FontPaletteColor : System.IEquatable<XenoAtom.Drawing.Text.FontPaletteColor>
+    {
+        public FontPaletteColor(int index, XenoAtom.Drawing.Color color) { }
+        public XenoAtom.Drawing.Color Color { get; }
+        public int Index { get; }
+        public override string ToString() { }
+    }
+    public enum FontSlant
+    {
+        Upright = 0,
+        Italic = 1,
+        Oblique = 2,
+    }
+    [System.Diagnostics.DebuggerDisplay("{ToString(),nq}")]
+    public readonly struct FontStyle : System.IEquatable<XenoAtom.Drawing.Text.FontStyle>
+    {
+        public FontStyle(XenoAtom.Drawing.Text.FontWeight weight) { }
+        public FontStyle(XenoAtom.Drawing.Text.FontWeight weight, XenoAtom.Drawing.Text.FontSlant slant) { }
+        public FontStyle(XenoAtom.Drawing.Text.FontWeight weight, XenoAtom.Drawing.Text.FontSlant slant, double widthPercent) { }
+        public double ObliqueDegrees { get; }
+        public XenoAtom.Drawing.Text.FontSlant Slant { get; }
+        public XenoAtom.Drawing.Text.FontWeight Weight { get; }
+        public double WidthPercent { get; }
+        public bool Equals(XenoAtom.Drawing.Text.FontStyle other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public static XenoAtom.Drawing.Text.FontStyle CreateOblique(XenoAtom.Drawing.Text.FontWeight weight, double degrees) { }
+        public static XenoAtom.Drawing.Text.FontStyle CreateOblique(XenoAtom.Drawing.Text.FontWeight weight, double degrees, double widthPercent) { }
+        public static bool operator !=(XenoAtom.Drawing.Text.FontStyle left, XenoAtom.Drawing.Text.FontStyle right) { }
+        public static bool operator ==(XenoAtom.Drawing.Text.FontStyle left, XenoAtom.Drawing.Text.FontStyle right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("{ToString(),nq}")]
+    public readonly struct FontStyleRange : System.IEquatable<XenoAtom.Drawing.Text.FontStyleRange>
+    {
+        public FontStyleRange(XenoAtom.Drawing.Text.FontStyle style) { }
+        public FontStyleRange(XenoAtom.Drawing.Text.FontStyle from, XenoAtom.Drawing.Text.FontStyle to) { }
+        public XenoAtom.Drawing.Text.FontStyle From { get; }
+        public bool HasItalic { get; }
+        public XenoAtom.Drawing.Text.FontStyle To { get; }
+        public bool Equals(XenoAtom.Drawing.Text.FontStyleRange other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "BoldEm",
+                "SlantDegrees"})]
+        public System.ValueTuple<double, double> GetSynthesis(XenoAtom.Drawing.Text.FontStyle wanted) { }
+        public override string ToString() { }
+        public static int FindBest(System.ReadOnlySpan<XenoAtom.Drawing.Text.FontStyleRange> styles, XenoAtom.Drawing.Text.FontStyle wanted) { }
+        public static bool operator !=(in XenoAtom.Drawing.Text.FontStyleRange left, in XenoAtom.Drawing.Text.FontStyleRange right) { }
+        public static bool operator ==(in XenoAtom.Drawing.Text.FontStyleRange left, in XenoAtom.Drawing.Text.FontStyleRange right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("{ToString(),nq}")]
+    public readonly struct FontVariation : System.IEquatable<XenoAtom.Drawing.Text.FontVariation>
+    {
+        public FontVariation(XenoAtom.Drawing.Text.OpenTypeTag tag, double value) { }
+        public FontVariation(string tag, double value) { }
+        public XenoAtom.Drawing.Text.OpenTypeTag Tag { get; }
+        public double Value { get; }
+        public bool Equals(XenoAtom.Drawing.Text.FontVariation other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public static bool operator !=(XenoAtom.Drawing.Text.FontVariation left, XenoAtom.Drawing.Text.FontVariation right) { }
+        public static bool operator ==(XenoAtom.Drawing.Text.FontVariation left, XenoAtom.Drawing.Text.FontVariation right) { }
+    }
+    public readonly struct FontVerticalMetrics : System.IEquatable<XenoAtom.Drawing.Text.FontVerticalMetrics>
+    {
+        public double Ascent { get; }
+        public double Descent { get; }
+        public double LineGap { get; }
+        public double LineHeight { get; }
+    }
+    public enum FontWeight
+    {
+        Thin = 100,
+        ExtraLight = 200,
+        Light = 300,
+        Regular = 400,
+        Medium = 500,
+        SemiBold = 600,
+        Bold = 700,
+        ExtraBold = 800,
+        Black = 900,
+    }
+    public interface IWordSegmenter
+    {
+        bool TryFindWords(System.ReadOnlySpan<char> text, XenoAtom.Drawing.Text.UnicodeScript script, string? language, System.Span<bool> isWordStart);
+    }
+    public readonly struct InlineBox : System.IEquatable<XenoAtom.Drawing.Text.InlineBox>
+    {
+        public XenoAtom.Drawing.RectF64 Bounds { get; }
+        public int Index { get; }
+    }
+    public readonly struct LineBreakOptions : System.IEquatable<XenoAtom.Drawing.Text.LineBreakOptions>
+    {
+        public string? Language { get; init; }
+        public XenoAtom.Drawing.Text.IWordSegmenter? Segmenter { get; init; }
+        public XenoAtom.Drawing.Text.LineBreakStrictness Strictness { get; init; }
+        public XenoAtom.Drawing.Text.WordBreakMode WordBreak { get; init; }
+    }
+    public readonly struct LineBreakPart : System.IEquatable<XenoAtom.Drawing.Text.LineBreakPart>
+    {
+        public LineBreakPart(XenoAtom.Drawing.TextRange Range, XenoAtom.Drawing.Text.LineBreakOptions Options) { }
+        public XenoAtom.Drawing.Text.LineBreakOptions Options { get; init; }
+        public XenoAtom.Drawing.TextRange Range { get; init; }
+    }
+    public enum LineBreakStrictness
+    {
+        Default = 0,
+        Loose = 1,
+        Normal = 2,
+        Strict = 3,
+        Anywhere = 4,
+    }
+    [System.Diagnostics.DebuggerDisplay("{ToString(),nq}")]
+    public readonly struct OpenTypeTag : System.IEquatable<XenoAtom.Drawing.Text.OpenTypeTag>
+    {
+        public OpenTypeTag(string text) { }
+        public uint Value { get; }
+        public bool Equals(XenoAtom.Drawing.Text.OpenTypeTag other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public static XenoAtom.Drawing.Text.OpenTypeTag Parse(System.ReadOnlySpan<char> text) { }
+        public static bool TryParse(System.ReadOnlySpan<char> text, out XenoAtom.Drawing.Text.OpenTypeTag tag) { }
+        public static bool operator !=(XenoAtom.Drawing.Text.OpenTypeTag left, XenoAtom.Drawing.Text.OpenTypeTag right) { }
+        public static bool operator ==(XenoAtom.Drawing.Text.OpenTypeTag left, XenoAtom.Drawing.Text.OpenTypeTag right) { }
+    }
+    public sealed class ReusableTextLayout : XenoAtom.Drawing.Text.TextLayoutBase
+    {
+        public ReusableTextLayout() { }
+        public override void AddOutline(XenoAtom.Drawing.PathBuilder builder) { }
+        public override void Draw(XenoAtom.Drawing.ITextTarget target, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public override void Draw(XenoAtom.Drawing.ITextTarget target, in XenoAtom.Drawing.Matrix3x2F64 transform, XenoAtom.Drawing.Color color) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("{ToString(),nq}")]
+    public readonly struct ShapedText : System.IEquatable<XenoAtom.Drawing.Text.ShapedText>
+    {
+        public double Advance { get; }
+        public XenoAtom.Drawing.Text.Font Font { get; }
+        public int GlyphCount { get; }
+        public bool HasMissingGlyphs { get; }
+        public bool IsRightToLeft { get; }
+        public bool IsVertical { get; }
+        public XenoAtom.Drawing.TextRange Range { get; }
+        public bool CanCutAt(int index) { }
+        public void CopyAdvances(System.Span<double> advances) { }
+        public void CopyClusters(System.Span<XenoAtom.Drawing.TextRange> clusters) { }
+        public void CopyGlyphs(XenoAtom.Drawing.PointF64 origin, System.Span<uint> glyphs, System.Span<XenoAtom.Drawing.PointF64> positions) { }
+        public void CopyGlyphs(XenoAtom.Drawing.PointF64 origin, System.ReadOnlySpan<double> advances, System.Span<uint> glyphs, System.Span<XenoAtom.Drawing.PointF64> positions) { }
+        public void CopyGlyphs(XenoAtom.Drawing.PointF64 origin, System.Span<uint> glyphs, System.Span<XenoAtom.Drawing.PointF64> positions, System.Span<XenoAtom.Drawing.GlyphRotation> rotations) { }
+        public void CopyGlyphs(XenoAtom.Drawing.PointF64 origin, System.ReadOnlySpan<double> advances, System.Span<uint> glyphs, System.Span<XenoAtom.Drawing.PointF64> positions, System.Span<XenoAtom.Drawing.GlyphRotation> rotations) { }
+        public XenoAtom.Drawing.GlyphRun CreateRun(XenoAtom.Drawing.PointF64 origin) { }
+        public XenoAtom.Drawing.GlyphRun CreateRun(XenoAtom.Drawing.PointF64 origin, System.ReadOnlySpan<double> advances) { }
+        public bool Equals(XenoAtom.Drawing.Text.ShapedText other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public double GetAdvance(XenoAtom.Drawing.TextRange part) { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Start",
+                "Count"})]
+        public System.ValueTuple<int, int> GetGlyphs(XenoAtom.Drawing.TextRange part) { }
+        public override int GetHashCode() { }
+        public double GetOffset(int index) { }
+        public override string ToString() { }
+        public bool TryFindMissing(int start, out XenoAtom.Drawing.TextRange missing) { }
+        public static bool operator !=(in XenoAtom.Drawing.Text.ShapedText left, in XenoAtom.Drawing.Text.ShapedText right) { }
+        public static bool operator ==(in XenoAtom.Drawing.Text.ShapedText left, in XenoAtom.Drawing.Text.ShapedText right) { }
+    }
+    public readonly struct ShapingOptions : System.IEquatable<XenoAtom.Drawing.Text.ShapingOptions>
+    {
+        public XenoAtom.Drawing.Text.TextDirection Direction { get; init; }
+        public bool IsVertical { get; init; }
+        public string? Language { get; init; }
+        public XenoAtom.Drawing.Text.UnicodeScript? Script { get; init; }
+    }
+    public enum TextAlignment
+    {
+        Start = 0,
+        End = 1,
+        Left = 2,
+        Right = 3,
+        Center = 4,
+        Justify = 5,
+    }
+    public static class TextAnalysis
+    {
+        public static void ApplyLineRules(System.ReadOnlySpan<char> line, XenoAtom.Drawing.Text.TextDirection direction, System.Span<byte> levels) { }
+        public static void GetBoundaries(System.ReadOnlySpan<char> text, XenoAtom.Drawing.Text.TextBoundaries kinds, System.Span<XenoAtom.Drawing.Text.TextBoundaries> boundaries) { }
+        public static void GetBoundaries(System.ReadOnlySpan<char> text, XenoAtom.Drawing.Text.TextBoundaries kinds, System.ReadOnlySpan<XenoAtom.Drawing.Text.LineBreakPart> parts, System.Span<XenoAtom.Drawing.Text.TextBoundaries> boundaries) { }
+        public static void GetBoundaries(System.ReadOnlySpan<char> text, XenoAtom.Drawing.Text.TextBoundaries kinds, in XenoAtom.Drawing.Text.LineBreakOptions options, System.Span<XenoAtom.Drawing.Text.TextBoundaries> boundaries) { }
+        public static XenoAtom.Drawing.Text.TextDirection GetDirection(System.ReadOnlySpan<char> paragraph) { }
+        public static XenoAtom.Drawing.Text.TextDirection GetDirection(byte level) { }
+        public static void GetLevels(System.ReadOnlySpan<char> text, XenoAtom.Drawing.Text.TextDirection direction, System.Span<byte> levels) { }
+        public static void GetScripts(System.ReadOnlySpan<char> text, System.Span<XenoAtom.Drawing.Text.UnicodeScript> scripts) { }
+        public static void GetUprights(System.ReadOnlySpan<char> text, System.Span<bool> isUpright) { }
+        public static void GetVisualOrder(System.ReadOnlySpan<byte> levels, System.Span<int> order) { }
+        public static bool IsEmoji(System.ReadOnlySpan<char> character) { }
+    }
+    [System.Flags]
+    public enum TextBoundaries : byte
+    {
+        None = 0,
+        Character = 1,
+        Word = 2,
+        Line = 4,
+        MandatoryLine = 8,
+        Sentence = 16,
+    }
+    public readonly struct TextDecorationLine : System.IEquatable<XenoAtom.Drawing.Text.TextDecorationLine>
+    {
+        public XenoAtom.Drawing.RectF64 Bounds { get; }
+        public XenoAtom.Drawing.Color Color { get; }
+    }
+    [System.Flags]
+    public enum TextDecorations
+    {
+        None = 0,
+        Underline = 1,
+        Strikethrough = 2,
+    }
+    public enum TextDirection
+    {
+        Automatic = 0,
+        LeftToRight = 1,
+        RightToLeft = 2,
+    }
+    public readonly struct TextFeature : System.IEquatable<XenoAtom.Drawing.Text.TextFeature>
+    {
+        public TextFeature(XenoAtom.Drawing.Text.FontFeature Feature, XenoAtom.Drawing.TextRange Range) { }
+        public XenoAtom.Drawing.Text.FontFeature Feature { get; init; }
+        public XenoAtom.Drawing.TextRange Range { get; init; }
+    }
+    public readonly struct TextHit : System.IEquatable<XenoAtom.Drawing.Text.TextHit>
+    {
+        public XenoAtom.Drawing.TextRange Character { get; }
+        public bool IsInside { get; }
+        public XenoAtom.Drawing.Text.TextPosition Position { get; }
+    }
+    public sealed class TextLayout : XenoAtom.Drawing.Text.TextLayoutBase
+    {
+        public System.ReadOnlySpan<XenoAtom.Drawing.Text.TextRun> Runs { get; }
+        public new string Text { get; }
+        public override void AddOutline(XenoAtom.Drawing.PathBuilder builder) { }
+        public override void Draw(XenoAtom.Drawing.ITextTarget target, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public override void Draw(XenoAtom.Drawing.ITextTarget target, in XenoAtom.Drawing.Matrix3x2F64 transform, XenoAtom.Drawing.Color color) { }
+        public static XenoAtom.Drawing.Text.TextLayout Create(System.ReadOnlySpan<char> text, XenoAtom.Drawing.Text.TextStyle style) { }
+        public static XenoAtom.Drawing.Text.TextLayout Create(System.ReadOnlySpan<char> text, XenoAtom.Drawing.Text.TextStyle style, XenoAtom.Drawing.Text.TextLayoutOptions options) { }
+    }
+    public abstract class TextLayoutBase
+    {
+        public System.ReadOnlySpan<XenoAtom.Drawing.Text.TextDecorationLine> Decorations { get; }
+        public double Height { get; }
+        public System.ReadOnlySpan<XenoAtom.Drawing.Text.InlineBox> InlineBoxes { get; }
+        public bool IsTruncated { get; }
+        public System.ReadOnlySpan<XenoAtom.Drawing.Text.TextLine> Lines { get; }
+        public System.ReadOnlySpan<char> Text { get; }
+        public double Width { get; }
+        public abstract void AddOutline(XenoAtom.Drawing.PathBuilder builder);
+        public void Draw(XenoAtom.Drawing.ITextTarget target, XenoAtom.Drawing.PointF64 position) { }
+        public abstract void Draw(XenoAtom.Drawing.ITextTarget target, in XenoAtom.Drawing.Matrix3x2F64 transform);
+        public void Draw(XenoAtom.Drawing.ITextTarget target, XenoAtom.Drawing.PointF64 position, XenoAtom.Drawing.Color color) { }
+        public abstract void Draw(XenoAtom.Drawing.ITextTarget target, in XenoAtom.Drawing.Matrix3x2F64 transform, XenoAtom.Drawing.Color color);
+        public XenoAtom.Drawing.RectF64 GetCaret(XenoAtom.Drawing.Text.TextPosition position) { }
+        public XenoAtom.Drawing.RectF64 GetCaret(XenoAtom.Drawing.Text.TextPosition position, double width) { }
+        public XenoAtom.Drawing.TextRange GetCharacter(int index) { }
+        public int GetLineIndex(XenoAtom.Drawing.Text.TextPosition position) { }
+        public XenoAtom.Drawing.Text.TextPosition GetPositionLeftOf(XenoAtom.Drawing.Text.TextPosition position) { }
+        public XenoAtom.Drawing.Text.TextPosition GetPositionRightOf(XenoAtom.Drawing.Text.TextPosition position) { }
+        public XenoAtom.Drawing.RectF64[] GetSelection(XenoAtom.Drawing.TextRange range) { }
+        public int GetSelection(XenoAtom.Drawing.TextRange range, System.Span<XenoAtom.Drawing.RectF64> destination) { }
+        public XenoAtom.Drawing.TextRange GetWord(int index) { }
+        public XenoAtom.Drawing.Text.TextHit HitTest(XenoAtom.Drawing.PointF64 point) { }
+    }
+    public sealed class TextLayoutBuilder : System.IDisposable
+    {
+        public TextLayoutBuilder() { }
+        public TextLayoutBuilder(XenoAtom.Drawing.Text.FontCollection fallback) { }
+        public TextLayoutBuilder(long cacheBudget) { }
+        public TextLayoutBuilder(XenoAtom.Drawing.Text.FontCollection fallback, long cacheBudget) { }
+        public int Length { get; }
+        public XenoAtom.Drawing.Text.TextLayoutBuilder Append(System.ReadOnlySpan<char> text, XenoAtom.Drawing.Text.TextStyle style) { }
+        public XenoAtom.Drawing.Text.TextLayoutBuilder AppendInlineBox(XenoAtom.Drawing.SizeF64 size, double baseline, XenoAtom.Drawing.Text.TextStyle style) { }
+        public XenoAtom.Drawing.Text.TextLayout Build() { }
+        public void Build(XenoAtom.Drawing.Text.ReusableTextLayout layout) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public XenoAtom.Drawing.Text.TextLayout Build(XenoAtom.Drawing.Text.TextLayoutOptions options) { }
+        public void Build(XenoAtom.Drawing.Text.TextLayoutOptions options, XenoAtom.Drawing.Text.ReusableTextLayout layout) { }
+        public XenoAtom.Drawing.Text.TextLayoutBuilder Clear() { }
+        public void Dispose() { }
+        public XenoAtom.Drawing.SizeF64 Measure() { }
+        public XenoAtom.Drawing.SizeF64 Measure(XenoAtom.Drawing.Text.TextLayoutOptions options) { }
+    }
+    public sealed class TextLayoutOptions : System.IEquatable<XenoAtom.Drawing.Text.TextLayoutOptions>
+    {
+        public TextLayoutOptions() { }
+        public XenoAtom.Drawing.Text.TextAlignment Alignment { get; init; }
+        public XenoAtom.Drawing.Text.TextDirection Direction { get; init; }
+        public string? Ellipsis { get; init; }
+        public bool IncludeTextInGlyphs { get; init; }
+        public double LineHeight { get; init; }
+        public int MaxLines { get; init; }
+        public double MaxWidth { get; init; }
+        public XenoAtom.Drawing.Text.IWordSegmenter? Segmenter { get; init; }
+        public double TabWidth { get; init; }
+        public XenoAtom.Drawing.Text.TextWrapping Wrapping { get; init; }
+        public static XenoAtom.Drawing.Text.TextLayoutOptions Default { get; }
+    }
+    public readonly struct TextLine : System.IEquatable<XenoAtom.Drawing.Text.TextLine>
+    {
+        public double Baseline { get; }
+        public XenoAtom.Drawing.RectF64 Bounds { get; }
+        public int ContentEnd { get; }
+        public int FirstRun { get; }
+        public bool HasEllipsis { get; }
+        public double Height { get; }
+        public bool IsRightToLeft { get; }
+        public double Left { get; }
+        public XenoAtom.Drawing.TextRange Range { get; }
+        public int RunCount { get; }
+        public int ShownEnd { get; }
+        public double Top { get; }
+        public double Width { get; }
+    }
+    public readonly struct TextPosition : System.IEquatable<XenoAtom.Drawing.Text.TextPosition>
+    {
+        public TextPosition(int Index) { }
+        public int Index { get; init; }
+        public bool IsAfterPrevious { get; init; }
+    }
+    public readonly struct TextRun : System.IEquatable<XenoAtom.Drawing.Text.TextRun>
+    {
+        public XenoAtom.Drawing.Text.Font Font { get; }
+        public XenoAtom.Drawing.GlyphRun? Glyphs { get; }
+        public bool IsRightToLeft { get; }
+        public double Left { get; }
+        public XenoAtom.Drawing.TextRange Range { get; }
+        public XenoAtom.Drawing.Text.TextStyle Style { get; }
+        public double Width { get; }
+    }
+    public sealed class TextShaper : System.IDisposable
+    {
+        public TextShaper() { }
+        public TextShaper(long cacheBudget) { }
+        public void Clear() { }
+        public XenoAtom.Drawing.Text.ShapedText Cut(in XenoAtom.Drawing.Text.ShapedText text, XenoAtom.Drawing.TextRange part) { }
+        public void Dispose() { }
+        protected override void Finalize() { }
+        public XenoAtom.Drawing.Text.ShapedText Shape(System.ReadOnlySpan<char> paragraph, XenoAtom.Drawing.TextRange range, XenoAtom.Drawing.Text.Font font, in XenoAtom.Drawing.Text.ShapingOptions options) { }
+        public XenoAtom.Drawing.Text.ShapedText Shape(System.ReadOnlySpan<char> paragraph, XenoAtom.Drawing.TextRange range, XenoAtom.Drawing.Text.Font font, in XenoAtom.Drawing.Text.ShapingOptions options, System.ReadOnlySpan<XenoAtom.Drawing.Text.TextFeature> features) { }
+    }
+    public sealed class TextStyle : System.IEquatable<XenoAtom.Drawing.Text.TextStyle>
+    {
+        public TextStyle(XenoAtom.Drawing.Text.Font font) { }
+        public TextStyle(XenoAtom.Drawing.Text.Font font, XenoAtom.Drawing.Color color) { }
+        public XenoAtom.Drawing.Color Color { get; init; }
+        public XenoAtom.Drawing.Text.TextDecorations Decorations { get; init; }
+        public XenoAtom.Drawing.Text.Font Font { get; init; }
+        public string? Language { get; init; }
+        public double LetterSpacing { get; init; }
+        public double WordSpacing { get; init; }
+    }
+    public enum TextWrapping
+    {
+        Wrap = 0,
+        WrapWholeWords = 1,
+        NoWrap = 2,
+    }
+    public enum UnicodeScript : byte
+    {
+        Common = 0,
+        Inherited = 1,
+        Unknown = 2,
+        Adlam = 3,
+        Ahom = 4,
+        AnatolianHieroglyphs = 5,
+        Arabic = 6,
+        Armenian = 7,
+        Avestan = 8,
+        Balinese = 9,
+        Bamum = 10,
+        BassaVah = 11,
+        Batak = 12,
+        Bengali = 13,
+        BeriaErfe = 14,
+        Bhaiksuki = 15,
+        Bopomofo = 16,
+        Brahmi = 17,
+        Braille = 18,
+        Buginese = 19,
+        Buhid = 20,
+        CanadianAboriginal = 21,
+        Carian = 22,
+        CaucasianAlbanian = 23,
+        Chakma = 24,
+        Cham = 25,
+        Cherokee = 26,
+        Chorasmian = 27,
+        Coptic = 28,
+        Cuneiform = 29,
+        Cypriot = 30,
+        CyproMinoan = 31,
+        Cyrillic = 32,
+        Deseret = 33,
+        Devanagari = 34,
+        DivesAkuru = 35,
+        Dogra = 36,
+        Duployan = 37,
+        EgyptianHieroglyphs = 38,
+        Elbasan = 39,
+        Elymaic = 40,
+        Ethiopic = 41,
+        Garay = 42,
+        Georgian = 43,
+        Glagolitic = 44,
+        Gothic = 45,
+        Grantha = 46,
+        Greek = 47,
+        Gujarati = 48,
+        GunjalaGondi = 49,
+        Gurmukhi = 50,
+        GurungKhema = 51,
+        Han = 52,
+        Hangul = 53,
+        HanifiRohingya = 54,
+        Hanunoo = 55,
+        Hatran = 56,
+        Hebrew = 57,
+        Hiragana = 58,
+        ImperialAramaic = 59,
+        InscriptionalPahlavi = 60,
+        InscriptionalParthian = 61,
+        Javanese = 62,
+        Jurchen = 63,
+        Kaithi = 64,
+        Kannada = 65,
+        Katakana = 66,
+        Kawi = 67,
+        KayahLi = 68,
+        Kharoshthi = 69,
+        KhitanSmallScript = 70,
+        Khmer = 71,
+        Khojki = 72,
+        Khudawadi = 73,
+        KiratRai = 74,
+        Lao = 75,
+        Latin = 76,
+        Lepcha = 77,
+        Limbu = 78,
+        LinearA = 79,
+        LinearB = 80,
+        Lisu = 81,
+        Lycian = 82,
+        Lydian = 83,
+        Mahajani = 84,
+        Makasar = 85,
+        Malayalam = 86,
+        Mandaic = 87,
+        Manichaean = 88,
+        Marchen = 89,
+        MasaramGondi = 90,
+        Medefaidrin = 91,
+        MeeteiMayek = 92,
+        MendeKikakui = 93,
+        MeroiticCursive = 94,
+        MeroiticHieroglyphs = 95,
+        Miao = 96,
+        Modi = 97,
+        Mongolian = 98,
+        Mro = 99,
+        Multani = 100,
+        Myanmar = 101,
+        Nabataean = 102,
+        NagMundari = 103,
+        Nandinagari = 104,
+        NewTaiLue = 105,
+        Newa = 106,
+        Nko = 107,
+        Nushu = 108,
+        NyiakengPuachueHmong = 109,
+        Ogham = 110,
+        OlChiki = 111,
+        OlOnal = 112,
+        OldHungarian = 113,
+        OldItalic = 114,
+        OldNorthArabian = 115,
+        OldPermic = 116,
+        OldPersian = 117,
+        OldSogdian = 118,
+        OldSouthArabian = 119,
+        OldTurkic = 120,
+        OldUyghur = 121,
+        Oriya = 122,
+        Osage = 123,
+        Osmanya = 124,
+        PahawhHmong = 125,
+        Palmyrene = 126,
+        PauCinHau = 127,
+        PhagsPa = 128,
+        Phoenician = 129,
+        ProtoCuneiform = 130,
+        PsalterPahlavi = 131,
+        Rejang = 132,
+        Runic = 133,
+        Samaritan = 134,
+        Saurashtra = 135,
+        Seal = 136,
+        Sharada = 137,
+        Shavian = 138,
+        Siddham = 139,
+        Sidetic = 140,
+        SignWriting = 141,
+        Sinhala = 142,
+        Sogdian = 143,
+        SoraSompeng = 144,
+        Soyombo = 145,
+        Sundanese = 146,
+        Sunuwar = 147,
+        SylotiNagri = 148,
+        Syriac = 149,
+        Tagalog = 150,
+        Tagbanwa = 151,
+        TaiLe = 152,
+        TaiTham = 153,
+        TaiViet = 154,
+        TaiYo = 155,
+        Takri = 156,
+        Tamil = 157,
+        Tangsa = 158,
+        Tangut = 159,
+        Telugu = 160,
+        Thaana = 161,
+        Thai = 162,
+        Tibetan = 163,
+        Tifinagh = 164,
+        Tirhuta = 165,
+        Todhri = 166,
+        TolongSiki = 167,
+        Toto = 168,
+        TuluTigalari = 169,
+        Ugaritic = 170,
+        Vai = 171,
+        Vithkuqi = 172,
+        Wancho = 173,
+        WarangCiti = 174,
+        Yezidi = 175,
+        Yi = 176,
+        ZanabazarSquare = 177,
+    }
+    public enum WordBreakMode
+    {
+        Normal = 0,
+        BreakAll = 1,
+        KeepAll = 2,
+    }
+}

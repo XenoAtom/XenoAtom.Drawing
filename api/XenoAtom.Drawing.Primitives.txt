@@ -1,979 +1,1182 @@
-// What others can use of XenoAtom.Drawing.Primitives
-//
-// doc/development.md, "The public API", says how this file is written. A test compares it with the code.
-//
-// record A(...)  The parameters are properties too, and the members that the compiler writes are there.
-// Not here:      what is public without the word "public", and an override that changes nothing for a caller.
-
 namespace XenoAtom.Drawing
-
-enum ArcSize : byte { Small, Large }
-
-enum BlendMode
-  SourceOver
-  Clear
-  Source
-  Destination
-  DestinationOver
-  SourceIn
-  DestinationIn
-  SourceOut
-  DestinationOut
-  SourceAtop
-  DestinationAtop
-  Xor
-  Plus
-  Multiply
-  Screen
-  Overlay
-  Darken
-  Lighten
-  ColorDodge
-  ColorBurn
-  HardLight
-  SoftLight
-  Difference
-  Exclusion
-  Hue
-  Saturation
-  Color
-  Luminosity
-
-readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsable<Color>
-  float A { get; }
-  float B { get; }
-  float G { get; }
-  bool IsFinite { get; }
-  float R { get; }
-  void Deconstruct(out float r, out float g, out float b, out float alpha)
-  bool Equals(Color other)
-  Color FitTo(ColorSpace space)
-  static Color FromDisplayP3(double r, double g, double b)
-  static Color FromDisplayP3(double r, double g, double b, double alpha)
-  static Color FromEncodedSrgb(double r, double g, double b)
-  static Color FromEncodedSrgb(double r, double g, double b, double alpha)
-  static Color FromHsl(double hueDegrees, double saturation, double lightness)
-  static Color FromHsl(double hueDegrees, double saturation, double lightness, double alpha)
-  static Color FromLinear(Vector4 value)
-  static Color FromLinear(double r, double g, double b)
-  static Color FromLinear(double r, double g, double b, double alpha)
-  static Color FromOklab(double lightness, double a, double b)
-  static Color FromOklab(double lightness, double a, double b, double alpha)
-  static Color FromOklch(double lightness, double chroma, double hueDegrees)
-  static Color FromOklch(double lightness, double chroma, double hueDegrees, double alpha)
-  static Color FromPremultiplied(Vector4 value)
-  static Color FromRec2020(double r, double g, double b)
-  static Color FromRec2020(double r, double g, double b, double alpha)
-  static void FromSrgb(ReadOnlySpan<ColorRgba8> colors, Span<Color> result)
-  static Color FromSrgb(byte r, byte g, byte b)
-  static Color FromSrgb(byte r, byte g, byte b, byte alpha)
-  static Color Lerp(Color from, Color to, double amount)
-  static Color Lerp(Color from, Color to, double amount, ColorSpace space)
-  static Color Lerp(Color from, Color to, double amount, ColorSpace space, HueDirection hueDirection)
-  static Color Parse(ReadOnlySpan<char> s)
-  static Color Parse(string s)
-  (float Red, float Green, float Blue) ToEncodedSrgb()
-  Vector4 ToLinear()
-  (float Lightness, float A, float B) ToOklab()
-  (float Lightness, float Chroma, float HueDegrees) ToOklch()
-  Vector4 ToPremultiplied()
-  static void ToSrgb(ReadOnlySpan<Color> colors, Span<ColorRgba8> result)
-  override string ToString()
-  string ToString(string? format, IFormatProvider? formatProvider)
-  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-  static bool TryParse(ReadOnlySpan<char> s, out Color result)
-  Color WithAlpha(double alpha)
-  static bool operator ==(Color left, Color right)
-  static explicit operator ColorRgba8(Color value)
-  static implicit operator Color(ColorRgba8 value)
-  static bool operator !=(Color left, Color right)
-
-readonly record struct ColorComponents
-  ColorComponents(ColorSpace space, double? first, double? second, double? third)
-  ColorComponents(ColorSpace space, double? first, double? second, double? third, double? alpha)
-  double? Alpha { get; }
-  double? First { get; }
-  double? Second { get; }
-  ColorSpace Space { get; }
-  double? Third { get; }
-  ColorComponents ConvertTo(ColorSpace space)
-  static ColorComponents From(Color color, ColorSpace space)
-  static ColorComponents Lerp(in ColorComponents from, in ColorComponents to, double amount, ColorSpace space, HueDirection hueDirection)
-  Color ToColor()
-  override string ToString()
-
-readonly struct ColorRgba8 : IEquatable<ColorRgba8>, ISpanFormattable, ISpanParsable<ColorRgba8>
-  ColorRgba8(byte r, byte g, byte b)
-  ColorRgba8(byte r, byte g, byte b, byte alpha)
-  byte A { get; }
-  byte B { get; }
-  byte G { get; }
-  byte R { get; }
-  void Deconstruct(out byte r, out byte g, out byte b, out byte alpha)
-  bool Equals(ColorRgba8 other)
-  static ColorRgba8 Parse(ReadOnlySpan<char> s)
-  static ColorRgba8 Parse(string s)
-  override string ToString()
-  string ToString(string? format, IFormatProvider? formatProvider)
-  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-  static bool TryParse(ReadOnlySpan<char> s, out ColorRgba8 result)
-  ColorRgba8 WithAlpha(byte alpha)
-  static bool operator ==(ColorRgba8 left, ColorRgba8 right)
-  static bool operator !=(ColorRgba8 left, ColorRgba8 right)
-
-enum ColorSpace { Linear, EncodedSrgb, Oklab, Oklch, Lab, Lch, Hsl, Hwb, DisplayP3, A98Rgb, ProPhotoRgb, Rec2020 }
-
-static class Colors
-  static Color AliceBlue { get; }
-  static Color AntiqueWhite { get; }
-  static Color Aqua { get; }
-  static Color Aquamarine { get; }
-  static Color Azure { get; }
-  static Color Beige { get; }
-  static Color Bisque { get; }
-  static Color Black { get; }
-  static Color BlanchedAlmond { get; }
-  static Color Blue { get; }
-  static Color BlueViolet { get; }
-  static Color Brown { get; }
-  static Color BurlyWood { get; }
-  static Color CadetBlue { get; }
-  static Color Chartreuse { get; }
-  static Color Chocolate { get; }
-  static Color Coral { get; }
-  static Color CornflowerBlue { get; }
-  static Color Cornsilk { get; }
-  static Color Crimson { get; }
-  static Color Cyan { get; }
-  static Color DarkBlue { get; }
-  static Color DarkCyan { get; }
-  static Color DarkGoldenrod { get; }
-  static Color DarkGray { get; }
-  static Color DarkGreen { get; }
-  static Color DarkKhaki { get; }
-  static Color DarkMagenta { get; }
-  static Color DarkOliveGreen { get; }
-  static Color DarkOrange { get; }
-  static Color DarkOrchid { get; }
-  static Color DarkRed { get; }
-  static Color DarkSalmon { get; }
-  static Color DarkSeaGreen { get; }
-  static Color DarkSlateBlue { get; }
-  static Color DarkSlateGray { get; }
-  static Color DarkTurquoise { get; }
-  static Color DarkViolet { get; }
-  static Color DeepPink { get; }
-  static Color DeepSkyBlue { get; }
-  static Color DimGray { get; }
-  static Color DodgerBlue { get; }
-  static Color Firebrick { get; }
-  static Color FloralWhite { get; }
-  static Color ForestGreen { get; }
-  static Color Fuchsia { get; }
-  static Color Gainsboro { get; }
-  static Color GhostWhite { get; }
-  static Color Gold { get; }
-  static Color Goldenrod { get; }
-  static Color Gray { get; }
-  static Color Green { get; }
-  static Color GreenYellow { get; }
-  static Color Honeydew { get; }
-  static Color HotPink { get; }
-  static Color IndianRed { get; }
-  static Color Indigo { get; }
-  static Color Ivory { get; }
-  static Color Khaki { get; }
-  static Color Lavender { get; }
-  static Color LavenderBlush { get; }
-  static Color LawnGreen { get; }
-  static Color LemonChiffon { get; }
-  static Color LightBlue { get; }
-  static Color LightCoral { get; }
-  static Color LightCyan { get; }
-  static Color LightGoldenrodYellow { get; }
-  static Color LightGray { get; }
-  static Color LightGreen { get; }
-  static Color LightPink { get; }
-  static Color LightSalmon { get; }
-  static Color LightSeaGreen { get; }
-  static Color LightSkyBlue { get; }
-  static Color LightSlateGray { get; }
-  static Color LightSteelBlue { get; }
-  static Color LightYellow { get; }
-  static Color Lime { get; }
-  static Color LimeGreen { get; }
-  static Color Linen { get; }
-  static Color Magenta { get; }
-  static Color Maroon { get; }
-  static Color MediumAquamarine { get; }
-  static Color MediumBlue { get; }
-  static Color MediumOrchid { get; }
-  static Color MediumPurple { get; }
-  static Color MediumSeaGreen { get; }
-  static Color MediumSlateBlue { get; }
-  static Color MediumSpringGreen { get; }
-  static Color MediumTurquoise { get; }
-  static Color MediumVioletRed { get; }
-  static Color MidnightBlue { get; }
-  static Color MintCream { get; }
-  static Color MistyRose { get; }
-  static Color Moccasin { get; }
-  static Color NavajoWhite { get; }
-  static Color Navy { get; }
-  static Color OldLace { get; }
-  static Color Olive { get; }
-  static Color OliveDrab { get; }
-  static Color Orange { get; }
-  static Color OrangeRed { get; }
-  static Color Orchid { get; }
-  static Color PaleGoldenrod { get; }
-  static Color PaleGreen { get; }
-  static Color PaleTurquoise { get; }
-  static Color PaleVioletRed { get; }
-  static Color PapayaWhip { get; }
-  static Color PeachPuff { get; }
-  static Color Peru { get; }
-  static Color Pink { get; }
-  static Color Plum { get; }
-  static Color PowderBlue { get; }
-  static Color Purple { get; }
-  static Color RebeccaPurple { get; }
-  static Color Red { get; }
-  static Color RosyBrown { get; }
-  static Color RoyalBlue { get; }
-  static Color SaddleBrown { get; }
-  static Color Salmon { get; }
-  static Color SandyBrown { get; }
-  static Color SeaGreen { get; }
-  static Color SeaShell { get; }
-  static Color Sienna { get; }
-  static Color Silver { get; }
-  static Color SkyBlue { get; }
-  static Color SlateBlue { get; }
-  static Color SlateGray { get; }
-  static Color Snow { get; }
-  static Color SpringGreen { get; }
-  static Color SteelBlue { get; }
-  static Color Tan { get; }
-  static Color Teal { get; }
-  static Color Thistle { get; }
-  static Color Tomato { get; }
-  static Color Transparent { get; }
-  static Color Turquoise { get; }
-  static Color Violet { get; }
-  static Color Wheat { get; }
-  static Color White { get; }
-  static Color WhiteSmoke { get; }
-  static Color Yellow { get; }
-  static Color YellowGreen { get; }
-
-enum FillRule { NonZero, EvenOdd }
-
-sealed class GeometryPath // only the library creates one
-  RectF64 Bounds { get; }
-  static IEqualityComparer<GeometryPath> ContentComparer { get; }
-  static GeometryPath Empty { get; }
-  bool IsConvex { get; }
-  bool IsEmpty { get; }
-  bool IsFinite { get; }
-  ReadOnlySpan<PointF64> Points { get; }
-  PathShape Shape { get; }
-  ReadOnlySpan<PathVerb> Verbs { get; }
-  bool Contains(PointF64 point)
-  bool Contains(PointF64 point, FillRule fillRule)
-  static GeometryPath Parse(ReadOnlySpan<char> text)
-  bool StrokeContains(PointF64 point, in Stroke stroke)
-  bool StrokeTouches(PointF64 point, in Stroke stroke)
-  string ToSvgString()
-  bool Touches(PointF64 point)
-  bool Touches(PointF64 point, FillRule fillRule)
-  GeometryPath Transform(in Matrix3x2F64 transform)
-  bool TryGetEllipse(out RectF64 bounds)
-  bool TryGetLine(out PointF64 start, out PointF64 end)
-  bool TryGetRect(out RectF64 rect)
-  bool TryGetRoundedRect(out RoundedRectF64 roundedRect)
-  static bool TryParse(ReadOnlySpan<char> text, out GeometryPath path)
-  static bool TryParse(ReadOnlySpan<char> text, out GeometryPath path, out int errorPosition)
-
-readonly ref struct GlyphBitmap
-  RectF64 Bounds { get; }
-  ReadOnlySpan<byte> Data { get; }
-  GlyphBitmapFormat Format { get; }
-  Size32 Size { get; }
-  static GlyphBitmap FromBgra8PremultipliedEncoded(ReadOnlySpan<byte> pixels, Size32 size, RectF64 bounds)
-  static GlyphBitmap FromFile(ReadOnlySpan<byte> file, RectF64 bounds)
-
-enum GlyphBitmapFormat { File, Bgra8PremultipliedEncoded }
-
-readonly struct GlyphColor : IEquatable<GlyphColor>
-  GlyphColor(Color color)
-  float Alpha { get; }
-  bool IsTextColor { get; }
-  bool Equals(GlyphColor other)
-  static GlyphColor FromText(double alpha)
-  Color Resolve(Color textColor)
-  static bool operator ==(GlyphColor left, GlyphColor right)
-  static bool operator !=(GlyphColor left, GlyphColor right)
-
-readonly ref struct GlyphColorLine
-  GlyphColorLine(ReadOnlySpan<GlyphColorStop> stops, GradientSpread spread)
-  GradientSpread Spread { get; }
-  ReadOnlySpan<GlyphColorStop> Stops { get; }
-
-readonly record struct GlyphColorStop
-  GlyphColorStop(double offset, GlyphColor color)
-  GlyphColor Color { get; }
-  double Offset { get; }
-
-enum GlyphKind { Empty, Outline, Painting }
-
-readonly record struct GlyphRotation
-  GlyphRotation(double radians)
-  double Cos { get; }
-  bool IsIdentity { get; }
-  double Sin { get; }
-  static GlyphRotation FromDirection(SizeF64 direction)
-
-sealed class GlyphRun
-  GlyphRun(GlyphSource source, double size, ReadOnlySpan<uint> glyphs, ReadOnlySpan<PointF64> positions)
-  GlyphRun(GlyphSource source, double size, ReadOnlySpan<uint> glyphs, ReadOnlySpan<PointF64> positions, ReadOnlySpan<GlyphRotation> rotations)
-  GlyphRun(GlyphSource source, double size, ReadOnlySpan<uint> glyphs, ReadOnlySpan<PointF64> positions, ReadOnlySpan<GlyphRotation> rotations, string text, ReadOnlySpan<TextRange> clusters)
-  RectF64 Bounds { get; }
-  ReadOnlySpan<TextRange> Clusters { get; }
-  int Count { get; }
-  ReadOnlySpan<uint> Glyphs { get; }
-  bool IsVertical { get; init; }
-  ReadOnlySpan<PointF64> Positions { get; }
-  ReadOnlySpan<GlyphRotation> Rotations { get; }
-  double Size { get; }
-  GlyphSource Source { get; }
-  string? Text { get; }
-  Matrix3x2F64 GetGlyphTransform(int index)
-  int GetInk(double top, double bottom, Span<(double Start, double End)> destination)
-  GlyphRun Slice(int start, int count)
-
-abstract class GlyphSource
-  protected GlyphSource()
-  virtual double CapHeightEm { get; }
-  virtual double XHeightEm { get; }
-  abstract RectF64 GetBounds(uint glyph)
-  abstract GlyphKind GetKind(uint glyph)
-  abstract bool TryGetOutline(uint glyph, PathBuilder builder)
-  virtual bool TryPaint(uint glyph, IGlyphPainter painter)
-
-readonly ref struct GlyphSpan
-  GlyphSpan(GlyphSource source, double size, ReadOnlySpan<uint> glyphs, ReadOnlySpan<PointF64> positions)
-  GlyphSpan(GlyphSource source, double size, ReadOnlySpan<uint> glyphs, ReadOnlySpan<PointF64> positions, ReadOnlySpan<GlyphRotation> rotations)
-  ReadOnlySpan<uint> Glyphs { get; }
-  bool IsVertical { get; init; }
-  ReadOnlySpan<PointF64> Positions { get; }
-  ReadOnlySpan<GlyphRotation> Rotations { get; }
-  double Size { get; }
-  GlyphSource Source { get; }
-
-enum GradientSpread { Pad, Repeat, Reflect }
-
-enum HueDirection { Shorter, Longer, Increasing, Decreasing }
-
-interface IGlyphPainter
-  void DrawBitmap(in GlyphBitmap bitmap)
-  void Fill(GlyphColor color)
-  void FillLinear(PointF64 start, PointF64 end, in GlyphColorLine colors)
-  void FillRadial(PointF64 startCenter, double startRadius, PointF64 endCenter, double endRadius, in GlyphColorLine colors)
-  void FillSweep(PointF64 center, double startAngle, double endAngle, in GlyphColorLine colors)
-  void PopClip()
-  void PopGroup(BlendMode mode)
-  void PopTransform()
-  void PushClip(GeometryPath outline)
-  void PushClip(RectF64 rect)
-  void PushGroup()
-  void PushTransform(in Matrix3x2F64 transform)
-
-interface ILineSink
-  void AddLines(scoped ReadOnlySpan<PointF64> points)
-  void BeginContour(PointF64 start)
-  void EndContour(bool isClosed)
-
-interface ITextTarget
-  [OverloadResolutionPriority(1)] void DrawGlyphs(GlyphRun glyphs, Color color, in Matrix3x2F64 transform)
-  virtual void DrawGlyphs(GlyphSpan glyphs, Color color, in Matrix3x2F64 transform)
-  void FillRect(RectF64 rect, Color color, in Matrix3x2F64 transform)
-
-readonly struct InsetsF64 : IEquatable<InsetsF64>, ISpanFormattable, ISpanParsable<InsetsF64>
-  InsetsF64(double all)
-  InsetsF64(double horizontal, double vertical)
-  InsetsF64(double left, double top, double right, double bottom)
-  double Bottom { get; }
-  bool IsFinite { get; }
-  double Left { get; }
-  double Right { get; }
-  SizeF64 Size { get; }
-  double Top { get; }
-  static InsetsF64 Zero { get; }
-  void Deconstruct(out double left, out double top, out double right, out double bottom)
-  bool Equals(InsetsF64 other)
-  static InsetsF64 Lerp(InsetsF64 from, InsetsF64 to, double amount)
-  static InsetsF64 Parse(ReadOnlySpan<char> s)
-  static InsetsF64 Parse(string s)
-  override string ToString()
-  string ToString(string? format, IFormatProvider? formatProvider)
-  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-  static bool TryParse(ReadOnlySpan<char> s, out InsetsF64 result)
-  static InsetsF64 operator +(InsetsF64 left, InsetsF64 right)
-  static bool operator ==(InsetsF64 left, InsetsF64 right)
-  static bool operator !=(InsetsF64 left, InsetsF64 right)
-  static InsetsF64 operator *(InsetsF64 left, double right)
-  static InsetsF64 operator -(InsetsF64 left, InsetsF64 right)
-
-enum LineCap : byte { Butt, Round, Square }
-
-enum LineJoin : byte { Miter, Round, Bevel }
-
-readonly struct Matrix3x2F32 : IEquatable<Matrix3x2F32>, ISpanFormattable, ISpanParsable<Matrix3x2F32>
-  Matrix3x2F32(float m11, float m12, float m21, float m22, float m31, float m32)
-  static Matrix3x2F32 Identity { get; }
-  float M11 { get; }
-  float M12 { get; }
-  float M21 { get; }
-  float M22 { get; }
-  float M31 { get; }
-  float M32 { get; }
-  bool Equals(Matrix3x2F32 other)
-  static Matrix3x2F32 Parse(ReadOnlySpan<char> s)
-  static Matrix3x2F32 Parse(string s)
-  override string ToString()
-  string ToString(string? format, IFormatProvider? formatProvider)
-  PointF32 Transform(PointF32 point)
-  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-  static bool TryParse(ReadOnlySpan<char> s, out Matrix3x2F32 result)
-  static bool operator ==(in Matrix3x2F32 left, in Matrix3x2F32 right)
-  static explicit operator Matrix3x2(in Matrix3x2F32 value)
-  static explicit operator Matrix3x2F32(in Matrix3x2 value)
-  static implicit operator Matrix3x2F64(in Matrix3x2F32 value)
-  static bool operator !=(in Matrix3x2F32 left, in Matrix3x2F32 right)
-
-readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable, ISpanParsable<Matrix3x2F64>
-  Matrix3x2F64(double m11, double m12, double m21, double m22, double m31, double m32)
-  double Determinant { get; }
-  static Matrix3x2F64 Identity { get; }
-  bool IsAxisAligned { get; }
-  bool IsFinite { get; }
-  bool IsIdentity { get; }
-  bool IsScaleTranslation { get; }
-  bool IsTranslation { get; }
-  double M11 { get; }
-  double M12 { get; }
-  double M21 { get; }
-  double M22 { get; }
-  double M31 { get; }
-  double M32 { get; }
-  SizeF64 Translation { get; }
-  static Matrix3x2F64 CreateFromRects(RectF64 source, RectF64 destination)
-  static Matrix3x2F64 CreateRotation(double radians)
-  static Matrix3x2F64 CreateRotation(double radians, PointF64 center)
-  static Matrix3x2F64 CreateScale(double scale)
-  static Matrix3x2F64 CreateScale(double x, double y)
-  static Matrix3x2F64 CreateScale(double x, double y, PointF64 center)
-  static Matrix3x2F64 CreateSkew(double radiansX, double radiansY)
-  static Matrix3x2F64 CreateTranslation(SizeF64 offset)
-  static Matrix3x2F64 CreateTranslation(double x, double y)
-  bool Equals(Matrix3x2F64 other)
-  static Matrix3x2F64 Lerp(in Matrix3x2F64 from, in Matrix3x2F64 to, double amount)
-  static Matrix3x2F64 Parse(ReadOnlySpan<char> s)
-  static Matrix3x2F64 Parse(string s)
-  override string ToString()
-  string ToString(string? format, IFormatProvider? formatProvider)
-  PointF64 Transform(PointF64 point)
-  void Transform(ReadOnlySpan<PointF64> points, Span<PointF32> result)
-  void Transform(ReadOnlySpan<PointF64> points, Span<PointF64> result)
-  SizeF64 Transform(SizeF64 vector)
-  RectF64 TransformBounds(RectF64 rect)
-  bool TryDecompose(out MatrixPartsF64 result)
-  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-  bool TryInvert(out Matrix3x2F64 result)
-  static bool TryParse(ReadOnlySpan<char> s, out Matrix3x2F64 result)
-  static bool operator ==(in Matrix3x2F64 left, in Matrix3x2F64 right)
-  static explicit operator Matrix3x2(in Matrix3x2F64 value)
-  static explicit operator Matrix3x2F32(in Matrix3x2F64 value)
-  static explicit operator Matrix3x2F64(in Matrix3x2 value)
-  static bool operator !=(in Matrix3x2F64 left, in Matrix3x2F64 right)
-  static Matrix3x2F64 operator *(in Matrix3x2F64 left, in Matrix3x2F64 right)
-
-readonly struct Matrix4x4F64 : IEquatable<Matrix4x4F64>, ISpanFormattable, ISpanParsable<Matrix4x4F64>
-  Matrix4x4F64(double m11, double m12, double m13, double m14, double m21, double m22, double m23, double m24, double m31, double m32, double m33, double m34, double m41, double m42, double m43, double m44)
-  static Matrix4x4F64 Identity { get; }
-  bool IsFinite { get; }
-  bool IsIdentity { get; }
-  double M11 { get; }
-  double M12 { get; }
-  double M13 { get; }
-  double M14 { get; }
-  double M21 { get; }
-  double M22 { get; }
-  double M23 { get; }
-  double M24 { get; }
-  double M31 { get; }
-  double M32 { get; }
-  double M33 { get; }
-  double M34 { get; }
-  double M41 { get; }
-  double M42 { get; }
-  double M43 { get; }
-  double M44 { get; }
-  static Matrix4x4F64 CreatePerspective(double distance)
-  static Matrix4x4F64 CreatePerspective(double distance, PointF64 origin)
-  static Matrix4x4F64 CreateRotation(double axisX, double axisY, double axisZ, double radians)
-  static Matrix4x4F64 CreateRotationX(double radians)
-  static Matrix4x4F64 CreateRotationY(double radians)
-  static Matrix4x4F64 CreateRotationZ(double radians)
-  static Matrix4x4F64 CreateScale(double x, double y, double z)
-  static Matrix4x4F64 CreateTranslation(double x, double y, double z)
-  bool Equals(Matrix4x4F64 other)
-  static Matrix4x4F64 Parse(ReadOnlySpan<char> s)
-  static Matrix4x4F64 Parse(string s)
-  override string ToString()
-  string ToString(string? format, IFormatProvider? formatProvider)
-  (double X, double Y, double Z, double W) Transform(PointF64 point)
-  (double X, double Y, double Z, double W) Transform(double x, double y, double z)
-  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-  bool TryInvert(out Matrix4x4F64 result)
-  static bool TryParse(ReadOnlySpan<char> s, out Matrix4x4F64 result)
-  static bool operator ==(in Matrix4x4F64 left, in Matrix4x4F64 right)
-  static explicit operator Matrix4x4(in Matrix4x4F64 value)
-  static explicit operator Matrix4x4F64(in Matrix4x4 value)
-  static implicit operator Matrix4x4F64(in Matrix3x2F64 value)
-  static bool operator !=(in Matrix4x4F64 left, in Matrix4x4F64 right)
-  static Matrix4x4F64 operator *(in Matrix4x4F64 left, in Matrix4x4F64 right)
-
-readonly struct MatrixPartsF64 : IEquatable<MatrixPartsF64>, ISpanFormattable, ISpanParsable<MatrixPartsF64>
-  MatrixPartsF64(SizeF64 scale, double rotation, SizeF64 translation)
-  MatrixPartsF64(SizeF64 scale, double skew, double rotation, SizeF64 translation)
-  static MatrixPartsF64 Identity { get; }
-  double Rotation { get; init; }
-  SizeF64 Scale { get; init; }
-  double Skew { get; init; }
-  SizeF64 Translation { get; init; }
-  bool Equals(MatrixPartsF64 other)
-  static MatrixPartsF64 Lerp(in MatrixPartsF64 from, in MatrixPartsF64 to, double amount)
-  MatrixPartsF64 NearestTo(in MatrixPartsF64 other)
-  static MatrixPartsF64 Parse(ReadOnlySpan<char> s)
-  static MatrixPartsF64 Parse(string s)
-  Matrix3x2F64 ToMatrix()
-  override string ToString()
-  string ToString(string? format, IFormatProvider? formatProvider)
-  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-  static bool TryParse(ReadOnlySpan<char> s, out MatrixPartsF64 result)
-  static bool operator ==(in MatrixPartsF64 left, in MatrixPartsF64 right)
-  static bool operator !=(in MatrixPartsF64 left, in MatrixPartsF64 right)
-
-sealed class PathBuilder : ILineSink
-  PathBuilder()
-  PointF64 CurrentPoint { get; }
-  bool IsEmpty { get; }
-  PathBuilder AddEllipse(RectF64 bounds)
-  [OverloadResolutionPriority(1)] PathBuilder AddGlyphs(GlyphRun glyphs)
-  PathBuilder AddGlyphs(GlyphSpan glyphs)
-  PathBuilder AddPath(GeometryPath path)
-  PathBuilder AddPath(GeometryPath path, in Matrix3x2F64 transform)
-  PathBuilder AddPolygon(params ReadOnlySpan<PointF64> points)
-  PathBuilder AddRect(RectF64 rect)
-  PathBuilder AddRoundedRect(in RoundedRectF64 roundedRect)
-  PathBuilder ArcAround(PointF64 center, SizeF64 radius, double rotation, double startAngle, double sweepAngle)
-  PathBuilder ArcAround(PointF64 center, double radius, double startAngle, double sweepAngle)
-  PathBuilder ArcTo(SizeF64 radius, double rotation, ArcSize arcSize, SweepDirection direction, PointF64 end)
-  GeometryPath Build()
-  PathBuilder Clear()
-  PathBuilder Close()
-  PathBuilder CubicTo(PointF64 control1, PointF64 control2, PointF64 end)
-  PathBuilder LineTo(PointF64 point)
-  PathBuilder LinesTo(params ReadOnlySpan<PointF64> points)
-  PathBuilder MoveTo(PointF64 point)
-  PathBuilder QuadraticTo(PointF64 control, PointF64 end)
-
-static class PathFlattener
-  static double DefaultTolerance { get; }
-  static void Flatten<TSink>(GeometryPath path, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
-  static void Flatten<TSink>(GeometryPath path, in Matrix3x2F64 transform, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
-  static void Flatten<TSink>(PathBuilder builder, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
-  static void Flatten<TSink>(PathBuilder builder, in Matrix3x2F64 transform, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
-
-sealed class PathMeasure
-  PathMeasure(GeometryPath path)
-  double Length { get; }
-  GeometryPath Path { get; }
-  GeometryPath GetPart(double start, double end)
-  bool TryGetPoint(double distance, out PointF64 point, out SizeF64 direction)
-
-enum PathShape { General, Line, Rectangle, RoundedRectangle, Ellipse }
-
-static class PathStroker
-  static GeometryPath Stroke(GeometryPath path, in Stroke stroke, in Matrix3x2F64 transform, double tolerance)
-  static void Stroke<TSink>(GeometryPath path, in Stroke stroke, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
-  static void Stroke<TSink>(GeometryPath path, in Stroke stroke, in Matrix3x2F64 transform, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
-  static void Stroke<TSink>(PathBuilder builder, in Stroke stroke, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
-  static void Stroke<TSink>(PathBuilder builder, in Stroke stroke, in Matrix3x2F64 transform, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
-
-enum PathVerb : byte { Move, Line, Quadratic, Cubic, Close }
-
-readonly struct Point32 : IEquatable<Point32>, ISpanFormattable, ISpanParsable<Point32>
-  Point32(int x, int y)
-  int X { get; }
-  int Y { get; }
-  static Point32 Zero { get; }
-  void Deconstruct(out int x, out int y)
-  bool Equals(Point32 other)
-  static Point32 Max(Point32 left, Point32 right)
-  static Point32 Min(Point32 left, Point32 right)
-  static Point32 Parse(ReadOnlySpan<char> s)
-  static Point32 Parse(string s)
-  override string ToString()
-  string ToString(string? format, IFormatProvider? formatProvider)
-  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-  static bool TryParse(ReadOnlySpan<char> s, out Point32 result)
-  static Point32 operator +(Point32 left, Size32 right)
-  static bool operator ==(Point32 left, Point32 right)
-  static explicit operator PointF32(Point32 value)
-  static explicit operator Size32(Point32 value)
-  static implicit operator PointF64(Point32 value)
-  static bool operator !=(Point32 left, Point32 right)
-  static Point32 operator *(Point32 left, int right)
-  static Size32 operator -(Point32 left, Point32 right)
-  static Point32 operator -(Point32 left, Size32 right)
-
-readonly struct PointF32 : IEquatable<PointF32>, ISpanFormattable, ISpanParsable<PointF32>
-  PointF32(float x, float y)
-  bool IsFinite { get; }
-  float X { get; }
-  float Y { get; }
-  static PointF32 Zero { get; }
-  void Deconstruct(out float x, out float y)
-  static float Distance(PointF32 left, PointF32 right)
-  bool Equals(PointF32 other)
-  static PointF32 Lerp(PointF32 from, PointF32 to, float amount)
-  static PointF32 Max(PointF32 left, PointF32 right)
-  static PointF32 Min(PointF32 left, PointF32 right)
-  static PointF32 Parse(ReadOnlySpan<char> s)
-  static PointF32 Parse(string s)
-  override string ToString()
-  string ToString(string? format, IFormatProvider? formatProvider)
-  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-  static bool TryParse(ReadOnlySpan<char> s, out PointF32 result)
-  static PointF32 operator +(PointF32 left, SizeF32 right)
-  static PointF32 operator /(PointF32 left, float right)
-  static bool operator ==(PointF32 left, PointF32 right)
-  static explicit operator Point32(PointF32 value)
-  static explicit operator PointF32(Vector2 value)
-  static explicit operator SizeF32(PointF32 value)
-  static explicit operator Vector2(PointF32 value)
-  static implicit operator PointF64(PointF32 value)
-  static bool operator !=(PointF32 left, PointF32 right)
-  static PointF32 operator *(PointF32 left, float right)
-  static SizeF32 operator -(PointF32 left, PointF32 right)
-  static PointF32 operator -(PointF32 left, SizeF32 right)
-
-readonly struct PointF64 : IEquatable<PointF64>, ISpanFormattable, ISpanParsable<PointF64>
-  PointF64(double x, double y)
-  bool IsFinite { get; }
-  double X { get; }
-  double Y { get; }
-  static PointF64 Zero { get; }
-  void Deconstruct(out double x, out double y)
-  static double Distance(PointF64 left, PointF64 right)
-  bool Equals(PointF64 other)
-  static PointF64 Lerp(PointF64 from, PointF64 to, double amount)
-  static PointF64 Max(PointF64 left, PointF64 right)
-  static PointF64 Min(PointF64 left, PointF64 right)
-  static PointF64 Parse(ReadOnlySpan<char> s)
-  static PointF64 Parse(string s)
-  override string ToString()
-  string ToString(string? format, IFormatProvider? formatProvider)
-  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-  static bool TryParse(ReadOnlySpan<char> s, out PointF64 result)
-  static PointF64 operator +(PointF64 left, SizeF64 right)
-  static PointF64 operator /(PointF64 left, double right)
-  static bool operator ==(PointF64 left, PointF64 right)
-  static explicit operator Point32(PointF64 value)
-  static explicit operator PointF32(PointF64 value)
-  static explicit operator SizeF64(PointF64 value)
-  static bool operator !=(PointF64 left, PointF64 right)
-  static PointF64 operator *(PointF64 left, double right)
-  static SizeF64 operator -(PointF64 left, PointF64 right)
-  static PointF64 operator -(PointF64 left, SizeF64 right)
-
-readonly struct Rect32 : IEquatable<Rect32>, ISpanFormattable, ISpanParsable<Rect32>
-  Rect32(Point32 topLeft, Point32 bottomRight)
-  Rect32(Point32 topLeft, Size32 size)
-  Rect32(int left, int top, int right, int bottom)
-  int Bottom { get; }
-  Point32 BottomLeft { get; }
-  Point32 BottomRight { get; }
-  static Rect32 Empty { get; }
-  int Height { get; }
-  bool IsEmpty { get; }
-  int Left { get; }
-  int Right { get; }
-  Size32 Size { get; }
-  int Top { get; }
-  Point32 TopLeft { get; }
-  Point32 TopRight { get; }
-  int Width { get; }
-  bool Contains(Point32 point)
-  bool Contains(Rect32 other)
-  Rect32 Deflate(int amount)
-  bool Equals(Rect32 other)
-  static Rect32 FromPoints(Point32 first, Point32 second)
-  static Rect32 FromSize(int left, int top, int width, int height)
-  Rect32 Inflate(int amount)
-  static Rect32 Intersect(Rect32 left, Rect32 right)
-  bool IntersectsWith(Rect32 other)
-  Rect32 Offset(Size32 offset)
-  static Rect32 Parse(ReadOnlySpan<char> s)
-  static Rect32 Parse(string s)
-  override string ToString()
-  string ToString(string? format, IFormatProvider? formatProvider)
-  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-  static bool TryParse(ReadOnlySpan<char> s, out Rect32 result)
-  static Rect32 Union(Rect32 left, Rect32 right)
-  static bool operator ==(Rect32 left, Rect32 right)
-  static explicit operator RectF32(Rect32 value)
-  static implicit operator RectF64(Rect32 value)
-  static bool operator !=(Rect32 left, Rect32 right)
-
-readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanParsable<RectF32>
-  RectF32(PointF32 topLeft, PointF32 bottomRight)
-  RectF32(PointF32 topLeft, SizeF32 size)
-  RectF32(float left, float top, float right, float bottom)
-  float Bottom { get; }
-  PointF32 BottomLeft { get; }
-  PointF32 BottomRight { get; }
-  PointF32 Center { get; }
-  static RectF32 Empty { get; }
-  float Height { get; }
-  bool IsEmpty { get; }
-  bool IsFinite { get; }
-  float Left { get; }
-  float Right { get; }
-  SizeF32 Size { get; }
-  float Top { get; }
-  PointF32 TopLeft { get; }
-  PointF32 TopRight { get; }
-  float Width { get; }
-  bool Contains(PointF32 point)
-  bool Contains(RectF32 other)
-  RectF32 Deflate(float amount)
-  bool Equals(RectF32 other)
-  static RectF32 FromPoints(PointF32 first, PointF32 second)
-  static RectF32 FromSize(float left, float top, float width, float height)
-  RectF32 Inflate(float amount)
-  static RectF32 Intersect(RectF32 left, RectF32 right)
-  bool IntersectsWith(RectF32 other)
-  static RectF32 Lerp(RectF32 from, RectF32 to, float amount)
-  RectF32 Offset(SizeF32 offset)
-  static RectF32 Parse(ReadOnlySpan<char> s)
-  static RectF32 Parse(string s)
-  Rect32 RoundOut()
-  override string ToString()
-  string ToString(string? format, IFormatProvider? formatProvider)
-  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-  static bool TryParse(ReadOnlySpan<char> s, out RectF32 result)
-  static RectF32 Union(RectF32 left, RectF32 right)
-  static RectF32 operator /(RectF32 left, float right)
-  static bool operator ==(RectF32 left, RectF32 right)
-  static explicit operator Rect32(RectF32 value)
-  static implicit operator RectF64(RectF32 value)
-  static bool operator !=(RectF32 left, RectF32 right)
-  static RectF32 operator *(RectF32 left, float right)
-
-readonly struct RectF64 : IEquatable<RectF64>, ISpanFormattable, ISpanParsable<RectF64>
-  RectF64(PointF64 topLeft, PointF64 bottomRight)
-  RectF64(PointF64 topLeft, SizeF64 size)
-  RectF64(double left, double top, double right, double bottom)
-  double Bottom { get; }
-  PointF64 BottomLeft { get; }
-  PointF64 BottomRight { get; }
-  PointF64 Center { get; }
-  static RectF64 Empty { get; }
-  double Height { get; }
-  bool IsEmpty { get; }
-  bool IsFinite { get; }
-  double Left { get; }
-  double Right { get; }
-  SizeF64 Size { get; }
-  double Top { get; }
-  PointF64 TopLeft { get; }
-  PointF64 TopRight { get; }
-  double Width { get; }
-  bool Contains(PointF64 point)
-  bool Contains(RectF64 other)
-  RectF64 Deflate(InsetsF64 insets)
-  RectF64 Deflate(double amount)
-  bool Equals(RectF64 other)
-  static RectF64 FromPoints(PointF64 first, PointF64 second)
-  static RectF64 FromPoints(ReadOnlySpan<PointF64> points)
-  static RectF64 FromSize(double left, double top, double width, double height)
-  RectF64 Inflate(InsetsF64 insets)
-  RectF64 Inflate(double amount)
-  static RectF64 Intersect(RectF64 left, RectF64 right)
-  bool IntersectsWith(RectF64 other)
-  static RectF64 Lerp(RectF64 from, RectF64 to, double amount)
-  RectF64 Offset(SizeF64 offset)
-  static RectF64 Parse(ReadOnlySpan<char> s)
-  static RectF64 Parse(string s)
-  Rect32 Round()
-  Rect32 RoundOut()
-  override string ToString()
-  string ToString(string? format, IFormatProvider? formatProvider)
-  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-  static bool TryParse(ReadOnlySpan<char> s, out RectF64 result)
-  static RectF64 Union(RectF64 left, RectF64 right)
-  static RectF64 operator /(RectF64 left, double right)
-  static bool operator ==(RectF64 left, RectF64 right)
-  static explicit operator Rect32(RectF64 value)
-  static explicit operator RectF32(RectF64 value)
-  static bool operator !=(RectF64 left, RectF64 right)
-  static RectF64 operator *(RectF64 left, double right)
-
-readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormattable, ISpanParsable<RoundedRectF64>
-  RoundedRectF64(RectF64 rect, SizeF64 radius)
-  RoundedRectF64(RectF64 rect, SizeF64 topLeft, SizeF64 topRight, SizeF64 bottomRight, SizeF64 bottomLeft)
-  RoundedRectF64(RectF64 rect, double radius)
-  RoundedRectF64(RectF64 rect, double topLeft, double topRight, double bottomRight, double bottomLeft)
-  SizeF64 BottomLeftRadius { get; }
-  SizeF64 BottomRightRadius { get; }
-  bool HasUniformRadius { get; }
-  bool IsEmpty { get; }
-  bool IsFinite { get; }
-  bool IsRect { get; }
-  RectF64 Rect { get; }
-  SizeF64 TopLeftRadius { get; }
-  SizeF64 TopRightRadius { get; }
-  bool Contains(PointF64 point)
-  RoundedRectF64 Deflate(InsetsF64 insets)
-  RoundedRectF64 Deflate(double amount)
-  bool Equals(RoundedRectF64 other)
-  RoundedRectF64 Inflate(InsetsF64 insets)
-  RoundedRectF64 Inflate(double amount)
-  static RoundedRectF64 Lerp(in RoundedRectF64 from, in RoundedRectF64 to, double amount)
-  RoundedRectF64 Offset(SizeF64 offset)
-  static RoundedRectF64 Parse(ReadOnlySpan<char> s)
-  static RoundedRectF64 Parse(string s)
-  override string ToString()
-  string ToString(string? format, IFormatProvider? formatProvider)
-  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-  static bool TryParse(ReadOnlySpan<char> s, out RoundedRectF64 result)
-  static bool operator ==(in RoundedRectF64 left, in RoundedRectF64 right)
-  static implicit operator RoundedRectF64(RectF64 rect)
-  static bool operator !=(in RoundedRectF64 left, in RoundedRectF64 right)
-
-readonly struct Size32 : IEquatable<Size32>, ISpanFormattable, ISpanParsable<Size32>
-  Size32(int width, int height)
-  int Height { get; }
-  bool IsEmpty { get; }
-  int Width { get; }
-  static Size32 Zero { get; }
-  void Deconstruct(out int width, out int height)
-  bool Equals(Size32 other)
-  static Size32 Max(Size32 left, Size32 right)
-  static Size32 Min(Size32 left, Size32 right)
-  static Size32 Parse(ReadOnlySpan<char> s)
-  static Size32 Parse(string s)
-  override string ToString()
-  string ToString(string? format, IFormatProvider? formatProvider)
-  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-  static bool TryParse(ReadOnlySpan<char> s, out Size32 result)
-  static Size32 operator +(Size32 left, Size32 right)
-  static bool operator ==(Size32 left, Size32 right)
-  static explicit operator Point32(Size32 value)
-  static explicit operator SizeF32(Size32 value)
-  static implicit operator SizeF64(Size32 value)
-  static bool operator !=(Size32 left, Size32 right)
-  static Size32 operator *(Size32 left, int right)
-  static Size32 operator -(Size32 left, Size32 right)
-  static Size32 operator -(Size32 value)
-
-readonly struct SizeF32 : IEquatable<SizeF32>, ISpanFormattable, ISpanParsable<SizeF32>
-  SizeF32(float width, float height)
-  float Height { get; }
-  bool IsEmpty { get; }
-  bool IsFinite { get; }
-  float Length { get; }
-  float LengthSquared { get; }
-  float Width { get; }
-  static SizeF32 Zero { get; }
-  static float Cross(SizeF32 left, SizeF32 right)
-  void Deconstruct(out float width, out float height)
-  static float Dot(SizeF32 left, SizeF32 right)
-  bool Equals(SizeF32 other)
-  static SizeF32 Lerp(SizeF32 from, SizeF32 to, float amount)
-  static SizeF32 Max(SizeF32 left, SizeF32 right)
-  static SizeF32 Min(SizeF32 left, SizeF32 right)
-  static SizeF32 Parse(ReadOnlySpan<char> s)
-  static SizeF32 Parse(string s)
-  override string ToString()
-  string ToString(string? format, IFormatProvider? formatProvider)
-  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-  static bool TryParse(ReadOnlySpan<char> s, out SizeF32 result)
-  static SizeF32 operator +(SizeF32 left, SizeF32 right)
-  static SizeF32 operator /(SizeF32 left, float right)
-  static bool operator ==(SizeF32 left, SizeF32 right)
-  static explicit operator PointF32(SizeF32 value)
-  static explicit operator Size32(SizeF32 value)
-  static explicit operator SizeF32(Vector2 value)
-  static explicit operator Vector2(SizeF32 value)
-  static implicit operator SizeF64(SizeF32 value)
-  static bool operator !=(SizeF32 left, SizeF32 right)
-  static SizeF32 operator *(SizeF32 left, float right)
-  static SizeF32 operator -(SizeF32 left, SizeF32 right)
-  static SizeF32 operator -(SizeF32 value)
-
-readonly struct SizeF64 : IEquatable<SizeF64>, ISpanFormattable, ISpanParsable<SizeF64>
-  SizeF64(double width, double height)
-  double Height { get; }
-  bool IsEmpty { get; }
-  bool IsFinite { get; }
-  double Length { get; }
-  double LengthSquared { get; }
-  double Width { get; }
-  static SizeF64 Zero { get; }
-  static double Cross(SizeF64 left, SizeF64 right)
-  void Deconstruct(out double width, out double height)
-  static double Dot(SizeF64 left, SizeF64 right)
-  bool Equals(SizeF64 other)
-  static SizeF64 Lerp(SizeF64 from, SizeF64 to, double amount)
-  static SizeF64 Max(SizeF64 left, SizeF64 right)
-  static SizeF64 Min(SizeF64 left, SizeF64 right)
-  static SizeF64 Parse(ReadOnlySpan<char> s)
-  static SizeF64 Parse(string s)
-  override string ToString()
-  string ToString(string? format, IFormatProvider? formatProvider)
-  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-  static bool TryParse(ReadOnlySpan<char> s, out SizeF64 result)
-  static SizeF64 operator +(SizeF64 left, SizeF64 right)
-  static SizeF64 operator /(SizeF64 left, double right)
-  static bool operator ==(SizeF64 left, SizeF64 right)
-  static explicit operator PointF64(SizeF64 value)
-  static explicit operator Size32(SizeF64 value)
-  static explicit operator SizeF32(SizeF64 value)
-  static bool operator !=(SizeF64 left, SizeF64 right)
-  static SizeF64 operator *(SizeF64 left, double right)
-  static SizeF64 operator -(SizeF64 left, SizeF64 right)
-  static SizeF64 operator -(SizeF64 value)
-
-readonly struct Stroke : IEquatable<Stroke>
-  Stroke(double width)
-  LineCap Cap { get; init; }
-  double DashOffset { get; init; }
-  ReadOnlySpan<double> Dashes { get; init; }
-  LineJoin Join { get; init; }
-  double MiterLimit { get; init; }
-  double Width { get; init; }
-  bool Equals(Stroke other)
-  static bool operator ==(in Stroke left, in Stroke right)
-  static bool operator !=(in Stroke left, in Stroke right)
-
-enum SweepDirection : byte { Counterclockwise, Clockwise }
-
-readonly record struct TextRange(int Start, int End)
-  int Length { get; }
-  bool Contains(int index)
-  TextRange Normalize()
+{
+    public enum ArcSize : byte
+    {
+        Small = 0,
+        Large = 1,
+    }
+    public enum BlendMode
+    {
+        SourceOver = 0,
+        Clear = 1,
+        Source = 2,
+        Destination = 3,
+        DestinationOver = 4,
+        SourceIn = 5,
+        DestinationIn = 6,
+        SourceOut = 7,
+        DestinationOut = 8,
+        SourceAtop = 9,
+        DestinationAtop = 10,
+        Xor = 11,
+        Plus = 12,
+        Multiply = 13,
+        Screen = 14,
+        Overlay = 15,
+        Darken = 16,
+        Lighten = 17,
+        ColorDodge = 18,
+        ColorBurn = 19,
+        HardLight = 20,
+        SoftLight = 21,
+        Difference = 22,
+        Exclusion = 23,
+        Hue = 24,
+        Saturation = 25,
+        Color = 26,
+        Luminosity = 27,
+    }
+    [System.Diagnostics.DebuggerDisplay("{ToString(),nq}")]
+    public readonly struct Color : System.IEquatable<XenoAtom.Drawing.Color>, System.IFormattable, System.IParsable<XenoAtom.Drawing.Color>, System.ISpanFormattable, System.ISpanParsable<XenoAtom.Drawing.Color>
+    {
+        public float A { get; }
+        public float B { get; }
+        public float G { get; }
+        public bool IsFinite { get; }
+        public float R { get; }
+        public void Deconstruct(out float r, out float g, out float b, out float alpha) { }
+        public bool Equals(XenoAtom.Drawing.Color other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public XenoAtom.Drawing.Color FitTo(XenoAtom.Drawing.ColorSpace space) { }
+        public override int GetHashCode() { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Red",
+                "Green",
+                "Blue"})]
+        public System.ValueTuple<float, float, float> ToEncodedSrgb() { }
+        public System.Numerics.Vector4 ToLinear() { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Lightness",
+                "A",
+                "B"})]
+        public System.ValueTuple<float, float, float> ToOklab() { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Lightness",
+                "Chroma",
+                "HueDegrees"})]
+        public System.ValueTuple<float, float, float> ToOklch() { }
+        public System.Numerics.Vector4 ToPremultiplied() { }
+        public override string ToString() { }
+        public string ToString(string? format, System.IFormatProvider? formatProvider) { }
+        public bool TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format = default, System.IFormatProvider? provider = null) { }
+        public XenoAtom.Drawing.Color WithAlpha(double alpha) { }
+        public static XenoAtom.Drawing.Color FromDisplayP3(double r, double g, double b) { }
+        public static XenoAtom.Drawing.Color FromDisplayP3(double r, double g, double b, double alpha) { }
+        public static XenoAtom.Drawing.Color FromEncodedSrgb(double r, double g, double b) { }
+        public static XenoAtom.Drawing.Color FromEncodedSrgb(double r, double g, double b, double alpha) { }
+        public static XenoAtom.Drawing.Color FromHsl(double hueDegrees, double saturation, double lightness) { }
+        public static XenoAtom.Drawing.Color FromHsl(double hueDegrees, double saturation, double lightness, double alpha) { }
+        public static XenoAtom.Drawing.Color FromLinear(System.Numerics.Vector4 value) { }
+        public static XenoAtom.Drawing.Color FromLinear(double r, double g, double b) { }
+        public static XenoAtom.Drawing.Color FromLinear(double r, double g, double b, double alpha) { }
+        public static XenoAtom.Drawing.Color FromOklab(double lightness, double a, double b) { }
+        public static XenoAtom.Drawing.Color FromOklab(double lightness, double a, double b, double alpha) { }
+        public static XenoAtom.Drawing.Color FromOklch(double lightness, double chroma, double hueDegrees) { }
+        public static XenoAtom.Drawing.Color FromOklch(double lightness, double chroma, double hueDegrees, double alpha) { }
+        public static XenoAtom.Drawing.Color FromPremultiplied(System.Numerics.Vector4 value) { }
+        public static XenoAtom.Drawing.Color FromRec2020(double r, double g, double b) { }
+        public static XenoAtom.Drawing.Color FromRec2020(double r, double g, double b, double alpha) { }
+        public static void FromSrgb(System.ReadOnlySpan<XenoAtom.Drawing.ColorRgba8> colors, System.Span<XenoAtom.Drawing.Color> result) { }
+        public static XenoAtom.Drawing.Color FromSrgb(byte r, byte g, byte b) { }
+        public static XenoAtom.Drawing.Color FromSrgb(byte r, byte g, byte b, byte alpha) { }
+        public static XenoAtom.Drawing.Color Lerp(XenoAtom.Drawing.Color from, XenoAtom.Drawing.Color to, double amount) { }
+        public static XenoAtom.Drawing.Color Lerp(XenoAtom.Drawing.Color from, XenoAtom.Drawing.Color to, double amount, XenoAtom.Drawing.ColorSpace space) { }
+        public static XenoAtom.Drawing.Color Lerp(XenoAtom.Drawing.Color from, XenoAtom.Drawing.Color to, double amount, XenoAtom.Drawing.ColorSpace space, XenoAtom.Drawing.HueDirection hueDirection) { }
+        public static XenoAtom.Drawing.Color Parse(System.ReadOnlySpan<char> s) { }
+        public static XenoAtom.Drawing.Color Parse(string s) { }
+        public static void ToSrgb(System.ReadOnlySpan<XenoAtom.Drawing.Color> colors, System.Span<XenoAtom.Drawing.ColorRgba8> result) { }
+        public static bool TryParse(System.ReadOnlySpan<char> s, out XenoAtom.Drawing.Color result) { }
+        public static XenoAtom.Drawing.ColorRgba8 op_Explicit(XenoAtom.Drawing.Color value) { }
+        public static XenoAtom.Drawing.Color op_Implicit(XenoAtom.Drawing.ColorRgba8 value) { }
+        public static bool operator !=(XenoAtom.Drawing.Color left, XenoAtom.Drawing.Color right) { }
+        public static bool operator ==(XenoAtom.Drawing.Color left, XenoAtom.Drawing.Color right) { }
+    }
+    public readonly struct ColorComponents : System.IEquatable<XenoAtom.Drawing.ColorComponents>
+    {
+        public ColorComponents(XenoAtom.Drawing.ColorSpace space, double? first, double? second, double? third) { }
+        public ColorComponents(XenoAtom.Drawing.ColorSpace space, double? first, double? second, double? third, double? alpha) { }
+        public double? Alpha { get; }
+        public double? First { get; }
+        public double? Second { get; }
+        public XenoAtom.Drawing.ColorSpace Space { get; }
+        public double? Third { get; }
+        public XenoAtom.Drawing.ColorComponents ConvertTo(XenoAtom.Drawing.ColorSpace space) { }
+        public XenoAtom.Drawing.Color ToColor() { }
+        public override string ToString() { }
+        public static XenoAtom.Drawing.ColorComponents From(XenoAtom.Drawing.Color color, XenoAtom.Drawing.ColorSpace space) { }
+        public static XenoAtom.Drawing.ColorComponents Lerp(in XenoAtom.Drawing.ColorComponents from, in XenoAtom.Drawing.ColorComponents to, double amount, XenoAtom.Drawing.ColorSpace space, XenoAtom.Drawing.HueDirection hueDirection) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("{ToString(),nq}")]
+    public readonly struct ColorRgba8 : System.IEquatable<XenoAtom.Drawing.ColorRgba8>, System.IFormattable, System.IParsable<XenoAtom.Drawing.ColorRgba8>, System.ISpanFormattable, System.ISpanParsable<XenoAtom.Drawing.ColorRgba8>
+    {
+        public ColorRgba8(byte r, byte g, byte b) { }
+        public ColorRgba8(byte r, byte g, byte b, byte alpha) { }
+        public byte A { get; }
+        public byte B { get; }
+        public byte G { get; }
+        public byte R { get; }
+        public void Deconstruct(out byte r, out byte g, out byte b, out byte alpha) { }
+        public bool Equals(XenoAtom.Drawing.ColorRgba8 other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public string ToString(string? format, System.IFormatProvider? formatProvider) { }
+        public bool TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format = default, System.IFormatProvider? provider = null) { }
+        public XenoAtom.Drawing.ColorRgba8 WithAlpha(byte alpha) { }
+        public static XenoAtom.Drawing.ColorRgba8 Parse(System.ReadOnlySpan<char> s) { }
+        public static XenoAtom.Drawing.ColorRgba8 Parse(string s) { }
+        public static bool TryParse(System.ReadOnlySpan<char> s, out XenoAtom.Drawing.ColorRgba8 result) { }
+        public static bool operator !=(XenoAtom.Drawing.ColorRgba8 left, XenoAtom.Drawing.ColorRgba8 right) { }
+        public static bool operator ==(XenoAtom.Drawing.ColorRgba8 left, XenoAtom.Drawing.ColorRgba8 right) { }
+    }
+    public enum ColorSpace
+    {
+        Linear = 0,
+        EncodedSrgb = 1,
+        Oklab = 2,
+        Oklch = 3,
+        Lab = 4,
+        Lch = 5,
+        Hsl = 6,
+        Hwb = 7,
+        DisplayP3 = 8,
+        A98Rgb = 9,
+        ProPhotoRgb = 10,
+        Rec2020 = 11,
+    }
+    public static class Colors
+    {
+        public static XenoAtom.Drawing.Color AliceBlue { get; }
+        public static XenoAtom.Drawing.Color AntiqueWhite { get; }
+        public static XenoAtom.Drawing.Color Aqua { get; }
+        public static XenoAtom.Drawing.Color Aquamarine { get; }
+        public static XenoAtom.Drawing.Color Azure { get; }
+        public static XenoAtom.Drawing.Color Beige { get; }
+        public static XenoAtom.Drawing.Color Bisque { get; }
+        public static XenoAtom.Drawing.Color Black { get; }
+        public static XenoAtom.Drawing.Color BlanchedAlmond { get; }
+        public static XenoAtom.Drawing.Color Blue { get; }
+        public static XenoAtom.Drawing.Color BlueViolet { get; }
+        public static XenoAtom.Drawing.Color Brown { get; }
+        public static XenoAtom.Drawing.Color BurlyWood { get; }
+        public static XenoAtom.Drawing.Color CadetBlue { get; }
+        public static XenoAtom.Drawing.Color Chartreuse { get; }
+        public static XenoAtom.Drawing.Color Chocolate { get; }
+        public static XenoAtom.Drawing.Color Coral { get; }
+        public static XenoAtom.Drawing.Color CornflowerBlue { get; }
+        public static XenoAtom.Drawing.Color Cornsilk { get; }
+        public static XenoAtom.Drawing.Color Crimson { get; }
+        public static XenoAtom.Drawing.Color Cyan { get; }
+        public static XenoAtom.Drawing.Color DarkBlue { get; }
+        public static XenoAtom.Drawing.Color DarkCyan { get; }
+        public static XenoAtom.Drawing.Color DarkGoldenrod { get; }
+        public static XenoAtom.Drawing.Color DarkGray { get; }
+        public static XenoAtom.Drawing.Color DarkGreen { get; }
+        public static XenoAtom.Drawing.Color DarkKhaki { get; }
+        public static XenoAtom.Drawing.Color DarkMagenta { get; }
+        public static XenoAtom.Drawing.Color DarkOliveGreen { get; }
+        public static XenoAtom.Drawing.Color DarkOrange { get; }
+        public static XenoAtom.Drawing.Color DarkOrchid { get; }
+        public static XenoAtom.Drawing.Color DarkRed { get; }
+        public static XenoAtom.Drawing.Color DarkSalmon { get; }
+        public static XenoAtom.Drawing.Color DarkSeaGreen { get; }
+        public static XenoAtom.Drawing.Color DarkSlateBlue { get; }
+        public static XenoAtom.Drawing.Color DarkSlateGray { get; }
+        public static XenoAtom.Drawing.Color DarkTurquoise { get; }
+        public static XenoAtom.Drawing.Color DarkViolet { get; }
+        public static XenoAtom.Drawing.Color DeepPink { get; }
+        public static XenoAtom.Drawing.Color DeepSkyBlue { get; }
+        public static XenoAtom.Drawing.Color DimGray { get; }
+        public static XenoAtom.Drawing.Color DodgerBlue { get; }
+        public static XenoAtom.Drawing.Color Firebrick { get; }
+        public static XenoAtom.Drawing.Color FloralWhite { get; }
+        public static XenoAtom.Drawing.Color ForestGreen { get; }
+        public static XenoAtom.Drawing.Color Fuchsia { get; }
+        public static XenoAtom.Drawing.Color Gainsboro { get; }
+        public static XenoAtom.Drawing.Color GhostWhite { get; }
+        public static XenoAtom.Drawing.Color Gold { get; }
+        public static XenoAtom.Drawing.Color Goldenrod { get; }
+        public static XenoAtom.Drawing.Color Gray { get; }
+        public static XenoAtom.Drawing.Color Green { get; }
+        public static XenoAtom.Drawing.Color GreenYellow { get; }
+        public static XenoAtom.Drawing.Color Honeydew { get; }
+        public static XenoAtom.Drawing.Color HotPink { get; }
+        public static XenoAtom.Drawing.Color IndianRed { get; }
+        public static XenoAtom.Drawing.Color Indigo { get; }
+        public static XenoAtom.Drawing.Color Ivory { get; }
+        public static XenoAtom.Drawing.Color Khaki { get; }
+        public static XenoAtom.Drawing.Color Lavender { get; }
+        public static XenoAtom.Drawing.Color LavenderBlush { get; }
+        public static XenoAtom.Drawing.Color LawnGreen { get; }
+        public static XenoAtom.Drawing.Color LemonChiffon { get; }
+        public static XenoAtom.Drawing.Color LightBlue { get; }
+        public static XenoAtom.Drawing.Color LightCoral { get; }
+        public static XenoAtom.Drawing.Color LightCyan { get; }
+        public static XenoAtom.Drawing.Color LightGoldenrodYellow { get; }
+        public static XenoAtom.Drawing.Color LightGray { get; }
+        public static XenoAtom.Drawing.Color LightGreen { get; }
+        public static XenoAtom.Drawing.Color LightPink { get; }
+        public static XenoAtom.Drawing.Color LightSalmon { get; }
+        public static XenoAtom.Drawing.Color LightSeaGreen { get; }
+        public static XenoAtom.Drawing.Color LightSkyBlue { get; }
+        public static XenoAtom.Drawing.Color LightSlateGray { get; }
+        public static XenoAtom.Drawing.Color LightSteelBlue { get; }
+        public static XenoAtom.Drawing.Color LightYellow { get; }
+        public static XenoAtom.Drawing.Color Lime { get; }
+        public static XenoAtom.Drawing.Color LimeGreen { get; }
+        public static XenoAtom.Drawing.Color Linen { get; }
+        public static XenoAtom.Drawing.Color Magenta { get; }
+        public static XenoAtom.Drawing.Color Maroon { get; }
+        public static XenoAtom.Drawing.Color MediumAquamarine { get; }
+        public static XenoAtom.Drawing.Color MediumBlue { get; }
+        public static XenoAtom.Drawing.Color MediumOrchid { get; }
+        public static XenoAtom.Drawing.Color MediumPurple { get; }
+        public static XenoAtom.Drawing.Color MediumSeaGreen { get; }
+        public static XenoAtom.Drawing.Color MediumSlateBlue { get; }
+        public static XenoAtom.Drawing.Color MediumSpringGreen { get; }
+        public static XenoAtom.Drawing.Color MediumTurquoise { get; }
+        public static XenoAtom.Drawing.Color MediumVioletRed { get; }
+        public static XenoAtom.Drawing.Color MidnightBlue { get; }
+        public static XenoAtom.Drawing.Color MintCream { get; }
+        public static XenoAtom.Drawing.Color MistyRose { get; }
+        public static XenoAtom.Drawing.Color Moccasin { get; }
+        public static XenoAtom.Drawing.Color NavajoWhite { get; }
+        public static XenoAtom.Drawing.Color Navy { get; }
+        public static XenoAtom.Drawing.Color OldLace { get; }
+        public static XenoAtom.Drawing.Color Olive { get; }
+        public static XenoAtom.Drawing.Color OliveDrab { get; }
+        public static XenoAtom.Drawing.Color Orange { get; }
+        public static XenoAtom.Drawing.Color OrangeRed { get; }
+        public static XenoAtom.Drawing.Color Orchid { get; }
+        public static XenoAtom.Drawing.Color PaleGoldenrod { get; }
+        public static XenoAtom.Drawing.Color PaleGreen { get; }
+        public static XenoAtom.Drawing.Color PaleTurquoise { get; }
+        public static XenoAtom.Drawing.Color PaleVioletRed { get; }
+        public static XenoAtom.Drawing.Color PapayaWhip { get; }
+        public static XenoAtom.Drawing.Color PeachPuff { get; }
+        public static XenoAtom.Drawing.Color Peru { get; }
+        public static XenoAtom.Drawing.Color Pink { get; }
+        public static XenoAtom.Drawing.Color Plum { get; }
+        public static XenoAtom.Drawing.Color PowderBlue { get; }
+        public static XenoAtom.Drawing.Color Purple { get; }
+        public static XenoAtom.Drawing.Color RebeccaPurple { get; }
+        public static XenoAtom.Drawing.Color Red { get; }
+        public static XenoAtom.Drawing.Color RosyBrown { get; }
+        public static XenoAtom.Drawing.Color RoyalBlue { get; }
+        public static XenoAtom.Drawing.Color SaddleBrown { get; }
+        public static XenoAtom.Drawing.Color Salmon { get; }
+        public static XenoAtom.Drawing.Color SandyBrown { get; }
+        public static XenoAtom.Drawing.Color SeaGreen { get; }
+        public static XenoAtom.Drawing.Color SeaShell { get; }
+        public static XenoAtom.Drawing.Color Sienna { get; }
+        public static XenoAtom.Drawing.Color Silver { get; }
+        public static XenoAtom.Drawing.Color SkyBlue { get; }
+        public static XenoAtom.Drawing.Color SlateBlue { get; }
+        public static XenoAtom.Drawing.Color SlateGray { get; }
+        public static XenoAtom.Drawing.Color Snow { get; }
+        public static XenoAtom.Drawing.Color SpringGreen { get; }
+        public static XenoAtom.Drawing.Color SteelBlue { get; }
+        public static XenoAtom.Drawing.Color Tan { get; }
+        public static XenoAtom.Drawing.Color Teal { get; }
+        public static XenoAtom.Drawing.Color Thistle { get; }
+        public static XenoAtom.Drawing.Color Tomato { get; }
+        public static XenoAtom.Drawing.Color Transparent { get; }
+        public static XenoAtom.Drawing.Color Turquoise { get; }
+        public static XenoAtom.Drawing.Color Violet { get; }
+        public static XenoAtom.Drawing.Color Wheat { get; }
+        public static XenoAtom.Drawing.Color White { get; }
+        public static XenoAtom.Drawing.Color WhiteSmoke { get; }
+        public static XenoAtom.Drawing.Color Yellow { get; }
+        public static XenoAtom.Drawing.Color YellowGreen { get; }
+    }
+    public enum FillRule
+    {
+        NonZero = 0,
+        EvenOdd = 1,
+    }
+    [System.Diagnostics.DebuggerDisplay("{_verbs.Length} verbs, {_points.Length} points, Bounds = {Bounds}")]
+    public sealed class GeometryPath
+    {
+        public XenoAtom.Drawing.RectF64 Bounds { get; }
+        public bool IsConvex { get; }
+        public bool IsEmpty { get; }
+        public bool IsFinite { get; }
+        public System.ReadOnlySpan<XenoAtom.Drawing.PointF64> Points { get; }
+        public XenoAtom.Drawing.PathShape Shape { get; }
+        public System.ReadOnlySpan<XenoAtom.Drawing.PathVerb> Verbs { get; }
+        public static System.Collections.Generic.IEqualityComparer<XenoAtom.Drawing.GeometryPath> ContentComparer { get; }
+        public static XenoAtom.Drawing.GeometryPath Empty { get; }
+        public bool Contains(XenoAtom.Drawing.PointF64 point) { }
+        public bool Contains(XenoAtom.Drawing.PointF64 point, XenoAtom.Drawing.FillRule fillRule) { }
+        public bool StrokeContains(XenoAtom.Drawing.PointF64 point, in XenoAtom.Drawing.Stroke stroke) { }
+        public bool StrokeTouches(XenoAtom.Drawing.PointF64 point, in XenoAtom.Drawing.Stroke stroke) { }
+        public string ToSvgString() { }
+        public bool Touches(XenoAtom.Drawing.PointF64 point) { }
+        public bool Touches(XenoAtom.Drawing.PointF64 point, XenoAtom.Drawing.FillRule fillRule) { }
+        public XenoAtom.Drawing.GeometryPath Transform(in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public bool TryGetEllipse(out XenoAtom.Drawing.RectF64 bounds) { }
+        public bool TryGetLine(out XenoAtom.Drawing.PointF64 start, out XenoAtom.Drawing.PointF64 end) { }
+        public bool TryGetRect(out XenoAtom.Drawing.RectF64 rect) { }
+        public bool TryGetRoundedRect(out XenoAtom.Drawing.RoundedRectF64 roundedRect) { }
+        public static XenoAtom.Drawing.GeometryPath Parse(System.ReadOnlySpan<char> text) { }
+        public static bool TryParse(System.ReadOnlySpan<char> text, out XenoAtom.Drawing.GeometryPath path) { }
+        public static bool TryParse(System.ReadOnlySpan<char> text, out XenoAtom.Drawing.GeometryPath path, out int errorPosition) { }
+    }
+    public readonly ref struct GlyphBitmap
+    {
+        public XenoAtom.Drawing.RectF64 Bounds { get; }
+        public System.ReadOnlySpan<byte> Data { get; }
+        public XenoAtom.Drawing.GlyphBitmapFormat Format { get; }
+        public XenoAtom.Drawing.Size32 Size { get; }
+        public static XenoAtom.Drawing.GlyphBitmap FromBgra8PremultipliedEncoded(System.ReadOnlySpan<byte> pixels, XenoAtom.Drawing.Size32 size, XenoAtom.Drawing.RectF64 bounds) { }
+        public static XenoAtom.Drawing.GlyphBitmap FromFile(System.ReadOnlySpan<byte> file, XenoAtom.Drawing.RectF64 bounds) { }
+    }
+    public enum GlyphBitmapFormat
+    {
+        File = 0,
+        Bgra8PremultipliedEncoded = 1,
+    }
+    public readonly struct GlyphColor : System.IEquatable<XenoAtom.Drawing.GlyphColor>
+    {
+        public GlyphColor(XenoAtom.Drawing.Color color) { }
+        public float Alpha { get; }
+        public bool IsTextColor { get; }
+        public bool Equals(XenoAtom.Drawing.GlyphColor other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public XenoAtom.Drawing.Color Resolve(XenoAtom.Drawing.Color textColor) { }
+        public static XenoAtom.Drawing.GlyphColor FromText(double alpha) { }
+        public static bool operator !=(XenoAtom.Drawing.GlyphColor left, XenoAtom.Drawing.GlyphColor right) { }
+        public static bool operator ==(XenoAtom.Drawing.GlyphColor left, XenoAtom.Drawing.GlyphColor right) { }
+    }
+    public readonly ref struct GlyphColorLine
+    {
+        public GlyphColorLine(System.ReadOnlySpan<XenoAtom.Drawing.GlyphColorStop> stops, XenoAtom.Drawing.GradientSpread spread) { }
+        public XenoAtom.Drawing.GradientSpread Spread { get; }
+        public System.ReadOnlySpan<XenoAtom.Drawing.GlyphColorStop> Stops { get; }
+    }
+    public readonly struct GlyphColorStop : System.IEquatable<XenoAtom.Drawing.GlyphColorStop>
+    {
+        public GlyphColorStop(double offset, XenoAtom.Drawing.GlyphColor color) { }
+        public XenoAtom.Drawing.GlyphColor Color { get; }
+        public double Offset { get; }
+    }
+    public enum GlyphKind
+    {
+        Empty = 0,
+        Outline = 1,
+        Painting = 2,
+    }
+    public readonly struct GlyphRotation : System.IEquatable<XenoAtom.Drawing.GlyphRotation>
+    {
+        public GlyphRotation(double radians) { }
+        public double Cos { get; }
+        public bool IsIdentity { get; }
+        public double Sin { get; }
+        public static XenoAtom.Drawing.GlyphRotation FromDirection(XenoAtom.Drawing.SizeF64 direction) { }
+    }
+    public sealed class GlyphRun
+    {
+        public GlyphRun(XenoAtom.Drawing.GlyphSource source, double size, System.ReadOnlySpan<uint> glyphs, System.ReadOnlySpan<XenoAtom.Drawing.PointF64> positions) { }
+        public GlyphRun(XenoAtom.Drawing.GlyphSource source, double size, System.ReadOnlySpan<uint> glyphs, System.ReadOnlySpan<XenoAtom.Drawing.PointF64> positions, System.ReadOnlySpan<XenoAtom.Drawing.GlyphRotation> rotations) { }
+        public GlyphRun(XenoAtom.Drawing.GlyphSource source, double size, System.ReadOnlySpan<uint> glyphs, System.ReadOnlySpan<XenoAtom.Drawing.PointF64> positions, System.ReadOnlySpan<XenoAtom.Drawing.GlyphRotation> rotations, string text, System.ReadOnlySpan<XenoAtom.Drawing.TextRange> clusters) { }
+        public XenoAtom.Drawing.RectF64 Bounds { get; }
+        public System.ReadOnlySpan<XenoAtom.Drawing.TextRange> Clusters { get; }
+        public int Count { get; }
+        public System.ReadOnlySpan<uint> Glyphs { get; }
+        public bool IsVertical { get; init; }
+        public System.ReadOnlySpan<XenoAtom.Drawing.PointF64> Positions { get; }
+        public System.ReadOnlySpan<XenoAtom.Drawing.GlyphRotation> Rotations { get; }
+        public double Size { get; }
+        public XenoAtom.Drawing.GlyphSource Source { get; }
+        public string? Text { get; }
+        public XenoAtom.Drawing.Matrix3x2F64 GetGlyphTransform(int index) { }
+        public int GetInk(double top, double bottom, [System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Start",
+                "End"})] System.Span<System.ValueTuple<double, double>> destination) { }
+        public XenoAtom.Drawing.GlyphRun Slice(int start, int count) { }
+    }
+    public abstract class GlyphSource
+    {
+        protected GlyphSource() { }
+        public virtual double CapHeightEm { get; }
+        public virtual double XHeightEm { get; }
+        public abstract XenoAtom.Drawing.RectF64 GetBounds(uint glyph);
+        public abstract XenoAtom.Drawing.GlyphKind GetKind(uint glyph);
+        public abstract bool TryGetOutline(uint glyph, XenoAtom.Drawing.PathBuilder builder);
+        public virtual bool TryPaint(uint glyph, XenoAtom.Drawing.IGlyphPainter painter) { }
+    }
+    public readonly ref struct GlyphSpan
+    {
+        public GlyphSpan(XenoAtom.Drawing.GlyphSource source, double size, System.ReadOnlySpan<uint> glyphs, System.ReadOnlySpan<XenoAtom.Drawing.PointF64> positions) { }
+        public GlyphSpan(XenoAtom.Drawing.GlyphSource source, double size, System.ReadOnlySpan<uint> glyphs, System.ReadOnlySpan<XenoAtom.Drawing.PointF64> positions, System.ReadOnlySpan<XenoAtom.Drawing.GlyphRotation> rotations) { }
+        public System.ReadOnlySpan<uint> Glyphs { get; }
+        public bool IsVertical { get; init; }
+        public System.ReadOnlySpan<XenoAtom.Drawing.PointF64> Positions { get; }
+        public System.ReadOnlySpan<XenoAtom.Drawing.GlyphRotation> Rotations { get; }
+        public double Size { get; }
+        public XenoAtom.Drawing.GlyphSource Source { get; }
+    }
+    public enum GradientSpread
+    {
+        Pad = 0,
+        Repeat = 1,
+        Reflect = 2,
+    }
+    public enum HueDirection
+    {
+        Shorter = 0,
+        Longer = 1,
+        Increasing = 2,
+        Decreasing = 3,
+    }
+    public interface IGlyphPainter
+    {
+        void DrawBitmap(in XenoAtom.Drawing.GlyphBitmap bitmap);
+        void Fill(XenoAtom.Drawing.GlyphColor color);
+        void FillLinear(XenoAtom.Drawing.PointF64 start, XenoAtom.Drawing.PointF64 end, in XenoAtom.Drawing.GlyphColorLine colors);
+        void FillRadial(XenoAtom.Drawing.PointF64 startCenter, double startRadius, XenoAtom.Drawing.PointF64 endCenter, double endRadius, in XenoAtom.Drawing.GlyphColorLine colors);
+        void FillSweep(XenoAtom.Drawing.PointF64 center, double startAngle, double endAngle, in XenoAtom.Drawing.GlyphColorLine colors);
+        void PopClip();
+        void PopGroup(XenoAtom.Drawing.BlendMode mode);
+        void PopTransform();
+        void PushClip(XenoAtom.Drawing.GeometryPath outline);
+        void PushClip(XenoAtom.Drawing.RectF64 rect);
+        void PushGroup();
+        void PushTransform(in XenoAtom.Drawing.Matrix3x2F64 transform);
+    }
+    public interface ILineSink
+    {
+        void AddLines([System.Runtime.CompilerServices.ScopedRef] System.ReadOnlySpan<XenoAtom.Drawing.PointF64> points);
+        void BeginContour(XenoAtom.Drawing.PointF64 start);
+        void EndContour(bool isClosed);
+    }
+    public interface ITextTarget
+    {
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        void DrawGlyphs(XenoAtom.Drawing.GlyphRun glyphs, XenoAtom.Drawing.Color color, in XenoAtom.Drawing.Matrix3x2F64 transform);
+        void DrawGlyphs(XenoAtom.Drawing.GlyphSpan glyphs, XenoAtom.Drawing.Color color, in XenoAtom.Drawing.Matrix3x2F64 transform);
+        void FillRect(XenoAtom.Drawing.RectF64 rect, XenoAtom.Drawing.Color color, in XenoAtom.Drawing.Matrix3x2F64 transform);
+    }
+    [System.Diagnostics.DebuggerDisplay("Left = {Left}, Top = {Top}, Right = {Right}, Bottom = {Bottom}")]
+    public readonly struct InsetsF64 : System.IEquatable<XenoAtom.Drawing.InsetsF64>, System.IFormattable, System.IParsable<XenoAtom.Drawing.InsetsF64>, System.ISpanFormattable, System.ISpanParsable<XenoAtom.Drawing.InsetsF64>
+    {
+        public InsetsF64(double all) { }
+        public InsetsF64(double horizontal, double vertical) { }
+        public InsetsF64(double left, double top, double right, double bottom) { }
+        public double Bottom { get; }
+        public bool IsFinite { get; }
+        public double Left { get; }
+        public double Right { get; }
+        public XenoAtom.Drawing.SizeF64 Size { get; }
+        public double Top { get; }
+        public static XenoAtom.Drawing.InsetsF64 Zero { get; }
+        public void Deconstruct(out double left, out double top, out double right, out double bottom) { }
+        public bool Equals(XenoAtom.Drawing.InsetsF64 other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public string ToString(string? format, System.IFormatProvider? formatProvider) { }
+        public bool TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format = default, System.IFormatProvider? provider = null) { }
+        public static XenoAtom.Drawing.InsetsF64 Lerp(XenoAtom.Drawing.InsetsF64 from, XenoAtom.Drawing.InsetsF64 to, double amount) { }
+        public static XenoAtom.Drawing.InsetsF64 Parse(System.ReadOnlySpan<char> s) { }
+        public static XenoAtom.Drawing.InsetsF64 Parse(string s) { }
+        public static bool TryParse(System.ReadOnlySpan<char> s, out XenoAtom.Drawing.InsetsF64 result) { }
+        public static bool operator !=(XenoAtom.Drawing.InsetsF64 left, XenoAtom.Drawing.InsetsF64 right) { }
+        public static XenoAtom.Drawing.InsetsF64 operator *(XenoAtom.Drawing.InsetsF64 left, double right) { }
+        public static XenoAtom.Drawing.InsetsF64 operator +(XenoAtom.Drawing.InsetsF64 left, XenoAtom.Drawing.InsetsF64 right) { }
+        public static XenoAtom.Drawing.InsetsF64 operator -(XenoAtom.Drawing.InsetsF64 left, XenoAtom.Drawing.InsetsF64 right) { }
+        public static bool operator ==(XenoAtom.Drawing.InsetsF64 left, XenoAtom.Drawing.InsetsF64 right) { }
+    }
+    public enum LineCap : byte
+    {
+        Butt = 0,
+        Round = 1,
+        Square = 2,
+    }
+    public enum LineJoin : byte
+    {
+        Miter = 0,
+        Round = 1,
+        Bevel = 2,
+    }
+    [System.Diagnostics.DebuggerDisplay("[{M11}, {M12}] [{M21}, {M22}] [{M31}, {M32}]")]
+    public readonly struct Matrix3x2F32 : System.IEquatable<XenoAtom.Drawing.Matrix3x2F32>, System.IFormattable, System.IParsable<XenoAtom.Drawing.Matrix3x2F32>, System.ISpanFormattable, System.ISpanParsable<XenoAtom.Drawing.Matrix3x2F32>
+    {
+        public Matrix3x2F32(float m11, float m12, float m21, float m22, float m31, float m32) { }
+        public float M11 { get; }
+        public float M12 { get; }
+        public float M21 { get; }
+        public float M22 { get; }
+        public float M31 { get; }
+        public float M32 { get; }
+        public static XenoAtom.Drawing.Matrix3x2F32 Identity { get; }
+        public bool Equals(XenoAtom.Drawing.Matrix3x2F32 other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public string ToString(string? format, System.IFormatProvider? formatProvider) { }
+        public XenoAtom.Drawing.PointF32 Transform(XenoAtom.Drawing.PointF32 point) { }
+        public bool TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format = default, System.IFormatProvider? provider = null) { }
+        public static XenoAtom.Drawing.Matrix3x2F32 Parse(System.ReadOnlySpan<char> s) { }
+        public static XenoAtom.Drawing.Matrix3x2F32 Parse(string s) { }
+        public static bool TryParse(System.ReadOnlySpan<char> s, out XenoAtom.Drawing.Matrix3x2F32 result) { }
+        public static XenoAtom.Drawing.Matrix3x2F32 op_Explicit(in System.Numerics.Matrix3x2 value) { }
+        public static System.Numerics.Matrix3x2 op_Explicit(in XenoAtom.Drawing.Matrix3x2F32 value) { }
+        public static XenoAtom.Drawing.Matrix3x2F64 op_Implicit(in XenoAtom.Drawing.Matrix3x2F32 value) { }
+        public static bool operator !=(in XenoAtom.Drawing.Matrix3x2F32 left, in XenoAtom.Drawing.Matrix3x2F32 right) { }
+        public static bool operator ==(in XenoAtom.Drawing.Matrix3x2F32 left, in XenoAtom.Drawing.Matrix3x2F32 right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("[{M11}, {M12}] [{M21}, {M22}] [{M31}, {M32}]")]
+    public readonly struct Matrix3x2F64 : System.IEquatable<XenoAtom.Drawing.Matrix3x2F64>, System.IFormattable, System.IParsable<XenoAtom.Drawing.Matrix3x2F64>, System.ISpanFormattable, System.ISpanParsable<XenoAtom.Drawing.Matrix3x2F64>
+    {
+        public Matrix3x2F64(double m11, double m12, double m21, double m22, double m31, double m32) { }
+        public double Determinant { get; }
+        public bool IsAxisAligned { get; }
+        public bool IsFinite { get; }
+        public bool IsIdentity { get; }
+        public bool IsScaleTranslation { get; }
+        public bool IsTranslation { get; }
+        public double M11 { get; }
+        public double M12 { get; }
+        public double M21 { get; }
+        public double M22 { get; }
+        public double M31 { get; }
+        public double M32 { get; }
+        public XenoAtom.Drawing.SizeF64 Translation { get; }
+        public static XenoAtom.Drawing.Matrix3x2F64 Identity { get; }
+        public bool Equals(XenoAtom.Drawing.Matrix3x2F64 other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public string ToString(string? format, System.IFormatProvider? formatProvider) { }
+        public XenoAtom.Drawing.PointF64 Transform(XenoAtom.Drawing.PointF64 point) { }
+        public XenoAtom.Drawing.SizeF64 Transform(XenoAtom.Drawing.SizeF64 vector) { }
+        public void Transform(System.ReadOnlySpan<XenoAtom.Drawing.PointF64> points, System.Span<XenoAtom.Drawing.PointF32> result) { }
+        public void Transform(System.ReadOnlySpan<XenoAtom.Drawing.PointF64> points, System.Span<XenoAtom.Drawing.PointF64> result) { }
+        public XenoAtom.Drawing.RectF64 TransformBounds(XenoAtom.Drawing.RectF64 rect) { }
+        public bool TryDecompose(out XenoAtom.Drawing.MatrixPartsF64 result) { }
+        public bool TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format = default, System.IFormatProvider? provider = null) { }
+        public bool TryInvert(out XenoAtom.Drawing.Matrix3x2F64 result) { }
+        public static XenoAtom.Drawing.Matrix3x2F64 CreateFromRects(XenoAtom.Drawing.RectF64 source, XenoAtom.Drawing.RectF64 destination) { }
+        public static XenoAtom.Drawing.Matrix3x2F64 CreateRotation(double radians) { }
+        public static XenoAtom.Drawing.Matrix3x2F64 CreateRotation(double radians, XenoAtom.Drawing.PointF64 center) { }
+        public static XenoAtom.Drawing.Matrix3x2F64 CreateScale(double scale) { }
+        public static XenoAtom.Drawing.Matrix3x2F64 CreateScale(double x, double y) { }
+        public static XenoAtom.Drawing.Matrix3x2F64 CreateScale(double x, double y, XenoAtom.Drawing.PointF64 center) { }
+        public static XenoAtom.Drawing.Matrix3x2F64 CreateSkew(double radiansX, double radiansY) { }
+        public static XenoAtom.Drawing.Matrix3x2F64 CreateTranslation(XenoAtom.Drawing.SizeF64 offset) { }
+        public static XenoAtom.Drawing.Matrix3x2F64 CreateTranslation(double x, double y) { }
+        public static XenoAtom.Drawing.Matrix3x2F64 Lerp(in XenoAtom.Drawing.Matrix3x2F64 from, in XenoAtom.Drawing.Matrix3x2F64 to, double amount) { }
+        public static XenoAtom.Drawing.Matrix3x2F64 Parse(System.ReadOnlySpan<char> s) { }
+        public static XenoAtom.Drawing.Matrix3x2F64 Parse(string s) { }
+        public static bool TryParse(System.ReadOnlySpan<char> s, out XenoAtom.Drawing.Matrix3x2F64 result) { }
+        public static XenoAtom.Drawing.Matrix3x2F64 op_Explicit(in System.Numerics.Matrix3x2 value) { }
+        public static XenoAtom.Drawing.Matrix3x2F32 op_Explicit(in XenoAtom.Drawing.Matrix3x2F64 value) { }
+        public static System.Numerics.Matrix3x2 op_Explicit(in XenoAtom.Drawing.Matrix3x2F64 value) { }
+        public static bool operator !=(in XenoAtom.Drawing.Matrix3x2F64 left, in XenoAtom.Drawing.Matrix3x2F64 right) { }
+        public static XenoAtom.Drawing.Matrix3x2F64 operator *(in XenoAtom.Drawing.Matrix3x2F64 left, in XenoAtom.Drawing.Matrix3x2F64 right) { }
+        public static bool operator ==(in XenoAtom.Drawing.Matrix3x2F64 left, in XenoAtom.Drawing.Matrix3x2F64 right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("[{M11}, {M12}, {M13}, {M14}] [{M21}, {M22}, {M23}, {M24}] [{M31}, {M32}, {M33}, {" +
+        "M34}] [{M41}, {M42}, {M43}, {M44}]")]
+    public readonly struct Matrix4x4F64 : System.IEquatable<XenoAtom.Drawing.Matrix4x4F64>, System.IFormattable, System.IParsable<XenoAtom.Drawing.Matrix4x4F64>, System.ISpanFormattable, System.ISpanParsable<XenoAtom.Drawing.Matrix4x4F64>
+    {
+        public Matrix4x4F64(
+                    double m11,
+                    double m12,
+                    double m13,
+                    double m14,
+                    double m21,
+                    double m22,
+                    double m23,
+                    double m24,
+                    double m31,
+                    double m32,
+                    double m33,
+                    double m34,
+                    double m41,
+                    double m42,
+                    double m43,
+                    double m44) { }
+        public bool IsFinite { get; }
+        public bool IsIdentity { get; }
+        public double M11 { get; }
+        public double M12 { get; }
+        public double M13 { get; }
+        public double M14 { get; }
+        public double M21 { get; }
+        public double M22 { get; }
+        public double M23 { get; }
+        public double M24 { get; }
+        public double M31 { get; }
+        public double M32 { get; }
+        public double M33 { get; }
+        public double M34 { get; }
+        public double M41 { get; }
+        public double M42 { get; }
+        public double M43 { get; }
+        public double M44 { get; }
+        public static XenoAtom.Drawing.Matrix4x4F64 Identity { get; }
+        public bool Equals(XenoAtom.Drawing.Matrix4x4F64 other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public string ToString(string? format, System.IFormatProvider? formatProvider) { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "X",
+                "Y",
+                "Z",
+                "W"})]
+        public System.ValueTuple<double, double, double, double> Transform(XenoAtom.Drawing.PointF64 point) { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "X",
+                "Y",
+                "Z",
+                "W"})]
+        public System.ValueTuple<double, double, double, double> Transform(double x, double y, double z) { }
+        public bool TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format = default, System.IFormatProvider? provider = null) { }
+        public bool TryInvert(out XenoAtom.Drawing.Matrix4x4F64 result) { }
+        public static XenoAtom.Drawing.Matrix4x4F64 CreatePerspective(double distance) { }
+        public static XenoAtom.Drawing.Matrix4x4F64 CreatePerspective(double distance, XenoAtom.Drawing.PointF64 origin) { }
+        public static XenoAtom.Drawing.Matrix4x4F64 CreateRotation(double axisX, double axisY, double axisZ, double radians) { }
+        public static XenoAtom.Drawing.Matrix4x4F64 CreateRotationX(double radians) { }
+        public static XenoAtom.Drawing.Matrix4x4F64 CreateRotationY(double radians) { }
+        public static XenoAtom.Drawing.Matrix4x4F64 CreateRotationZ(double radians) { }
+        public static XenoAtom.Drawing.Matrix4x4F64 CreateScale(double x, double y, double z) { }
+        public static XenoAtom.Drawing.Matrix4x4F64 CreateTranslation(double x, double y, double z) { }
+        public static XenoAtom.Drawing.Matrix4x4F64 Parse(System.ReadOnlySpan<char> s) { }
+        public static XenoAtom.Drawing.Matrix4x4F64 Parse(string s) { }
+        public static bool TryParse(System.ReadOnlySpan<char> s, out XenoAtom.Drawing.Matrix4x4F64 result) { }
+        public static XenoAtom.Drawing.Matrix4x4F64 op_Explicit(in System.Numerics.Matrix4x4 value) { }
+        public static System.Numerics.Matrix4x4 op_Explicit(in XenoAtom.Drawing.Matrix4x4F64 value) { }
+        public static XenoAtom.Drawing.Matrix4x4F64 op_Implicit(in XenoAtom.Drawing.Matrix3x2F64 value) { }
+        public static bool operator !=(in XenoAtom.Drawing.Matrix4x4F64 left, in XenoAtom.Drawing.Matrix4x4F64 right) { }
+        public static XenoAtom.Drawing.Matrix4x4F64 operator *(in XenoAtom.Drawing.Matrix4x4F64 left, in XenoAtom.Drawing.Matrix4x4F64 right) { }
+        public static bool operator ==(in XenoAtom.Drawing.Matrix4x4F64 left, in XenoAtom.Drawing.Matrix4x4F64 right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("Scale = {Scale}, Skew = {Skew}, Rotation = {Rotation}, Translation = {Translation" +
+        "}")]
+    public readonly struct MatrixPartsF64 : System.IEquatable<XenoAtom.Drawing.MatrixPartsF64>, System.IFormattable, System.IParsable<XenoAtom.Drawing.MatrixPartsF64>, System.ISpanFormattable, System.ISpanParsable<XenoAtom.Drawing.MatrixPartsF64>
+    {
+        public MatrixPartsF64(XenoAtom.Drawing.SizeF64 scale, double rotation, XenoAtom.Drawing.SizeF64 translation) { }
+        public MatrixPartsF64(XenoAtom.Drawing.SizeF64 scale, double skew, double rotation, XenoAtom.Drawing.SizeF64 translation) { }
+        public double Rotation { get; init; }
+        public XenoAtom.Drawing.SizeF64 Scale { get; init; }
+        public double Skew { get; init; }
+        public XenoAtom.Drawing.SizeF64 Translation { get; init; }
+        public static XenoAtom.Drawing.MatrixPartsF64 Identity { get; }
+        public bool Equals(XenoAtom.Drawing.MatrixPartsF64 other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public XenoAtom.Drawing.MatrixPartsF64 NearestTo(in XenoAtom.Drawing.MatrixPartsF64 other) { }
+        public XenoAtom.Drawing.Matrix3x2F64 ToMatrix() { }
+        public override string ToString() { }
+        public string ToString(string? format, System.IFormatProvider? formatProvider) { }
+        public bool TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format = default, System.IFormatProvider? provider = null) { }
+        public static XenoAtom.Drawing.MatrixPartsF64 Lerp(in XenoAtom.Drawing.MatrixPartsF64 from, in XenoAtom.Drawing.MatrixPartsF64 to, double amount) { }
+        public static XenoAtom.Drawing.MatrixPartsF64 Parse(System.ReadOnlySpan<char> s) { }
+        public static XenoAtom.Drawing.MatrixPartsF64 Parse(string s) { }
+        public static bool TryParse(System.ReadOnlySpan<char> s, out XenoAtom.Drawing.MatrixPartsF64 result) { }
+        public static bool operator !=(in XenoAtom.Drawing.MatrixPartsF64 left, in XenoAtom.Drawing.MatrixPartsF64 right) { }
+        public static bool operator ==(in XenoAtom.Drawing.MatrixPartsF64 left, in XenoAtom.Drawing.MatrixPartsF64 right) { }
+    }
+    public sealed class PathBuilder : XenoAtom.Drawing.ILineSink
+    {
+        public PathBuilder() { }
+        public XenoAtom.Drawing.PointF64 CurrentPoint { get; }
+        public bool IsEmpty { get; }
+        public XenoAtom.Drawing.PathBuilder AddEllipse(XenoAtom.Drawing.RectF64 bounds) { }
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+        public XenoAtom.Drawing.PathBuilder AddGlyphs(XenoAtom.Drawing.GlyphRun glyphs) { }
+        public XenoAtom.Drawing.PathBuilder AddGlyphs(XenoAtom.Drawing.GlyphSpan glyphs) { }
+        public XenoAtom.Drawing.PathBuilder AddPath(XenoAtom.Drawing.GeometryPath path) { }
+        public XenoAtom.Drawing.PathBuilder AddPath(XenoAtom.Drawing.GeometryPath path, in XenoAtom.Drawing.Matrix3x2F64 transform) { }
+        public XenoAtom.Drawing.PathBuilder AddPolygon([System.Runtime.CompilerServices.ParamCollection] [System.Runtime.CompilerServices.ScopedRef] System.ReadOnlySpan<XenoAtom.Drawing.PointF64> points) { }
+        public XenoAtom.Drawing.PathBuilder AddRect(XenoAtom.Drawing.RectF64 rect) { }
+        public XenoAtom.Drawing.PathBuilder AddRoundedRect(in XenoAtom.Drawing.RoundedRectF64 roundedRect) { }
+        public XenoAtom.Drawing.PathBuilder ArcAround(XenoAtom.Drawing.PointF64 center, double radius, double startAngle, double sweepAngle) { }
+        public XenoAtom.Drawing.PathBuilder ArcAround(XenoAtom.Drawing.PointF64 center, XenoAtom.Drawing.SizeF64 radius, double rotation, double startAngle, double sweepAngle) { }
+        public XenoAtom.Drawing.PathBuilder ArcTo(XenoAtom.Drawing.SizeF64 radius, double rotation, XenoAtom.Drawing.ArcSize arcSize, XenoAtom.Drawing.SweepDirection direction, XenoAtom.Drawing.PointF64 end) { }
+        public XenoAtom.Drawing.GeometryPath Build() { }
+        public XenoAtom.Drawing.PathBuilder Clear() { }
+        public XenoAtom.Drawing.PathBuilder Close() { }
+        public XenoAtom.Drawing.PathBuilder CubicTo(XenoAtom.Drawing.PointF64 control1, XenoAtom.Drawing.PointF64 control2, XenoAtom.Drawing.PointF64 end) { }
+        public XenoAtom.Drawing.PathBuilder LineTo(XenoAtom.Drawing.PointF64 point) { }
+        public XenoAtom.Drawing.PathBuilder LinesTo([System.Runtime.CompilerServices.ParamCollection] [System.Runtime.CompilerServices.ScopedRef] System.ReadOnlySpan<XenoAtom.Drawing.PointF64> points) { }
+        public XenoAtom.Drawing.PathBuilder MoveTo(XenoAtom.Drawing.PointF64 point) { }
+        public XenoAtom.Drawing.PathBuilder QuadraticTo(XenoAtom.Drawing.PointF64 control, XenoAtom.Drawing.PointF64 end) { }
+    }
+    public static class PathFlattener
+    {
+        public static double DefaultTolerance { get; }
+        public static void Flatten<TSink>(XenoAtom.Drawing.GeometryPath path, in XenoAtom.Drawing.Matrix3x2F64 transform, double tolerance, ref TSink sink)
+            where TSink : XenoAtom.Drawing.ILineSink { }
+        public static void Flatten<TSink>(XenoAtom.Drawing.PathBuilder builder, in XenoAtom.Drawing.Matrix3x2F64 transform, double tolerance, ref TSink sink)
+            where TSink : XenoAtom.Drawing.ILineSink { }
+        public static void Flatten<TSink>(XenoAtom.Drawing.GeometryPath path, in XenoAtom.Drawing.Matrix3x2F64 transform, double tolerance, XenoAtom.Drawing.RectF64 view, ref TSink sink)
+            where TSink : XenoAtom.Drawing.ILineSink { }
+        public static void Flatten<TSink>(XenoAtom.Drawing.PathBuilder builder, in XenoAtom.Drawing.Matrix3x2F64 transform, double tolerance, XenoAtom.Drawing.RectF64 view, ref TSink sink)
+            where TSink : XenoAtom.Drawing.ILineSink { }
+    }
+    public sealed class PathMeasure
+    {
+        public PathMeasure(XenoAtom.Drawing.GeometryPath path) { }
+        public double Length { get; }
+        public XenoAtom.Drawing.GeometryPath Path { get; }
+        public XenoAtom.Drawing.GeometryPath GetPart(double start, double end) { }
+        public bool TryGetPoint(double distance, out XenoAtom.Drawing.PointF64 point, out XenoAtom.Drawing.SizeF64 direction) { }
+    }
+    public enum PathShape
+    {
+        General = 0,
+        Line = 1,
+        Rectangle = 2,
+        RoundedRectangle = 3,
+        Ellipse = 4,
+    }
+    public static class PathStroker
+    {
+        public static XenoAtom.Drawing.GeometryPath Stroke(XenoAtom.Drawing.GeometryPath path, in XenoAtom.Drawing.Stroke stroke, in XenoAtom.Drawing.Matrix3x2F64 transform, double tolerance) { }
+        public static void Stroke<TSink>(XenoAtom.Drawing.GeometryPath path, in XenoAtom.Drawing.Stroke stroke, in XenoAtom.Drawing.Matrix3x2F64 transform, double tolerance, ref TSink sink)
+            where TSink : XenoAtom.Drawing.ILineSink { }
+        public static void Stroke<TSink>(XenoAtom.Drawing.PathBuilder builder, in XenoAtom.Drawing.Stroke stroke, in XenoAtom.Drawing.Matrix3x2F64 transform, double tolerance, ref TSink sink)
+            where TSink : XenoAtom.Drawing.ILineSink { }
+        public static void Stroke<TSink>(XenoAtom.Drawing.GeometryPath path, in XenoAtom.Drawing.Stroke stroke, in XenoAtom.Drawing.Matrix3x2F64 transform, double tolerance, XenoAtom.Drawing.RectF64 view, ref TSink sink)
+            where TSink : XenoAtom.Drawing.ILineSink { }
+        public static void Stroke<TSink>(XenoAtom.Drawing.PathBuilder builder, in XenoAtom.Drawing.Stroke stroke, in XenoAtom.Drawing.Matrix3x2F64 transform, double tolerance, XenoAtom.Drawing.RectF64 view, ref TSink sink)
+            where TSink : XenoAtom.Drawing.ILineSink { }
+    }
+    public enum PathVerb : byte
+    {
+        Move = 0,
+        Line = 1,
+        Quadratic = 2,
+        Cubic = 3,
+        Close = 4,
+    }
+    [System.Diagnostics.DebuggerDisplay("X = {X}, Y = {Y}")]
+    public readonly struct Point32 : System.IEquatable<XenoAtom.Drawing.Point32>, System.IFormattable, System.IParsable<XenoAtom.Drawing.Point32>, System.ISpanFormattable, System.ISpanParsable<XenoAtom.Drawing.Point32>
+    {
+        public Point32(int x, int y) { }
+        public int X { get; }
+        public int Y { get; }
+        public static XenoAtom.Drawing.Point32 Zero { get; }
+        public void Deconstruct(out int x, out int y) { }
+        public bool Equals(XenoAtom.Drawing.Point32 other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public string ToString(string? format, System.IFormatProvider? formatProvider) { }
+        public bool TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format = default, System.IFormatProvider? provider = null) { }
+        public static XenoAtom.Drawing.Point32 Max(XenoAtom.Drawing.Point32 left, XenoAtom.Drawing.Point32 right) { }
+        public static XenoAtom.Drawing.Point32 Min(XenoAtom.Drawing.Point32 left, XenoAtom.Drawing.Point32 right) { }
+        public static XenoAtom.Drawing.Point32 Parse(System.ReadOnlySpan<char> s) { }
+        public static XenoAtom.Drawing.Point32 Parse(string s) { }
+        public static bool TryParse(System.ReadOnlySpan<char> s, out XenoAtom.Drawing.Point32 result) { }
+        public static XenoAtom.Drawing.Size32 op_Explicit(XenoAtom.Drawing.Point32 value) { }
+        public static XenoAtom.Drawing.PointF32 op_Explicit(XenoAtom.Drawing.Point32 value) { }
+        public static XenoAtom.Drawing.PointF64 op_Implicit(XenoAtom.Drawing.Point32 value) { }
+        public static bool operator !=(XenoAtom.Drawing.Point32 left, XenoAtom.Drawing.Point32 right) { }
+        public static XenoAtom.Drawing.Point32 operator *(XenoAtom.Drawing.Point32 left, int right) { }
+        public static XenoAtom.Drawing.Point32 operator +(XenoAtom.Drawing.Point32 left, XenoAtom.Drawing.Size32 right) { }
+        public static XenoAtom.Drawing.Size32 operator -(XenoAtom.Drawing.Point32 left, XenoAtom.Drawing.Point32 right) { }
+        public static XenoAtom.Drawing.Point32 operator -(XenoAtom.Drawing.Point32 left, XenoAtom.Drawing.Size32 right) { }
+        public static bool operator ==(XenoAtom.Drawing.Point32 left, XenoAtom.Drawing.Point32 right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("X = {X}, Y = {Y}")]
+    public readonly struct PointF32 : System.IEquatable<XenoAtom.Drawing.PointF32>, System.IFormattable, System.IParsable<XenoAtom.Drawing.PointF32>, System.ISpanFormattable, System.ISpanParsable<XenoAtom.Drawing.PointF32>
+    {
+        public PointF32(float x, float y) { }
+        public bool IsFinite { get; }
+        public float X { get; }
+        public float Y { get; }
+        public static XenoAtom.Drawing.PointF32 Zero { get; }
+        public void Deconstruct(out float x, out float y) { }
+        public bool Equals(XenoAtom.Drawing.PointF32 other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public string ToString(string? format, System.IFormatProvider? formatProvider) { }
+        public bool TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format = default, System.IFormatProvider? provider = null) { }
+        public static float Distance(XenoAtom.Drawing.PointF32 left, XenoAtom.Drawing.PointF32 right) { }
+        public static XenoAtom.Drawing.PointF32 Lerp(XenoAtom.Drawing.PointF32 from, XenoAtom.Drawing.PointF32 to, float amount) { }
+        public static XenoAtom.Drawing.PointF32 Max(XenoAtom.Drawing.PointF32 left, XenoAtom.Drawing.PointF32 right) { }
+        public static XenoAtom.Drawing.PointF32 Min(XenoAtom.Drawing.PointF32 left, XenoAtom.Drawing.PointF32 right) { }
+        public static XenoAtom.Drawing.PointF32 Parse(System.ReadOnlySpan<char> s) { }
+        public static XenoAtom.Drawing.PointF32 Parse(string s) { }
+        public static bool TryParse(System.ReadOnlySpan<char> s, out XenoAtom.Drawing.PointF32 result) { }
+        public static XenoAtom.Drawing.PointF32 op_Explicit(System.Numerics.Vector2 value) { }
+        public static XenoAtom.Drawing.SizeF32 op_Explicit(XenoAtom.Drawing.PointF32 value) { }
+        public static XenoAtom.Drawing.Point32 op_Explicit(XenoAtom.Drawing.PointF32 value) { }
+        public static System.Numerics.Vector2 op_Explicit(XenoAtom.Drawing.PointF32 value) { }
+        public static XenoAtom.Drawing.PointF64 op_Implicit(XenoAtom.Drawing.PointF32 value) { }
+        public static bool operator !=(XenoAtom.Drawing.PointF32 left, XenoAtom.Drawing.PointF32 right) { }
+        public static XenoAtom.Drawing.PointF32 operator *(XenoAtom.Drawing.PointF32 left, float right) { }
+        public static XenoAtom.Drawing.PointF32 operator +(XenoAtom.Drawing.PointF32 left, XenoAtom.Drawing.SizeF32 right) { }
+        public static XenoAtom.Drawing.SizeF32 operator -(XenoAtom.Drawing.PointF32 left, XenoAtom.Drawing.PointF32 right) { }
+        public static XenoAtom.Drawing.PointF32 operator -(XenoAtom.Drawing.PointF32 left, XenoAtom.Drawing.SizeF32 right) { }
+        public static XenoAtom.Drawing.PointF32 operator /(XenoAtom.Drawing.PointF32 left, float right) { }
+        public static bool operator ==(XenoAtom.Drawing.PointF32 left, XenoAtom.Drawing.PointF32 right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("X = {X}, Y = {Y}")]
+    public readonly struct PointF64 : System.IEquatable<XenoAtom.Drawing.PointF64>, System.IFormattable, System.IParsable<XenoAtom.Drawing.PointF64>, System.ISpanFormattable, System.ISpanParsable<XenoAtom.Drawing.PointF64>
+    {
+        public PointF64(double x, double y) { }
+        public bool IsFinite { get; }
+        public double X { get; }
+        public double Y { get; }
+        public static XenoAtom.Drawing.PointF64 Zero { get; }
+        public void Deconstruct(out double x, out double y) { }
+        public bool Equals(XenoAtom.Drawing.PointF64 other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public string ToString(string? format, System.IFormatProvider? formatProvider) { }
+        public bool TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format = default, System.IFormatProvider? provider = null) { }
+        public static double Distance(XenoAtom.Drawing.PointF64 left, XenoAtom.Drawing.PointF64 right) { }
+        public static XenoAtom.Drawing.PointF64 Lerp(XenoAtom.Drawing.PointF64 from, XenoAtom.Drawing.PointF64 to, double amount) { }
+        public static XenoAtom.Drawing.PointF64 Max(XenoAtom.Drawing.PointF64 left, XenoAtom.Drawing.PointF64 right) { }
+        public static XenoAtom.Drawing.PointF64 Min(XenoAtom.Drawing.PointF64 left, XenoAtom.Drawing.PointF64 right) { }
+        public static XenoAtom.Drawing.PointF64 Parse(System.ReadOnlySpan<char> s) { }
+        public static XenoAtom.Drawing.PointF64 Parse(string s) { }
+        public static bool TryParse(System.ReadOnlySpan<char> s, out XenoAtom.Drawing.PointF64 result) { }
+        public static XenoAtom.Drawing.SizeF64 op_Explicit(XenoAtom.Drawing.PointF64 value) { }
+        public static XenoAtom.Drawing.PointF32 op_Explicit(XenoAtom.Drawing.PointF64 value) { }
+        public static XenoAtom.Drawing.Point32 op_Explicit(XenoAtom.Drawing.PointF64 value) { }
+        public static bool operator !=(XenoAtom.Drawing.PointF64 left, XenoAtom.Drawing.PointF64 right) { }
+        public static XenoAtom.Drawing.PointF64 operator *(XenoAtom.Drawing.PointF64 left, double right) { }
+        public static XenoAtom.Drawing.PointF64 operator +(XenoAtom.Drawing.PointF64 left, XenoAtom.Drawing.SizeF64 right) { }
+        public static XenoAtom.Drawing.SizeF64 operator -(XenoAtom.Drawing.PointF64 left, XenoAtom.Drawing.PointF64 right) { }
+        public static XenoAtom.Drawing.PointF64 operator -(XenoAtom.Drawing.PointF64 left, XenoAtom.Drawing.SizeF64 right) { }
+        public static XenoAtom.Drawing.PointF64 operator /(XenoAtom.Drawing.PointF64 left, double right) { }
+        public static bool operator ==(XenoAtom.Drawing.PointF64 left, XenoAtom.Drawing.PointF64 right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("Left = {Left}, Top = {Top}, Right = {Right}, Bottom = {Bottom}")]
+    public readonly struct Rect32 : System.IEquatable<XenoAtom.Drawing.Rect32>, System.IFormattable, System.IParsable<XenoAtom.Drawing.Rect32>, System.ISpanFormattable, System.ISpanParsable<XenoAtom.Drawing.Rect32>
+    {
+        public Rect32(XenoAtom.Drawing.Point32 topLeft, XenoAtom.Drawing.Point32 bottomRight) { }
+        public Rect32(XenoAtom.Drawing.Point32 topLeft, XenoAtom.Drawing.Size32 size) { }
+        public Rect32(int left, int top, int right, int bottom) { }
+        public int Bottom { get; }
+        public XenoAtom.Drawing.Point32 BottomLeft { get; }
+        public XenoAtom.Drawing.Point32 BottomRight { get; }
+        public int Height { get; }
+        public bool IsEmpty { get; }
+        public int Left { get; }
+        public int Right { get; }
+        public XenoAtom.Drawing.Size32 Size { get; }
+        public int Top { get; }
+        public XenoAtom.Drawing.Point32 TopLeft { get; }
+        public XenoAtom.Drawing.Point32 TopRight { get; }
+        public int Width { get; }
+        public static XenoAtom.Drawing.Rect32 Empty { get; }
+        public bool Contains(XenoAtom.Drawing.Point32 point) { }
+        public bool Contains(XenoAtom.Drawing.Rect32 other) { }
+        public XenoAtom.Drawing.Rect32 Deflate(int amount) { }
+        public bool Equals(XenoAtom.Drawing.Rect32 other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public XenoAtom.Drawing.Rect32 Inflate(int amount) { }
+        public bool IntersectsWith(XenoAtom.Drawing.Rect32 other) { }
+        public XenoAtom.Drawing.Rect32 Offset(XenoAtom.Drawing.Size32 offset) { }
+        public override string ToString() { }
+        public string ToString(string? format, System.IFormatProvider? formatProvider) { }
+        public bool TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format = default, System.IFormatProvider? provider = null) { }
+        public static XenoAtom.Drawing.Rect32 FromPoints(XenoAtom.Drawing.Point32 first, XenoAtom.Drawing.Point32 second) { }
+        public static XenoAtom.Drawing.Rect32 FromSize(int left, int top, int width, int height) { }
+        public static XenoAtom.Drawing.Rect32 Intersect(XenoAtom.Drawing.Rect32 left, XenoAtom.Drawing.Rect32 right) { }
+        public static XenoAtom.Drawing.Rect32 Parse(System.ReadOnlySpan<char> s) { }
+        public static XenoAtom.Drawing.Rect32 Parse(string s) { }
+        public static bool TryParse(System.ReadOnlySpan<char> s, out XenoAtom.Drawing.Rect32 result) { }
+        public static XenoAtom.Drawing.Rect32 Union(XenoAtom.Drawing.Rect32 left, XenoAtom.Drawing.Rect32 right) { }
+        public static XenoAtom.Drawing.RectF32 op_Explicit(XenoAtom.Drawing.Rect32 value) { }
+        public static XenoAtom.Drawing.RectF64 op_Implicit(XenoAtom.Drawing.Rect32 value) { }
+        public static bool operator !=(XenoAtom.Drawing.Rect32 left, XenoAtom.Drawing.Rect32 right) { }
+        public static bool operator ==(XenoAtom.Drawing.Rect32 left, XenoAtom.Drawing.Rect32 right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("Left = {Left}, Top = {Top}, Right = {Right}, Bottom = {Bottom}")]
+    public readonly struct RectF32 : System.IEquatable<XenoAtom.Drawing.RectF32>, System.IFormattable, System.IParsable<XenoAtom.Drawing.RectF32>, System.ISpanFormattable, System.ISpanParsable<XenoAtom.Drawing.RectF32>
+    {
+        public RectF32(XenoAtom.Drawing.PointF32 topLeft, XenoAtom.Drawing.PointF32 bottomRight) { }
+        public RectF32(XenoAtom.Drawing.PointF32 topLeft, XenoAtom.Drawing.SizeF32 size) { }
+        public RectF32(float left, float top, float right, float bottom) { }
+        public float Bottom { get; }
+        public XenoAtom.Drawing.PointF32 BottomLeft { get; }
+        public XenoAtom.Drawing.PointF32 BottomRight { get; }
+        public XenoAtom.Drawing.PointF32 Center { get; }
+        public float Height { get; }
+        public bool IsEmpty { get; }
+        public bool IsFinite { get; }
+        public float Left { get; }
+        public float Right { get; }
+        public XenoAtom.Drawing.SizeF32 Size { get; }
+        public float Top { get; }
+        public XenoAtom.Drawing.PointF32 TopLeft { get; }
+        public XenoAtom.Drawing.PointF32 TopRight { get; }
+        public float Width { get; }
+        public static XenoAtom.Drawing.RectF32 Empty { get; }
+        public bool Contains(XenoAtom.Drawing.PointF32 point) { }
+        public bool Contains(XenoAtom.Drawing.RectF32 other) { }
+        public XenoAtom.Drawing.RectF32 Deflate(float amount) { }
+        public bool Equals(XenoAtom.Drawing.RectF32 other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public XenoAtom.Drawing.RectF32 Inflate(float amount) { }
+        public bool IntersectsWith(XenoAtom.Drawing.RectF32 other) { }
+        public XenoAtom.Drawing.RectF32 Offset(XenoAtom.Drawing.SizeF32 offset) { }
+        public XenoAtom.Drawing.Rect32 RoundOut() { }
+        public override string ToString() { }
+        public string ToString(string? format, System.IFormatProvider? formatProvider) { }
+        public bool TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format = default, System.IFormatProvider? provider = null) { }
+        public static XenoAtom.Drawing.RectF32 FromPoints(XenoAtom.Drawing.PointF32 first, XenoAtom.Drawing.PointF32 second) { }
+        public static XenoAtom.Drawing.RectF32 FromSize(float left, float top, float width, float height) { }
+        public static XenoAtom.Drawing.RectF32 Intersect(XenoAtom.Drawing.RectF32 left, XenoAtom.Drawing.RectF32 right) { }
+        public static XenoAtom.Drawing.RectF32 Lerp(XenoAtom.Drawing.RectF32 from, XenoAtom.Drawing.RectF32 to, float amount) { }
+        public static XenoAtom.Drawing.RectF32 Parse(System.ReadOnlySpan<char> s) { }
+        public static XenoAtom.Drawing.RectF32 Parse(string s) { }
+        public static bool TryParse(System.ReadOnlySpan<char> s, out XenoAtom.Drawing.RectF32 result) { }
+        public static XenoAtom.Drawing.RectF32 Union(XenoAtom.Drawing.RectF32 left, XenoAtom.Drawing.RectF32 right) { }
+        public static XenoAtom.Drawing.Rect32 op_Explicit(XenoAtom.Drawing.RectF32 value) { }
+        public static XenoAtom.Drawing.RectF64 op_Implicit(XenoAtom.Drawing.RectF32 value) { }
+        public static bool operator !=(XenoAtom.Drawing.RectF32 left, XenoAtom.Drawing.RectF32 right) { }
+        public static XenoAtom.Drawing.RectF32 operator *(XenoAtom.Drawing.RectF32 left, float right) { }
+        public static XenoAtom.Drawing.RectF32 operator /(XenoAtom.Drawing.RectF32 left, float right) { }
+        public static bool operator ==(XenoAtom.Drawing.RectF32 left, XenoAtom.Drawing.RectF32 right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("Left = {Left}, Top = {Top}, Right = {Right}, Bottom = {Bottom}")]
+    public readonly struct RectF64 : System.IEquatable<XenoAtom.Drawing.RectF64>, System.IFormattable, System.IParsable<XenoAtom.Drawing.RectF64>, System.ISpanFormattable, System.ISpanParsable<XenoAtom.Drawing.RectF64>
+    {
+        public RectF64(XenoAtom.Drawing.PointF64 topLeft, XenoAtom.Drawing.PointF64 bottomRight) { }
+        public RectF64(XenoAtom.Drawing.PointF64 topLeft, XenoAtom.Drawing.SizeF64 size) { }
+        public RectF64(double left, double top, double right, double bottom) { }
+        public double Bottom { get; }
+        public XenoAtom.Drawing.PointF64 BottomLeft { get; }
+        public XenoAtom.Drawing.PointF64 BottomRight { get; }
+        public XenoAtom.Drawing.PointF64 Center { get; }
+        public double Height { get; }
+        public bool IsEmpty { get; }
+        public bool IsFinite { get; }
+        public double Left { get; }
+        public double Right { get; }
+        public XenoAtom.Drawing.SizeF64 Size { get; }
+        public double Top { get; }
+        public XenoAtom.Drawing.PointF64 TopLeft { get; }
+        public XenoAtom.Drawing.PointF64 TopRight { get; }
+        public double Width { get; }
+        public static XenoAtom.Drawing.RectF64 Empty { get; }
+        public bool Contains(XenoAtom.Drawing.PointF64 point) { }
+        public bool Contains(XenoAtom.Drawing.RectF64 other) { }
+        public XenoAtom.Drawing.RectF64 Deflate(XenoAtom.Drawing.InsetsF64 insets) { }
+        public XenoAtom.Drawing.RectF64 Deflate(double amount) { }
+        public bool Equals(XenoAtom.Drawing.RectF64 other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public XenoAtom.Drawing.RectF64 Inflate(XenoAtom.Drawing.InsetsF64 insets) { }
+        public XenoAtom.Drawing.RectF64 Inflate(double amount) { }
+        public bool IntersectsWith(XenoAtom.Drawing.RectF64 other) { }
+        public XenoAtom.Drawing.RectF64 Offset(XenoAtom.Drawing.SizeF64 offset) { }
+        public XenoAtom.Drawing.Rect32 Round() { }
+        public XenoAtom.Drawing.Rect32 RoundOut() { }
+        public override string ToString() { }
+        public string ToString(string? format, System.IFormatProvider? formatProvider) { }
+        public bool TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format = default, System.IFormatProvider? provider = null) { }
+        public static XenoAtom.Drawing.RectF64 FromPoints(System.ReadOnlySpan<XenoAtom.Drawing.PointF64> points) { }
+        public static XenoAtom.Drawing.RectF64 FromPoints(XenoAtom.Drawing.PointF64 first, XenoAtom.Drawing.PointF64 second) { }
+        public static XenoAtom.Drawing.RectF64 FromSize(double left, double top, double width, double height) { }
+        public static XenoAtom.Drawing.RectF64 Intersect(XenoAtom.Drawing.RectF64 left, XenoAtom.Drawing.RectF64 right) { }
+        public static XenoAtom.Drawing.RectF64 Lerp(XenoAtom.Drawing.RectF64 from, XenoAtom.Drawing.RectF64 to, double amount) { }
+        public static XenoAtom.Drawing.RectF64 Parse(System.ReadOnlySpan<char> s) { }
+        public static XenoAtom.Drawing.RectF64 Parse(string s) { }
+        public static bool TryParse(System.ReadOnlySpan<char> s, out XenoAtom.Drawing.RectF64 result) { }
+        public static XenoAtom.Drawing.RectF64 Union(XenoAtom.Drawing.RectF64 left, XenoAtom.Drawing.RectF64 right) { }
+        public static XenoAtom.Drawing.RectF32 op_Explicit(XenoAtom.Drawing.RectF64 value) { }
+        public static XenoAtom.Drawing.Rect32 op_Explicit(XenoAtom.Drawing.RectF64 value) { }
+        public static bool operator !=(XenoAtom.Drawing.RectF64 left, XenoAtom.Drawing.RectF64 right) { }
+        public static XenoAtom.Drawing.RectF64 operator *(XenoAtom.Drawing.RectF64 left, double right) { }
+        public static XenoAtom.Drawing.RectF64 operator /(XenoAtom.Drawing.RectF64 left, double right) { }
+        public static bool operator ==(XenoAtom.Drawing.RectF64 left, XenoAtom.Drawing.RectF64 right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("{Rect}, TopLeft = {TopLeftRadius}, TopRight = {TopRightRadius}, BottomRight = {Bo" +
+        "ttomRightRadius}, BottomLeft = {BottomLeftRadius}")]
+    public readonly struct RoundedRectF64 : System.IEquatable<XenoAtom.Drawing.RoundedRectF64>, System.IFormattable, System.IParsable<XenoAtom.Drawing.RoundedRectF64>, System.ISpanFormattable, System.ISpanParsable<XenoAtom.Drawing.RoundedRectF64>
+    {
+        public RoundedRectF64(XenoAtom.Drawing.RectF64 rect, XenoAtom.Drawing.SizeF64 radius) { }
+        public RoundedRectF64(XenoAtom.Drawing.RectF64 rect, double radius) { }
+        public RoundedRectF64(XenoAtom.Drawing.RectF64 rect, XenoAtom.Drawing.SizeF64 topLeft, XenoAtom.Drawing.SizeF64 topRight, XenoAtom.Drawing.SizeF64 bottomRight, XenoAtom.Drawing.SizeF64 bottomLeft) { }
+        public RoundedRectF64(XenoAtom.Drawing.RectF64 rect, double topLeft, double topRight, double bottomRight, double bottomLeft) { }
+        public XenoAtom.Drawing.SizeF64 BottomLeftRadius { get; }
+        public XenoAtom.Drawing.SizeF64 BottomRightRadius { get; }
+        public bool HasUniformRadius { get; }
+        public bool IsEmpty { get; }
+        public bool IsFinite { get; }
+        public bool IsRect { get; }
+        public XenoAtom.Drawing.RectF64 Rect { get; }
+        public XenoAtom.Drawing.SizeF64 TopLeftRadius { get; }
+        public XenoAtom.Drawing.SizeF64 TopRightRadius { get; }
+        public bool Contains(XenoAtom.Drawing.PointF64 point) { }
+        public XenoAtom.Drawing.RoundedRectF64 Deflate(XenoAtom.Drawing.InsetsF64 insets) { }
+        public XenoAtom.Drawing.RoundedRectF64 Deflate(double amount) { }
+        public bool Equals(XenoAtom.Drawing.RoundedRectF64 other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public XenoAtom.Drawing.RoundedRectF64 Inflate(XenoAtom.Drawing.InsetsF64 insets) { }
+        public XenoAtom.Drawing.RoundedRectF64 Inflate(double amount) { }
+        public XenoAtom.Drawing.RoundedRectF64 Offset(XenoAtom.Drawing.SizeF64 offset) { }
+        public override string ToString() { }
+        public string ToString(string? format, System.IFormatProvider? formatProvider) { }
+        public bool TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format = default, System.IFormatProvider? provider = null) { }
+        public static XenoAtom.Drawing.RoundedRectF64 Lerp(in XenoAtom.Drawing.RoundedRectF64 from, in XenoAtom.Drawing.RoundedRectF64 to, double amount) { }
+        public static XenoAtom.Drawing.RoundedRectF64 Parse(System.ReadOnlySpan<char> s) { }
+        public static XenoAtom.Drawing.RoundedRectF64 Parse(string s) { }
+        public static bool TryParse(System.ReadOnlySpan<char> s, out XenoAtom.Drawing.RoundedRectF64 result) { }
+        public static XenoAtom.Drawing.RoundedRectF64 op_Implicit(XenoAtom.Drawing.RectF64 rect) { }
+        public static bool operator !=(in XenoAtom.Drawing.RoundedRectF64 left, in XenoAtom.Drawing.RoundedRectF64 right) { }
+        public static bool operator ==(in XenoAtom.Drawing.RoundedRectF64 left, in XenoAtom.Drawing.RoundedRectF64 right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("Width = {Width}, Height = {Height}")]
+    public readonly struct Size32 : System.IEquatable<XenoAtom.Drawing.Size32>, System.IFormattable, System.IParsable<XenoAtom.Drawing.Size32>, System.ISpanFormattable, System.ISpanParsable<XenoAtom.Drawing.Size32>
+    {
+        public Size32(int width, int height) { }
+        public int Height { get; }
+        public bool IsEmpty { get; }
+        public int Width { get; }
+        public static XenoAtom.Drawing.Size32 Zero { get; }
+        public void Deconstruct(out int width, out int height) { }
+        public bool Equals(XenoAtom.Drawing.Size32 other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public string ToString(string? format, System.IFormatProvider? formatProvider) { }
+        public bool TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format = default, System.IFormatProvider? provider = null) { }
+        public static XenoAtom.Drawing.Size32 Max(XenoAtom.Drawing.Size32 left, XenoAtom.Drawing.Size32 right) { }
+        public static XenoAtom.Drawing.Size32 Min(XenoAtom.Drawing.Size32 left, XenoAtom.Drawing.Size32 right) { }
+        public static XenoAtom.Drawing.Size32 Parse(System.ReadOnlySpan<char> s) { }
+        public static XenoAtom.Drawing.Size32 Parse(string s) { }
+        public static bool TryParse(System.ReadOnlySpan<char> s, out XenoAtom.Drawing.Size32 result) { }
+        public static XenoAtom.Drawing.Point32 op_Explicit(XenoAtom.Drawing.Size32 value) { }
+        public static XenoAtom.Drawing.SizeF32 op_Explicit(XenoAtom.Drawing.Size32 value) { }
+        public static XenoAtom.Drawing.SizeF64 op_Implicit(XenoAtom.Drawing.Size32 value) { }
+        public static bool operator !=(XenoAtom.Drawing.Size32 left, XenoAtom.Drawing.Size32 right) { }
+        public static XenoAtom.Drawing.Size32 operator *(XenoAtom.Drawing.Size32 left, int right) { }
+        public static XenoAtom.Drawing.Size32 operator +(XenoAtom.Drawing.Size32 left, XenoAtom.Drawing.Size32 right) { }
+        public static XenoAtom.Drawing.Size32 operator -(XenoAtom.Drawing.Size32 value) { }
+        public static XenoAtom.Drawing.Size32 operator -(XenoAtom.Drawing.Size32 left, XenoAtom.Drawing.Size32 right) { }
+        public static bool operator ==(XenoAtom.Drawing.Size32 left, XenoAtom.Drawing.Size32 right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("Width = {Width}, Height = {Height}")]
+    public readonly struct SizeF32 : System.IEquatable<XenoAtom.Drawing.SizeF32>, System.IFormattable, System.IParsable<XenoAtom.Drawing.SizeF32>, System.ISpanFormattable, System.ISpanParsable<XenoAtom.Drawing.SizeF32>
+    {
+        public SizeF32(float width, float height) { }
+        public float Height { get; }
+        public bool IsEmpty { get; }
+        public bool IsFinite { get; }
+        public float Length { get; }
+        public float LengthSquared { get; }
+        public float Width { get; }
+        public static XenoAtom.Drawing.SizeF32 Zero { get; }
+        public void Deconstruct(out float width, out float height) { }
+        public bool Equals(XenoAtom.Drawing.SizeF32 other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public string ToString(string? format, System.IFormatProvider? formatProvider) { }
+        public bool TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format = default, System.IFormatProvider? provider = null) { }
+        public static float Cross(XenoAtom.Drawing.SizeF32 left, XenoAtom.Drawing.SizeF32 right) { }
+        public static float Dot(XenoAtom.Drawing.SizeF32 left, XenoAtom.Drawing.SizeF32 right) { }
+        public static XenoAtom.Drawing.SizeF32 Lerp(XenoAtom.Drawing.SizeF32 from, XenoAtom.Drawing.SizeF32 to, float amount) { }
+        public static XenoAtom.Drawing.SizeF32 Max(XenoAtom.Drawing.SizeF32 left, XenoAtom.Drawing.SizeF32 right) { }
+        public static XenoAtom.Drawing.SizeF32 Min(XenoAtom.Drawing.SizeF32 left, XenoAtom.Drawing.SizeF32 right) { }
+        public static XenoAtom.Drawing.SizeF32 Parse(System.ReadOnlySpan<char> s) { }
+        public static XenoAtom.Drawing.SizeF32 Parse(string s) { }
+        public static bool TryParse(System.ReadOnlySpan<char> s, out XenoAtom.Drawing.SizeF32 result) { }
+        public static XenoAtom.Drawing.SizeF32 op_Explicit(System.Numerics.Vector2 value) { }
+        public static XenoAtom.Drawing.PointF32 op_Explicit(XenoAtom.Drawing.SizeF32 value) { }
+        public static XenoAtom.Drawing.Size32 op_Explicit(XenoAtom.Drawing.SizeF32 value) { }
+        public static System.Numerics.Vector2 op_Explicit(XenoAtom.Drawing.SizeF32 value) { }
+        public static XenoAtom.Drawing.SizeF64 op_Implicit(XenoAtom.Drawing.SizeF32 value) { }
+        public static bool operator !=(XenoAtom.Drawing.SizeF32 left, XenoAtom.Drawing.SizeF32 right) { }
+        public static XenoAtom.Drawing.SizeF32 operator *(XenoAtom.Drawing.SizeF32 left, float right) { }
+        public static XenoAtom.Drawing.SizeF32 operator +(XenoAtom.Drawing.SizeF32 left, XenoAtom.Drawing.SizeF32 right) { }
+        public static XenoAtom.Drawing.SizeF32 operator -(XenoAtom.Drawing.SizeF32 value) { }
+        public static XenoAtom.Drawing.SizeF32 operator -(XenoAtom.Drawing.SizeF32 left, XenoAtom.Drawing.SizeF32 right) { }
+        public static XenoAtom.Drawing.SizeF32 operator /(XenoAtom.Drawing.SizeF32 left, float right) { }
+        public static bool operator ==(XenoAtom.Drawing.SizeF32 left, XenoAtom.Drawing.SizeF32 right) { }
+    }
+    [System.Diagnostics.DebuggerDisplay("Width = {Width}, Height = {Height}")]
+    public readonly struct SizeF64 : System.IEquatable<XenoAtom.Drawing.SizeF64>, System.IFormattable, System.IParsable<XenoAtom.Drawing.SizeF64>, System.ISpanFormattable, System.ISpanParsable<XenoAtom.Drawing.SizeF64>
+    {
+        public SizeF64(double width, double height) { }
+        public double Height { get; }
+        public bool IsEmpty { get; }
+        public bool IsFinite { get; }
+        public double Length { get; }
+        public double LengthSquared { get; }
+        public double Width { get; }
+        public static XenoAtom.Drawing.SizeF64 Zero { get; }
+        public void Deconstruct(out double width, out double height) { }
+        public bool Equals(XenoAtom.Drawing.SizeF64 other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public string ToString(string? format, System.IFormatProvider? formatProvider) { }
+        public bool TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format = default, System.IFormatProvider? provider = null) { }
+        public static double Cross(XenoAtom.Drawing.SizeF64 left, XenoAtom.Drawing.SizeF64 right) { }
+        public static double Dot(XenoAtom.Drawing.SizeF64 left, XenoAtom.Drawing.SizeF64 right) { }
+        public static XenoAtom.Drawing.SizeF64 Lerp(XenoAtom.Drawing.SizeF64 from, XenoAtom.Drawing.SizeF64 to, double amount) { }
+        public static XenoAtom.Drawing.SizeF64 Max(XenoAtom.Drawing.SizeF64 left, XenoAtom.Drawing.SizeF64 right) { }
+        public static XenoAtom.Drawing.SizeF64 Min(XenoAtom.Drawing.SizeF64 left, XenoAtom.Drawing.SizeF64 right) { }
+        public static XenoAtom.Drawing.SizeF64 Parse(System.ReadOnlySpan<char> s) { }
+        public static XenoAtom.Drawing.SizeF64 Parse(string s) { }
+        public static bool TryParse(System.ReadOnlySpan<char> s, out XenoAtom.Drawing.SizeF64 result) { }
+        public static XenoAtom.Drawing.PointF64 op_Explicit(XenoAtom.Drawing.SizeF64 value) { }
+        public static XenoAtom.Drawing.SizeF32 op_Explicit(XenoAtom.Drawing.SizeF64 value) { }
+        public static XenoAtom.Drawing.Size32 op_Explicit(XenoAtom.Drawing.SizeF64 value) { }
+        public static bool operator !=(XenoAtom.Drawing.SizeF64 left, XenoAtom.Drawing.SizeF64 right) { }
+        public static XenoAtom.Drawing.SizeF64 operator *(XenoAtom.Drawing.SizeF64 left, double right) { }
+        public static XenoAtom.Drawing.SizeF64 operator +(XenoAtom.Drawing.SizeF64 left, XenoAtom.Drawing.SizeF64 right) { }
+        public static XenoAtom.Drawing.SizeF64 operator -(XenoAtom.Drawing.SizeF64 value) { }
+        public static XenoAtom.Drawing.SizeF64 operator -(XenoAtom.Drawing.SizeF64 left, XenoAtom.Drawing.SizeF64 right) { }
+        public static XenoAtom.Drawing.SizeF64 operator /(XenoAtom.Drawing.SizeF64 left, double right) { }
+        public static bool operator ==(XenoAtom.Drawing.SizeF64 left, XenoAtom.Drawing.SizeF64 right) { }
+    }
+    public readonly struct Stroke : System.IEquatable<XenoAtom.Drawing.Stroke>
+    {
+        public Stroke(double width) { }
+        public XenoAtom.Drawing.LineCap Cap { get; init; }
+        public double DashOffset { get; init; }
+        public System.ReadOnlySpan<double> Dashes { get; init; }
+        public XenoAtom.Drawing.LineJoin Join { get; init; }
+        public double MiterLimit { get; init; }
+        public double Width { get; init; }
+        public bool Equals(XenoAtom.Drawing.Stroke other) { }
+        public override bool Equals([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] object? obj) { }
+        public override int GetHashCode() { }
+        public static bool operator !=(in XenoAtom.Drawing.Stroke left, in XenoAtom.Drawing.Stroke right) { }
+        public static bool operator ==(in XenoAtom.Drawing.Stroke left, in XenoAtom.Drawing.Stroke right) { }
+    }
+    public enum SweepDirection : byte
+    {
+        Counterclockwise = 0,
+        Clockwise = 1,
+    }
+    public readonly struct TextRange : System.IEquatable<XenoAtom.Drawing.TextRange>
+    {
+        public TextRange(int Start, int End) { }
+        public int End { get; init; }
+        public int Length { get; }
+        public int Start { get; init; }
+        public bool Contains(int index) { }
+        public XenoAtom.Drawing.TextRange Normalize() { }
+    }
+}
