@@ -302,6 +302,21 @@ public sealed class PartialJpegTests
     }
 
     [TestMethod]
+    public void DamagedBlock_InEitherHalfOfAPair_DiscardsTheRow()
+    {
+        var file = TestFiles.Read("Jpeg", "422-restart-rows.jpg");
+        var whole = Bitmap.Decode(file);
+        var start = file.AsSpan().IndexOf((byte[])[0xFF, 0xD0]) + 2;
+        // After the restart, give either no block or one flat Y block (00 1010), then an invalid all-ones DC code.
+        foreach (var prefix in new byte[][] { [], [0x2B] })
+        {
+            byte[] damaged = [.. file.AsSpan(0, start), .. prefix, 0xFF, 0, 0xFF, 0, 0xFF, 0xD9];
+            Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(damaged)).Error);
+            CheckEnd(damaged, whole, 8, prefix.Length == 0 ? "first block" : "second block");
+        }
+    }
+
+    [TestMethod]
     public void DamagedPixels_EndTheImage()
     {
         // The second mark of a new start is missing, so nobody knows where the units after it belong

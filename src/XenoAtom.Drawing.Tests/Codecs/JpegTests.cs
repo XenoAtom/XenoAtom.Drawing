@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using XenoAtom.Drawing.Codecs.Jpeg;
 
@@ -378,33 +379,65 @@ public sealed class JpegTests
     }
 
     [TestMethod]
+    public void InverseTransform_RequiresSpaceForEightRows()
+    {
+        var block = new short[64];
+        var samples = new byte[128];
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => JpegInverseTransform.TransformTwo(block, block, block, 9, 10, samples, 15));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => JpegInverseTransform.Transform(block, block, 9, 8, samples, 7));
+        Assert.ThrowsExactly<ArgumentException>(() => JpegInverseTransform.TransformTwo(block, block, block, 0, 10, samples.AsSpan(0, 127), 16));
+
+        // Seven strides would wrap back into the span if the length were checked in 32 bits.
+        const int stride = (int)((1L << 32) / 7 + 1);
+        Assert.ThrowsExactly<ArgumentException>(() => JpegInverseTransform.TransformTwo(block, block, block, 9, 10, samples, stride));
+        Assert.ThrowsExactly<ArgumentException>(() => JpegInverseTransform.Transform(block, block, 10, 8, samples, stride));
+    }
+
+    [TestMethod]
     public void InverseTransformTwo_MatchesSingleAndStaysInItsArea()
     {
         var random = new Random(19);
         var (first, second, factors) = (new short[64], new short[64], new short[64]);
+        ReadOnlySpan<int> indices = [0, 9, 10, 63];
+        ReadOnlySpan<int> strides = [16, 17, 23, 64];
         for (var i = 0; i < 4000; i++)
         {
             var kind = i % 3;
-            var lastFirst = i % 4 == 0 ? 0 : i % 4 == 1 ? 9 : 63;
-            var lastSecond = (i / 4) % 4 == 0 ? 0 : (i / 4) % 4 == 1 ? 9 : 63;
-            Array.Clear(first);
-            Array.Clear(second);
+            var lastFirst = indices[i % 4];
+            var lastSecond = indices[i / 4 % 4];
             for (var j = 0; j < 64; j++)
             {
-                factors[j] = (short)(kind == 0 ? random.Next(1, 100) : 1);
-                var (row, column) = (j / 8, j % 8);
-                if (lastFirst == 63 || (lastFirst == 9 && row < 4 && column < 4) || (lastFirst == 0 && j == 0))
+                factors[j] = kind switch
                 {
-                    first[j] = kind switch
-                    {
-                        0 => (short)random.Next(-20, 21),
-                        1 => (short)random.Next(short.MinValue, short.MaxValue + 1),
-                        _ => random.Next(2) == 0 ? short.MinValue : short.MaxValue,
-                    };
-                }
-                if (lastSecond == 63 || (lastSecond == 9 && row < 4 && column < 4) || (lastSecond == 0 && j == 0))
+                    0 => (short)random.Next(1, 100),
+                    1 => (short)random.Next(short.MinValue, short.MaxValue + 1),
+                    _ => 1,
+                };
+            }
+            Fill(first, lastFirst);
+            Fill(second, lastSecond);
+
+            // Exactly enough space from an unaligned start, with guards before and after the slice.
+            var stride = strides[i / 16 % 4];
+            var length = 7 * stride + 16;
+            var expected = new byte[1 + length + 16];
+            var actual = new byte[expected.Length];
+            Array.Fill(expected, (byte)77);
+            Array.Fill(actual, (byte)77);
+            JpegInverseTransform.Transform(first, factors, lastFirst, 8, expected.AsSpan(1, length - 8), stride);
+            JpegInverseTransform.Transform(second, factors, lastSecond, 8, expected.AsSpan(9, length - 8), stride);
+            JpegInverseTransform.TransformTwo(first, second, factors, lastFirst, lastSecond, actual.AsSpan(1, length), stride);
+            CollectionAssert.AreEqual(expected, actual, $"pair {i}, stride {stride}, last ({lastFirst}, {lastSecond})");
+
+            void Fill(short[] block, int last)
+            {
+                Array.Clear(block);
+                // FindLast in a multi-scan file returns 9 for the whole upper left quarter.
+                var count = last == 9 ? 16 : last + 1;
+                for (var k = 0; k < count; k++)
                 {
-                    second[j] = kind switch
+                    var j = last == 9 ? k / 4 * 8 + k % 4 : JpegReader.NaturalOrder[k];
+                    block[j] = kind switch
                     {
                         0 => (short)random.Next(-20, 21),
                         1 => (short)random.Next(short.MinValue, short.MaxValue + 1),
@@ -412,16 +445,52 @@ public sealed class JpegTests
                     };
                 }
             }
+        }
+    }
 
-            const int stride = 23;
-            var expected = new byte[8 * stride];
-            var actual = new byte[8 * stride];
-            Array.Fill(expected, (byte)77);
-            Array.Fill(actual, (byte)77);
-            JpegInverseTransform.Transform(first, factors, lastFirst, 8, expected.AsSpan(0, 7 * stride + 8), stride);
-            JpegInverseTransform.Transform(second, factors, lastSecond, 8, expected.AsSpan(8, 7 * stride + 8), stride);
-            JpegInverseTransform.TransformTwo(first, second, factors, lastFirst, lastSecond, actual.AsSpan(0, 7 * stride + 16), stride);
-            CollectionAssert.AreEqual(expected, actual, $"pair {i}, last ({lastFirst}, {lastSecond})");
+    [TestMethod]
+    public void ThreeBlocksPerUnit_MatchSeparateScansWithAnOddWidth()
+    {
+        // Five visible Y blocks in two units of three. Separate scans omit the sixth block.
+        var data = TestFiles.Read("Jpeg", "411.jpg");
+        var frame = data.AsSpan().IndexOf((byte[])[0xFF, 0xC0]);
+        var scan = data.AsSpan().IndexOf((byte[])[0xFF, 0xDA]);
+        data[frame + 6] = 8;
+        data[frame + 8] = 39;
+        data[frame + 11] = 0x31;
+        var header = data.AsSpan(0, scan);
+        byte[] interleaved = [.. header, .. data.AsSpan(scan, 14), .. WriteBlocks(true), 0xFF, 0xD9];
+        // Two neutral blocks per chroma scan: the standard DC zero and end-of-block codes are both 00.
+        byte[] separate = [.. header,
+            0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 63, 0, .. WriteBlocks(false),
+            0xFF, 0xDA, 0, 8, 1, 2, 0x11, 0, 63, 0, 0,
+            0xFF, 0xDA, 0, 8, 1, 3, 0x11, 0, 63, 0, 0,
+            0xFF, 0xD9];
+        TestImages.AssertEqual(Bitmap.Decode(separate), Bitmap.Decode(interleaved));
+
+        static byte[] WriteBlocks(bool interleaved)
+        {
+            var buffer = new ArrayBufferWriter<byte>();
+            var bits = new JpegBitWriter(buffer);
+            var y = JpegStandardTables.Luminance;
+            var chroma = JpegStandardTables.Chrominance;
+            var block = new short[64];
+            int previous = 0, neutral = 0;
+            // Each scratch block must lose the coefficient at index 24 or 32 before its next use.
+            ReadOnlySpan<int> indices = [24, 32, 1, 1, 1, 0];
+            for (var i = 0; i < (interleaved ? 6 : 5); i++)
+            {
+                block[indices[i]] = (short)(5 + i);
+                bits.WriteBlock(block, ref previous, y.DcCodes, y.AcCodes);
+                Array.Clear(block);
+                if (interleaved && i % 3 == 2)
+                {
+                    bits.WriteBlock(block, ref neutral, chroma.DcCodes, chroma.AcCodes);
+                    bits.WriteBlock(block, ref neutral, chroma.DcCodes, chroma.AcCodes);
+                }
+            }
+            bits.Complete();
+            return buffer.WrittenSpan.ToArray();
         }
     }
 

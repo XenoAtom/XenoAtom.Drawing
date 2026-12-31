@@ -33,7 +33,7 @@ internal static class JpegInverseTransform
     /// <summary>Decodes a block to 8 × 8, 4 × 4, 2 × 2 samples or a single one.</summary>
     /// <param name="coefficients">64 numbers in the order of rows.</param>
     /// <param name="factors">The factor of each one.</param>
-    /// <param name="last">The zigzag index of the last coefficient that is not 0, or a larger one.</param>
+    /// <param name="last">0 for DC only, 1 to 9 for the upper left 4 × 4, or 10 and above for any block. The last nonzero zigzag index suffices.</param>
     /// <param name="size">The width and the height of the result: 8, 4, 2 or 1.</param>
     /// <param name="samples">The first row of the result. It has to reach to the end of the last one.</param>
     /// <param name="stride">The distance to the next row.</param>
@@ -43,6 +43,7 @@ internal static class JpegInverseTransform
         switch (size)
         {
             case 8:
+                BitmapMemory.CheckSource<byte>(samples, stride, new(8, 8), 8, nameof(samples));
                 Transform8(coefficients, factors, last, samples, stride);
                 break;
             case 4:
@@ -66,9 +67,10 @@ internal static class JpegInverseTransform
     public static void TransformTwo(ReadOnlySpan<short> first, ReadOnlySpan<short> second, ReadOnlySpan<short> factors, int lastFirst, int lastSecond, Span<byte> samples, int stride)
     {
         Debug.Assert(first.Length == 64 && second.Length == 64 && factors.Length == 64);
+        BitmapMemory.CheckSource<byte>(samples, stride, new(16, 8), 16, nameof(samples));
         if (Avx512BW.IsSupported && lastFirst != 0 && lastSecond != 0)
         {
-            ref var sample = ref MemoryMarshal.GetReference(samples[..(7 * stride + 16)]);
+            ref var sample = ref MemoryMarshal.GetReference(samples);
             JpegTransforms512.InverseTwo(ref MemoryMarshal.GetReference(first[..64]), ref MemoryMarshal.GetReference(second[..64]), ref MemoryMarshal.GetReference(factors[..64]), ref sample, (nuint)stride);
             return;
         }
@@ -88,8 +90,7 @@ internal static class JpegInverseTransform
         }
         else if (Avx2.IsSupported)
         {
-            // One check for all rows.
-            ref var sample = ref MemoryMarshal.GetReference(samples[..(7 * stride + 8)]);
+            ref var sample = ref MemoryMarshal.GetReference(samples);
             JpegTransforms256.Inverse(ref MemoryMarshal.GetReference(coefficients[..64]), ref MemoryMarshal.GetReference(factors[..64]), ref sample, (nuint)stride);
         }
         else if (AdvSimd.Arm64.IsSupported)
@@ -515,8 +516,7 @@ internal static class JpegInverseTransform
         var rows45 = ToSignedBytes(r4, r5) ^ offset;
         var rows67 = ToSignedBytes(r6, r7) ^ offset;
 
-        // One check for all rows.
-        ref var sample = ref MemoryMarshal.GetReference(samples[..(7 * stride + 8)]);
+        ref var sample = ref MemoryMarshal.GetReference(samples);
         var step = (nuint)stride;
         Vector128Helper.StoreLower(rows01, ref sample);
         Vector128Helper.StoreUpper(rows01, ref Unsafe.Add(ref sample, step));
