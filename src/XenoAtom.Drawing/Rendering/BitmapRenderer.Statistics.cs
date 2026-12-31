@@ -98,7 +98,6 @@ internal sealed class CellCounters(CacheRemovals removals)
         foreach (ref readonly var item in frame.Items.AsSpan())
         {
             _counts.DrawCalls += item.Kind is CellItemKind.LayerStart or CellItemKind.LayerEnd ? 0 : 1;
-            _counts.Glyphs += item.Kind == CellItemKind.Glyph ? 1 : 0;
         }
         _counts.Layers += frame.DrawnLayerCount;
         _counts.Clips += frame.UsedClipCount;

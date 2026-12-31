@@ -284,7 +284,7 @@ public sealed class PublicStructTests
             new CacheStatistics { Bytes = 100, Entries = 2, Evicted = 3 },
             new RenderStatistics
             {
-                FrameNumber = 1, DrawCalls = 2, Layers = 3, Clips = 4, Area = new Rect32(1, 2, 3, 4), TargetSize = new(5, 6), NewGlyphs = 7, ReusedGlyphs = 8, NewShapes = 9, ReusedShapes = 10,
+                FrameNumber = 1, DrawCalls = 2, Layers = 3, Clips = 4, Area = new Rect32(1, 2, 3, 4), TargetSize = new(5, 6), NewGlyphs = 7, NewShapes = 9,
                 ImageCache = new() { Bytes = 1 }, ShapeCache = new() { Entries = 2 }, LayerCache = new() { Evicted = 3 },
             },
             new GpuFrameTime(1, TimeSpan.FromMilliseconds(2)),

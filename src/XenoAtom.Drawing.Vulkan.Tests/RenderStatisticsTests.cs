@@ -36,7 +36,7 @@ public sealed class RenderStatisticsTests
 
         Draw(renderer, target, picture, s_options);
         var second = renderer.LastStatistics!.Value;
-        Assert.AreEqual((0, 3, 0, 2), (second.NewGlyphs, second.ReusedGlyphs, second.NewShapes, second.ReusedShapes));
+        Assert.AreEqual((0, 0), (second.NewGlyphs, second.NewShapes));
         Assert.AreEqual(first.DrawCalls, second.DrawCalls);
         Assert.AreEqual(2, second.FrameNumber);
     }
@@ -161,7 +161,7 @@ public sealed class RenderStatisticsTests
         Assert.AreEqual((3, 3, 1, 2), (first.Layers, first.Clips, first.NewGlyphs, first.NewShapes));
         Draw(renderer, target, picture, s_options);
         var second = renderer.LastStatistics!.Value;
-        Assert.AreEqual((1, 0, 0, 0, 0, 0), (second.DrawCalls, second.Layers, second.Clips, second.NewGlyphs, second.ReusedGlyphs, second.NewShapes));
+        Assert.AreEqual((1, 0, 0, 0, 0), (second.DrawCalls, second.Layers, second.Clips, second.NewGlyphs, second.NewShapes));
     }
 
     [TestMethod]

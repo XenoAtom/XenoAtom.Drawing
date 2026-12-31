@@ -17,19 +17,38 @@ if (renderer.LastStatistics is { } frame)
 
 A `VulkanRenderer` has the same two properties. The statistics are plain values: you can keep them, compare them and read them in every frame without an allocation. While `CollectsStatistics` is off, frames are as fast as without it.
 
-## What the numbers say
+## What is promised and what can change
+
+`RenderStatistics` contains two kinds of numbers:
+
+- **Stable frame identity and pixel coverage:** `FrameNumber`, `TargetSize`, `TargetPixels`, `Area` and `DrawnPixels`. Every renderer keeps these meanings across versions.
+- **Diagnostic work and cache counters:** `DrawCalls`, `Layers`, `Clips`, `NewGlyphs`, `NewShapes`, `ImageCache`, `ShapeCache` and `LayerCache`. These describe internal work of the current renderer, not what is in your picture. Their exact values can change between versions as culling, batching and caching evolve.
+
+Future versions may add new init-only properties to `RenderStatistics` and `CacheStatistics`.
 
 | To find out | Look at |
 | :--- | :--- |
 | Whether you draw more of the window than has changed | `DrawnPixels` and `TargetPixels`, or the rectangles in `Area` |
 | Whether layers or clips cost time | `Layers` and `Clips` |
 | Whether paths and text are made again | `NewShapes` and `NewGlyphs`. If you draw the same `Picture` again, both are usually 0 with a GPU |
-| How many commands the GPU gets | `DrawCalls` |
+| How much drawing work the renderer issued | `DrawCalls` |
 | Whether a budget is too small | `Evicted` in `ImageCache`, `ShapeCache` and `LayerCache` |
 
-The numbers are about work, not about your picture. A shape that another one hides may not count. A layer that only moves its content needs no pixels of its own, so it does not count either.
+The diagnostic numbers are about work, not about your picture. A shape that another one hides may not count. A layer that only moves its content needs no pixels of its own, so it does not count either.
 
 Each call of `Render` is a frame, and so is each drawing into a [surface](surfaces.md). `FrameNumber` tells them apart.
+
+## Differences between CPU and GPU
+
+The two renderers work in different ways, so compare diagnostic numbers only from the same renderer and version:
+
+| Member | `VulkanRenderer` (GPU) | `BitmapRenderer` (CPU) |
+| :--- | :--- | :--- |
+| `DrawCalls` | Batched GPU draw calls (many shapes share one call) | Individual visible shapes, images, glyphs, backdrops and blurred pictures |
+| `NewShapes` | Newly tiled shapes (cached between frames, usually 0 when repeated) | Shapes tiled in this frame (edges are not cached between frames) |
+| `ImageCache` | GPU textures for bitmaps, live images and picture images | CPU copies of writable bitmaps, reduced direct-read levels, picture images and HDR pyramids |
+| `ShapeCache` | GPU path edges, tiles, glyph atlas entries, color glyphs and cell lists | CPU small-glyph images and color-glyph paintings |
+| `LayerCache` | GPU render targets and pages (one entry per target) | CPU spare blur and filter pool (0 or 1 entry) |
 
 ## The caches
 
@@ -41,13 +60,13 @@ if (renderer.LastStatistics is { } frame)
 }
 ```
 
-The three caches are the ones that [CacheBudgets](performance.md#choose-a-budget) limits. If you have set a budget and `Evicted` stays above 0 while you draw the same picture, try a larger one.
+The three caches are the ones that [CacheBudgets](performance.md#choose-a-budget) limits. `Bytes` matches what the budget counts, while `Entries` and `Evicted` depend on each renderer's internal cache layout. If you have set a budget and `Evicted` stays above 0 while you draw the same picture, try a larger one.
 
 The memory of the whole device also has your own textures and buffers. `GraphicsDevice.GetMemoryStatistics` reports it.
 
 ## Compare the numbers in a test
 
-Without a GPU, the numbers are the same on every computer. So a test can check that a blinking caret draws only its own pixels:
+Without a GPU, the numbers are the same on every computer for a given version. So a test can check that a blinking caret draws only its own pixels:
 
 ```csharp
 var renderer = new BitmapRenderer { CollectsStatistics = true };
@@ -58,7 +77,7 @@ if (renderer.LastStatistics?.DrawnPixels != 2 * 20)
 }
 ```
 
-Compare the pixels, the layers and the new glyphs. Set `MaxThreads` to 1 if you also compare the caches, because more threads need more memory. A new version of the library may need another number of draw calls for the same picture. Do not compare the numbers of the two renderers with each other, because they work in different ways.
+For tests that should survive library upgrades, assert on `DrawnPixels`, `TargetPixels`, `Area`, or relative bounds (such as fewer new glyphs or layers) rather than exact `DrawCalls` or cache entry counts. Set `MaxThreads` to 1 if you also compare the caches, because more threads need more memory.
 
 ## The time of the GPU
 

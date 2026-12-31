@@ -145,7 +145,7 @@ public sealed partial class VulkanRenderer
 internal sealed class FrameCounters(CacheRemovals removals)
 {
     private FrameCounts _counts = new(removals);
-    private (long Glyphs, long New, long Found) _tiles; // Until the frame began, and then in it
+    private (long Glyphs, long New) _tiles; // Until the frame began, and then in it
 
     /// <summary>Gets the statistics of the last frame, or null.</summary>
     public RenderStatistics? Last { get; private set; }
@@ -154,7 +154,7 @@ internal sealed class FrameCounters(CacheRemovals removals)
     public void Begin(long frameNumber, in PixelArea area, Size32 targetSize, TileCache cache)
     {
         Last = null;
-        _tiles = (cache.MadeImageCount, cache.MadeCount, cache.FoundCount);
+        _tiles = (cache.MadeImageCount, cache.MadeCount);
         _counts.Begin(frameNumber, area, targetSize);
     }
 
@@ -163,18 +163,14 @@ internal sealed class FrameCounters(CacheRemovals removals)
     {
         _counts.Layers += frame.DrawnLayerCount;
         _counts.Clips += frame.UsedClipCount;
-        foreach (ref readonly var instance in frame.Instances.AsSpan())
-        {
-            _counts.Glyphs += instance.Draw >> 24 == (uint)GpuInstanceKind.Glyph ? 1 : 0;
-        }
     }
 
     /// <summary>Says that all is drawn, before the caches get smaller.</summary>
     public void Complete(int drawCalls, TileCache cache)
     {
         _counts.DrawCalls = drawCalls;
-        _tiles = (cache.MadeImageCount - _tiles.Glyphs, cache.MadeCount - _tiles.New, cache.FoundCount - _tiles.Found);
-        (_counts.NewShapes, _counts.ReusedShapes) = ((int)_tiles.New, (int)_tiles.Found);
+        _tiles = (cache.MadeImageCount - _tiles.Glyphs, cache.MadeCount - _tiles.New);
+        _counts.NewShapes = (int)_tiles.New;
     }
 
     /// <summary>Says that the frame is over. It is not called after an exception.</summary>

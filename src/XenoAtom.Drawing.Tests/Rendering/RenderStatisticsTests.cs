@@ -49,16 +49,14 @@ public sealed class RenderStatisticsTests
         Assert.AreEqual(3, first.Layers);
         Assert.AreEqual(3, first.Clips); // With the shape of the backdrop, and without the one that hides nothing
         Assert.AreEqual(1, first.NewGlyphs);
-        Assert.AreEqual(CountedPicture.GlyphCount - 1, first.ReusedGlyphs);
         Assert.AreEqual(2, first.NewShapes);
-        Assert.AreEqual(0, first.ReusedShapes);
         Assert.AreEqual(target.Size, first.TargetSize);
         Assert.AreEqual(160 * 112, first.TargetPixels);
         Assert.AreEqual(160 * 112, first.DrawnPixels);
 
         renderer.Render(target, picture, s_options);
         var second = renderer.LastStatistics!.Value;
-        Assert.AreEqual(first with { FrameNumber = 2, NewGlyphs = 0, ReusedGlyphs = CountedPicture.GlyphCount }, second);
+        Assert.AreEqual(first with { FrameNumber = 2, NewGlyphs = 0 }, second);
     }
 
     [TestMethod]
