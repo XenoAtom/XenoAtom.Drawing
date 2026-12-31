@@ -124,11 +124,14 @@ internal ref struct JpegBitReader
         Debug.Assert(block.Length == 64);
         ref var coefficients = ref MemoryMarshal.GetReference(block);
         ref var order = ref MemoryMarshal.GetReference(JpegReader.NaturalOrder);
+        ref var dataRef = ref MemoryMarshal.GetReference(_data);
+        var dataLimit = _data.Length - 8;
+        var position = _position;
         var bits = _bits;
         var count = _count;
-        if (count < 32)
+        if (count < 16)
         {
-            Fill(ref this, ref bits, ref count);
+            Fill(ref this, ref dataRef, dataLimit, ref position, ref bits, ref count);
         }
 
         // The first coefficient is the difference to the one of the block before.
@@ -138,13 +141,21 @@ internal ref struct JpegBitReader
         {
             if (entry == 0 && (entry = dcTable.Find((int)(bits >> 48))) == 0)
             {
+                _position = position;
+                _bits = bits;
+                _count = count;
                 return -1;
             }
-            bits <<= entry & 0xFF;
-            count -= entry & 0xFF;
+            var length = entry & 0xFF;
+            bits <<= length;
+            count -= length;
             var size = entry >> 8;
             if (size > 0)
             {
+                if (count < size)
+                {
+                    Fill(ref this, ref dataRef, dataLimit, ref position, ref bits, ref count);
+                }
                 value = Extend(bits, size);
                 bits <<= size;
                 count -= size;
@@ -152,7 +163,7 @@ internal ref struct JpegBitReader
         }
         else
         {
-            bits <<= entry & 0xFF;
+            bits <<= entry;
             count -= entry & 0xFF;
         }
         value += previousDc;
@@ -164,17 +175,17 @@ internal ref struct JpegBitReader
         var k = 1;
         do
         {
-            // A code and its number have at most 31 bits.
-            if (count < 32)
+            // Fast-path entries consume at most LookupBits (10) bits, and Find needs 16 bits.
+            if (count < 16)
             {
-                Fill(ref this, ref bits, ref count);
+                Fill(ref this, ref dataRef, dataLimit, ref position, ref bits, ref count);
             }
 
             entry = Unsafe.Add(ref lookup, (nint)(bits >> (64 - JpegHuffmanTable.LookupBits)));
             value = entry >> 16;
             if (value != 0)
             {
-                bits <<= entry & 0xFF;
+                bits <<= entry;
                 count -= entry & 0xFF;
                 k += (entry >> 8) & 0xFF;
                 last = k;
@@ -183,12 +194,24 @@ internal ref struct JpegBitReader
                 continue;
             }
 
+            // EOB (symbol 0) has length in 1..LookupBits and upper bytes 0.
+            if ((uint)(entry - 1) < 0xFF)
+            {
+                bits <<= entry;
+                count -= entry;
+                break;
+            }
+
             if (entry == 0 && (entry = acTable.Find((int)(bits >> 48))) == 0)
             {
+                _position = position;
+                _bits = bits;
+                _count = count;
                 return -1;
             }
-            bits <<= entry & 0xFF;
-            count -= entry & 0xFF;
+            var length = entry & 0xFF;
+            bits <<= length;
+            count -= length;
             var zeros = entry >> 12;
             var size = (entry >> 8) & 15;
             if (size == 0)
@@ -202,6 +225,10 @@ internal ref struct JpegBitReader
                 continue;
             }
 
+            if (count < size)
+            {
+                Fill(ref this, ref dataRef, dataLimit, ref position, ref bits, ref count);
+            }
             k += zeros;
             last = k;
             Unsafe.Add(ref coefficients, (nint)Unsafe.Add(ref order, k)) = (short)Extend(bits, size);
@@ -211,6 +238,7 @@ internal ref struct JpegBitReader
         }
         while (k < 64);
 
+        _position = position;
         _bits = bits;
         _count = count;
         return k <= 64 ? last : -1;
@@ -278,21 +306,24 @@ internal ref struct JpegBitReader
         ref var coefficients = ref MemoryMarshal.GetReference(block);
         ref var order = ref MemoryMarshal.GetReference(JpegReader.NaturalOrder);
         ref var lookup = ref table.Lookup;
+        ref var dataRef = ref MemoryMarshal.GetReference(_data);
+        var dataLimit = _data.Length - 8;
+        var position = _position;
         var bits = _bits;
         var count = _count;
         var k = first;
         do
         {
-            if (count < 32)
+            if (count < 16)
             {
-                Fill(ref this, ref bits, ref count);
+                Fill(ref this, ref dataRef, dataLimit, ref position, ref bits, ref count);
             }
 
             var entry = Unsafe.Add(ref lookup, (nint)(bits >> (64 - JpegHuffmanTable.LookupBits)));
             var value = entry >> 16;
             if (value != 0)
             {
-                bits <<= entry & 0xFF;
+                bits <<= entry;
                 count -= entry & 0xFF;
                 k += (entry >> 8) & 0xFF;
                 Unsafe.Add(ref coefficients, (nint)Unsafe.Add(ref order, k)) = (short)(value << low);
@@ -302,10 +333,14 @@ internal ref struct JpegBitReader
 
             if (entry == 0 && (entry = table.Find((int)(bits >> 48))) == 0)
             {
+                _position = position;
+                _bits = bits;
+                _count = count;
                 return false;
             }
-            bits <<= entry & 0xFF;
-            count -= entry & 0xFF;
+            var length = entry & 0xFF;
+            bits <<= length;
+            count -= length;
             var zeros = entry >> 12;
             var size = (entry >> 8) & 15;
             if (size == 0)
@@ -316,6 +351,10 @@ internal ref struct JpegBitReader
                     _emptyBlocks = (1 << zeros) - 1;
                     if (zeros > 0)
                     {
+                        if (count < zeros)
+                        {
+                            Fill(ref this, ref dataRef, dataLimit, ref position, ref bits, ref count);
+                        }
                         _emptyBlocks += (int)(bits >> (64 - zeros));
                         bits <<= zeros;
                         count -= zeros;
@@ -326,6 +365,10 @@ internal ref struct JpegBitReader
                 continue;
             }
 
+            if (count < size)
+            {
+                Fill(ref this, ref dataRef, dataLimit, ref position, ref bits, ref count);
+            }
             k += zeros;
             Unsafe.Add(ref coefficients, (nint)Unsafe.Add(ref order, k)) = (short)(Extend(bits, size) << low);
             bits <<= size;
@@ -334,6 +377,7 @@ internal ref struct JpegBitReader
         }
         while (k < end);
 
+        _position = position;
         _bits = bits;
         _count = count;
         return k <= end;
@@ -498,29 +542,40 @@ internal ref struct JpegBitReader
 
     /// <summary>Adds bits until there are at least 56. The variables of the caller must not get an address, so they come back as copies.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Fill(ref JpegBitReader reader, ref ulong bits, ref int count)
+    private static void Fill(ref JpegBitReader reader, ref byte dataRef, int dataLimit, ref int position, ref ulong bits, ref int count)
     {
-        var position = reader._position;
-        var data = reader._data;
-        if (position <= data.Length - 8)
+        if (position <= dataLimit && count >= 0)
         {
-            var next = BinaryPrimitives.ReadUInt64BigEndian(MemoryMarshal.CreateReadOnlySpan(ref Unsafe.Add(ref MemoryMarshal.GetReference(data), position), 8));
+            var raw = Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref dataRef, (nint)position));
 
-            // Without a byte FF, all bytes are bits. The test is the one for a byte that is 0, on the complement.
-            if (((~next - 0x0101010101010101) & next & 0x8080808080808080) == 0)
+            // Without a byte FF, all bytes are bits. The test is byte-order independent, so it runs in parallel with endian reversal.
+            if (((~raw - 0x0101010101010101UL) & raw & 0x8080808080808080UL) == 0)
             {
+                var next = BitConverter.IsLittleEndian ? BinaryPrimitives.ReverseEndianness(raw) : raw;
                 bits |= next >> count;
-                reader._position = position + ((63 - count) >> 3);
+                position += (63 - count) >> 3;
                 count |= 56;
                 return;
             }
         }
 
+        reader._position = position;
         reader._bits = bits;
         reader._count = count;
         reader.FillFields();
+        position = reader._position;
         bits = reader._bits;
         count = reader._count;
+    }
+
+    /// <summary>Adds bits until there are at least 56. The variables of the caller must not get an address, so they come back as copies.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Fill(ref JpegBitReader reader, ref ulong bits, ref int count)
+    {
+        var position = reader._position;
+        ref var dataRef = ref MemoryMarshal.GetReference(reader._data);
+        Fill(ref reader, ref dataRef, reader._data.Length - 8, ref position, ref bits, ref count);
+        reader._position = position;
     }
 
     /// <summary>Adds bits to the fields, one byte after the other.</summary>
