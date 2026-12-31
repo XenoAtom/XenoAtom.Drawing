@@ -16,6 +16,6 @@ public sealed class SvgReferenceTests
 
         // Without the counts, nobody would see that the reader gives up a file
         int Count(SvgOutcome outcome) => results.Count(result => result.Outcome == outcome);
-        Assert.AreEqual((287, 34, 102), (Count(SvgOutcome.Same), Count(SvgOutcome.Explained), Count(SvgOutcome.NotSupported)));
+        Assert.AreEqual((293, 28, 102), (Count(SvgOutcome.Same), Count(SvgOutcome.Explained), Count(SvgOutcome.NotSupported)));
     }
 }

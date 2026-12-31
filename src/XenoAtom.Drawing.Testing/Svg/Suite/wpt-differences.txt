@@ -21,13 +21,7 @@ svg/path/distance/path-length-css-zero.tentative: 1.00 0.649 0.421: we ignore `p
 svg/path/distance/path-length-css-zoom.tentative: 1.00 0.587 0.003: we ignore `path-length` of a style, as all browsers do. It is only a proposal.
 svg/path/property/d-none: 1.00 0.989 0.978: we ignore `d: none` of a style, and `Omissions` does not say so. SVG 2 supports the test, and so do Chromium and Firefox.
 svg/pservers/reftests/gradient-inheritance-not-in-rendertree-01.tentative: 1.00 0.989 0.978: we find a gradient or a pattern inside of a `text`. Chromium and Firefox do not. SVG 2 does not say.
-svg/pservers/reftests/gradient-transform-01: 1.00 0.989 0.978: with a matrix without an inverse, we fill with the last color. All browsers take the color after the link. SVG 2 does not say.
-svg/pservers/reftests/gradient-transform-02: 1.00 0.989 0.978: with a matrix without an inverse, we fill with the last color. All browsers take the color after the link. SVG 2 does not say.
-svg/pservers/reftests/linear-gradient-transform-empty-attr: 1.00 0.948 0.935: we take an empty matrix for one that changes nothing. All browsers take it for none, and look at the element of the `href`.
 svg/pservers/reftests/pattern-inheritance-not-in-rendertree-01.tentative: 1.00 0.989 0.978: we find a gradient or a pattern inside of a `text`. Chromium and Firefox do not. SVG 2 does not say.
-svg/pservers/reftests/pattern-transform-02: 1.00 0.989 0.978: with a matrix without an inverse, we draw nothing. All browsers take the color after the link. SVG 2 does not say.
-svg/pservers/reftests/pattern-transform-empty-attr: 1.00 0.981 0.962: we take an empty matrix for one that changes nothing. All browsers take it for none, and look at the element of the `href`.
-svg/pservers/reftests/radial-gradient-transform-empty-attr: 1.00 0.850 0.824: we take an empty matrix for one that changes nothing. All browsers take it for none, and look at the element of the `href`.
 svg/render/order/z-index.tentative: 1.00 0.736 0.542: we ignore `z-index`, as all browsers do. SVG 2 leaves it to a later version.
 svg/struct/reftests/use-encoding: 1.00 0.989 0.978: we do not decode `%20` in a link to an element. All browsers do.
 svg/styling/css-var-on-length-attributes-01: 1.00 0.989 0.978: we leave out a shape with `var()` in an attribute, and `Omissions` does not say so. All browsers draw it.

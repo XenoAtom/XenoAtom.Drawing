@@ -75,6 +75,47 @@ public sealed class SvgBrowserTests
         Assert.IsTrue(svg.Omissions.IsEmpty);
     }
 
+    // What cannot be drawn leaves the color after the link. A gradient without stops is none of these: it paints nothing
+    [TestMethod]
+    [DataRow("<pattern id='p' width='0' height='9'><rect width='9' height='9'/></pattern>", "00ff00", "-")]
+    [DataRow("<pattern id='p' width='-9' height='9' patternUnits='userSpaceOnUse'><rect width='9' height='9'/></pattern>", "00ff00", "-")]
+    [DataRow("<pattern id='p' width='9' height='9'/>", "00ff00", "-")]
+    [DataRow("<pattern id='p' width='9' height='9' viewBox='0 0 0 9'><rect width='9' height='9'/></pattern>", "00ff00", "-")]
+    [DataRow("<pattern id='p' width='9' height='9' patternTransform='scale(0)'><rect width='9' height='9'/></pattern>", "00ff00", "-")]
+    [DataRow("<linearGradient id='p' gradientTransform='scale(0)'><stop/><stop offset='1'/></linearGradient>", "00ff00", "-")]
+    [DataRow("<radialGradient id='p' gradientTransform='matrix(1 1 1 1 0 0)'><stop/></radialGradient>", "00ff00", "-")]
+    [DataRow("<linearGradient id='p'/>", "-", "-")]
+    public void Paint_ThatCannotBeDrawn_IsTheColorAfterTheLink(string paint, string color, string without)
+    {
+        foreach (var shape in new[] { "stroke='none' fill", "stroke-width='200' fill='none' stroke" })
+        {
+            Assert.AreEqual(color, SvgFile.Draw($"{paint}<rect width='100' height='100' {shape}='url(#p) lime'/>").GetHex(50, 50));
+            Assert.AreEqual(without, SvgFile.Draw($"{paint}<rect width='100' height='100' {shape}='url(#p)'/>").GetHex(50, 50));
+        }
+    }
+
+    [TestMethod]
+    public void Pattern_ThatDrawsItself_HasTheColorAfterTheLink()
+        => Assert.AreEqual("00ff00", SvgFile.Draw("<pattern id='p' width='1' height='1'><rect width='100' height='100' fill='url(#p) lime'/></pattern><rect width='100' height='100' fill='url(#p) red'/>").GetHex(50, 50));
+
+    // One that is wrong hides the matrix of the other element, but one without anything in it is as none
+    [TestMethod]
+    [DataRow("", "ff0000")]
+    [DataRow(" \n", "ff0000")]
+    [DataRow("none", "00ff00")]
+    [DataRow("bogus", "00ff00")]
+    public void EmptyTransform_IsTheOneOfTheLink(string transform, string color)
+    {
+        Assert.AreEqual(color, SvgFile.Draw($"""
+            <linearGradient id="a" gradientTransform="translate(-1 0)"><stop stop-color="lime"/><stop offset="0.9" stop-color="lime"/><stop offset="0.9" stop-color="red"/></linearGradient>
+            <linearGradient id="b" href="#a" gradientTransform="{transform}"/><rect width="100" height="100" fill="url(#b)"/>
+            """).GetHex(50, 50));
+        Assert.AreEqual(color, SvgFile.Draw($"""
+            <pattern id="a" width="1" height="1" patternTransform="translate(50 0)"><rect width="50" height="100" fill="red"/><rect x="50" width="50" height="100" fill="lime"/></pattern>
+            <pattern id="b" href="#a" patternTransform="{transform}"/><rect width="100" height="100" fill="url(#b)"/>
+            """).GetHex(75, 50));
+    }
+
     [TestMethod]
     public void Link_CanHaveSpacesAround()
         => Assert.AreEqual("ff0000", SvgFile.Draw("<defs><rect id='a' width='100' height='100' fill='red'/></defs><use href=' #a\n'/>").GetHex(50, 50));

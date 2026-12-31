@@ -161,7 +161,7 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
         var fill = GetPaint(node, style, "fill", out var pattern);
         if (pattern is not null)
         {
-            DrawPattern(pattern, node, path, null, GetRule(node, style, "fill-rule"), GetOpacity(style, "fill"), matrix);
+            DrawPattern(pattern, path, null, GetRule(node, style, "fill-rule"), GetOpacity(style, "fill"), matrix);
         }
         else if (fill is { } paint)
         {
@@ -185,7 +185,7 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
         var isFixed = style.GetText("vector-effect") == "non-scaling-stroke";
         if (pattern is not null)
         {
-            DrawPattern(pattern, node, path, stroke, FillRule.NonZero, GetOpacity(style, "stroke"), matrix);
+            DrawPattern(pattern, path, stroke, FillRule.NonZero, GetOpacity(style, "stroke"), matrix);
         }
         else if (isFixed && line!.Value.Source is null)
         {

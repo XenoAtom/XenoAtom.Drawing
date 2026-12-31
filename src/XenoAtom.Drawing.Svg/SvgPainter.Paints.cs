@@ -8,8 +8,8 @@ namespace XenoAtom.Drawing.Svg;
 
 internal sealed partial class SvgPainter
 {
-    /// <summary>Gets the paint of a shape, or <c>null</c> for none and for a pattern.</summary>
-    private Paint? GetPaint(SvgNode node, SvgStyle style, string name, out SvgElement? pattern, bool hasOpacity = true)
+    /// <summary>Gets the paint of a shape, or <c>null</c> for none and for a pattern. What cannot be drawn leaves the color after its link, as in browsers.</summary>
+    private Paint? GetPaint(SvgNode node, SvgStyle style, string name, out PatternTile? pattern, bool hasOpacity = true)
     {
         pattern = null;
         var (link, color) = style.Get(name, (null, name == "fill" ? Colors.Black : null), (string text, SvgStyle _, out (string?, Color?) value) => TryParsePaint(text, style, out value));
@@ -21,8 +21,8 @@ internal sealed partial class SvgPainter
                 case "linearGradient" or "radialGradient":
                     paint = CreateGradient(element, node, paint);
                     break;
-                case "pattern" when node.PaintBounds is { Width: > 0, Height: > 0 } || !IsRelative(reader.GetChain(element, "pattern"), "patternUnits", true):
-                    pattern = element;
+                case "pattern" when ReadPattern(element, node) is { } tile:
+                    pattern = tile;
                     return null;
             }
         }
@@ -67,7 +67,7 @@ internal sealed partial class SvgPainter
     /// <summary>Creates the paint for a gradient.</summary>
     /// <param name="element">The gradient.</param>
     /// <param name="node">The shape that has it.</param>
-    /// <param name="fallback">What a shape without an area gets, if the gradient is relative to its size.</param>
+    /// <param name="fallback">What the shape gets if the gradient is relative to its size and it has none, or if the matrix of the gradient has no inverse.</param>
     private Paint? CreateGradient(SvgElement element, SvgNode node, Paint? fallback)
     {
         var chain = reader.GetChain(element, "linearGradient", "radialGradient");
@@ -80,16 +80,23 @@ internal sealed partial class SvgPainter
         }
 
         var stops = ReadStops(chain);
-        if (stops.Count <= 1)
+        if (stops.Count == 0)
         {
-            return stops.Count == 0 ? null : stops[0].Color;
+            return null;
+        }
+        var viewport = isRelative ? new SizeF64(1, 1) : node.Viewport;
+        var transform = GetTransform(chain, "gradientTransform", style, viewport);
+        if (!transform.TryInvert(out _))
+        {
+            return fallback;
+        }
+        if (stops.Count == 1)
+        {
+            return stops[0].Color;
         }
         var interpolation = style.GetWord("color-interpolation", "sRGB", "linearRGB", "auto") == "linearRGB" ? ColorSpace.Linear : ColorSpace.EncodedSrgb;
 
-        var viewport = isRelative ? new SizeF64(1, 1) : node.Viewport;
         var spread = GetFirst(chain, "spreadMethod", text => text is "pad" or "repeat" or "reflect" ? text : null) switch { "repeat" => GradientSpread.Repeat, "reflect" => GradientSpread.Reflect, _ => GradientSpread.Pad };
-        var own = GetFirst<Matrix3x2F64?>(chain, "gradientTransform", text => SvgText.TryParseTransform(text, style, out var matrix) ? matrix : null) ?? Matrix3x2F64.Identity;
-        var transform = SvgReader.GetTransform(style, "", viewport, own);
         if (isRelative)
         {
             transform *= Matrix3x2F64.CreateScale(bounds.Width, bounds.Height) * Matrix3x2F64.CreateTranslation((SizeF64)bounds.TopLeft);
@@ -142,5 +149,12 @@ internal sealed partial class SvgPainter
             }
         }
         return default;
+    }
+
+    /// <summary>Gets the matrix of a gradient or of a pattern. An attribute without anything in it is as none.</summary>
+    private static Matrix3x2F64 GetTransform(List<SvgElement> chain, string name, SvgStyle style, SizeF64 viewport)
+    {
+        var text = chain.Select(element => element[name]).FirstOrDefault(static text => !string.IsNullOrWhiteSpace(text));
+        return SvgReader.GetTransform(style, "", viewport, text is not null && SvgText.TryParseTransform(text, style, out var own) ? own : Matrix3x2F64.Identity);
     }
 }

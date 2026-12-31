@@ -99,17 +99,18 @@ filters/filter/transform-on-shape-with-filter-region: 0.45 0.183 0.053: at the s
 masking/mask/recursive-on-child: 1.00 0.959 0.938: resvg removes one link of a circle of two masks for the whole file, we ignore a link to a mask that is being drawn. SVG 2 says that such links are invalid, but not which of them.
 masking/mask/recursive-on-inherited-marker: 1.00 0.809 0.648: resvg removes one link of a circle for the whole file, we ignore a link to what is being drawn. SVG 2 says that such links are invalid, but not which of them.
 masking/mask/recursive-on-self: 1.00 0.975 0.965: resvg removes one link of a circle of two masks for the whole file, we ignore a link to a mask that is being drawn. SVG 2 says that such links are invalid, but not which of them.
+paint-servers/linearGradient/empty-gradientTransform-via-href: 0.99 0.911 0.000: resvg takes an empty matrix for one that changes nothing. We take it for none, and look at the element of the link, as all browsers do. SVG 2 does not say.
 paint-servers/linearGradient/gradientTransform=none-via-href: 0.99 0.911 0.000: resvg takes the matrix of the other gradient. SVG 2 supports us: the attribute is there, with a wrong value, so nothing is copied from the other one.
 paint-servers/linearGradient/invalid-coordinates-via-href: 0.99 0.911 0.000: resvg takes the end of the other gradient. SVG 2 supports us: the attributes are there, with wrong values, so nothing is copied from the other one.
 paint-servers/linearGradient/invalid-gradientTransform-via-href: 0.99 0.911 0.000: resvg takes the matrix of the other gradient. SVG 2 supports us: the attribute is there, with a wrong value, so nothing is copied from the other one.
-paint-servers/linearGradient/invalid-gradientTransform: 0.99 0.957 0.945: resvg ignores a matrix without an inverse, we fill with the last color. SVG 2 does not say.
+paint-servers/linearGradient/invalid-gradientTransform: 0.99 0.992 0.984: resvg ignores a matrix without an inverse, we paint nothing, as all browsers do. SVG 2 does not say.
 paint-servers/pattern/invalid-patternTransform-via-href: 1.00 0.904 0.001: resvg takes the matrix of the other pattern. SVG 2 supports us: the attribute is there, with a wrong value, so nothing is copied from the other one.
-paint-servers/pattern/invalid-patternTransform: 1.00 0.870 0.752: resvg ignores a matrix without an inverse, we paint nothing. SVG 2 does not say.
+paint-servers/pattern/invalid-patternTransform: 1.00 0.870 0.752: resvg ignores a matrix without an inverse, we paint nothing, as all browsers do. SVG 2 does not say.
 paint-servers/pattern/patternUnits=userSpaceOnUse-with-percent: 0.58 0.238 0.001: resvg moves the tiles to whole pixels. SVG 2 supports us: they start at half a pixel.
 paint-servers/pattern/recursive-on-child: 0.24 0.095 0.030: resvg removes one link of a circle of two patterns for the whole file, we ignore a link to a pattern that is being drawn. SVG 2 says that such links are invalid, but not which of them.
 paint-servers/pattern/with-x-and-y: 0.63 0.236 0.001: resvg moves the tiles to whole pixels. SVG 2 supports us: they start at half a pixel.
 paint-servers/radialGradient/fr=0.5: 1.00 0.972 0.945: resvg draws a circle with an edge. SVG 2 supports us: nothing is drawn if the start circle is the end circle.
-paint-servers/radialGradient/invalid-gradientTransform: 0.99 0.878 0.863: resvg ignores a matrix without an inverse, we fill with the last color. SVG 2 does not say.
+paint-servers/radialGradient/invalid-gradientTransform: 1.00 0.992 0.984: resvg ignores a matrix without an inverse, we paint nothing, as all browsers do. SVG 2 does not say.
 paint-servers/radialGradient/negative-r: 1.00 0.697 0.776: resvg fills with the last color. SVG 2 supports us: a wrong value is as none, which is 50 %.
 painting/fill/invalid-FuncIRI-with-a-currentColor-fallback: 1.00 0.992 0.984: resvg takes the color after the link. SVG 2 supports us: a gradient without stops is a valid link and paints nothing.
 painting/fill/invalid-FuncIRI-with-a-fallback-color: 1.00 0.992 0.984: resvg takes the color after the link. SVG 2 supports us: a gradient without stops is a valid link and paints nothing.
