@@ -349,7 +349,6 @@ internal sealed unsafe class GraphicsDevice : IDisposable
             Collect();
             foreach (var recording in _pending)
             {
-                recording.HandOver();
                 Release(recording);
             }
             _pending.Clear();
@@ -693,7 +692,7 @@ internal sealed unsafe class CommandRecording(GraphicsDevice device)
         UsedBytes = 0;
     }
 
-    /// <summary>Keeps a resource until the recording is released.</summary>
+    /// <summary>Keeps a resource as long as the command buffer needs it.</summary>
     public void Keep(nint handle)
     {
         if (handle != 0 && !_kept.AsSpan().Contains(handle))
@@ -710,6 +709,14 @@ internal sealed unsafe class CommandRecording(GraphicsDevice device)
             Native.Commit();
             return;
         }
+
+        // The command buffer gets what it still needs, and the runtime of Objective-C releases that after the command buffer itself, whether it was submitted or not.
+        // Nothing here could do this in time: a weak reference is already empty when Metal begins to destroy the command buffer, on a thread of its own.
+        foreach (var handle in _kept)
+        {
+            objc_setAssociatedObject(new(Native.Handle), (void*)handle, new(handle), objc_AssociationPolicy.OBJC_ASSOCIATION_RETAIN);
+        }
+        ReleaseKept();
 
         // If the application never submits it, nobody would see that it is gone while this object keeps it.
         if (_weak is null)
@@ -737,23 +744,6 @@ internal sealed unsafe class CommandRecording(GraphicsDevice device)
         return native.Handle == 0 || Check(new(native.Handle));
     }
 
-    /// <summary>
-    /// Lets a command buffer of the application keep everything itself that it still needs, because nothing here will see its end. The runtime of Objective-C releases
-    /// these objects after the command buffer, also if that is never submitted.
-    /// </summary>
-    public void HandOver()
-    {
-        using var pool = new AutoreleasePool();
-        var native = objc_loadWeak(_weak);
-        if (native.Handle != 0)
-        {
-            foreach (var handle in _kept)
-            {
-                objc_setAssociatedObject(native, (void*)handle, new(handle), objc_AssociationPolicy.OBJC_ASSOCIATION_RETAIN);
-            }
-        }
-    }
-
     public void Release()
     {
         if (Native.Handle != 0)
@@ -765,11 +755,7 @@ internal sealed unsafe class CommandRecording(GraphicsDevice device)
         {
             objc_storeWeak(_weak, default);
         }
-        foreach (var handle in _kept)
-        {
-            objc_release(new(handle));
-        }
-        _kept.Clear();
+        ReleaseKept();
         Chunks.Clear();
         _isSubmitted = false;
         Volatile.Write(ref Generation, Generation + 1);
@@ -780,6 +766,15 @@ internal sealed unsafe class CommandRecording(GraphicsDevice device)
     {
         NativeMemory.Free(_weak);
         _weak = null;
+    }
+
+    private void ReleaseKept()
+    {
+        foreach (var handle in _kept)
+        {
+            objc_release(new(handle));
+        }
+        _kept.Clear();
     }
 
     private bool Check(MTLCommandBufferProtocol native)

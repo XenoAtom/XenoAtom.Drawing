@@ -187,6 +187,29 @@ internal sealed unsafe class MetalRendererTests
         Assert.IsLessThan(used.Take(8).Max() + 8 * 128 * 1024, used.TakeLast(4).Min(), string.Join(", ", used));
     }
 
+    // Metal destroys a completed command buffer on a thread of its own. Nothing it needs may go before that ends, or the validation ends the process.
+    [TestMethod]
+    public void TargetsThatAreDisposedAfterTheCommit_OutliveTheCommandBuffer()
+    {
+        using var application = new TestApplication();
+        using var renderer = new MetalRenderer(application.Queue) { MeasuresGpuTime = true };
+        var picture = CreatePicture(1);
+        var times = new GpuFrameTime[1];
+        for (var i = 0; i < 3000; i++)
+        {
+            using (var target = new SurfaceTexture(renderer.Device, new Size32(Width, Height)))
+            using (new AutoreleasePool())
+            {
+                var commands = application.Queue.CommandBufferWithUnretainedReferences();
+                renderer.Render(commands, target.Texture, picture);
+                commands.Commit();
+            }
+            for (var j = 0; renderer.ReadGpuTimes(times) == 0 && j < 100_000; j++) // Looks for the command buffers that are gone
+            {
+            }
+        }
+    }
+
     // The command buffer has its own times, which come from another part of Metal.
     [TestMethod]
     [DataRow(true)]
