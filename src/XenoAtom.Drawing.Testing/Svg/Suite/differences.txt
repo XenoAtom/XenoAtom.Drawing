@@ -96,6 +96,9 @@ filters/filter/on-group-with-child-outside-of-canvas: 1.00 0.981 0.140: resvg mo
 filters/filter/path-bbox: 0.99 0.124 0.012: the region ends inside of a pixel. resvg rounds it, and we take all pixels that it touches. Filter Effects 1 only suggests that authors choose other regions.
 filters/filter/some-attributes-via-xlink-href: 1.00 0.961 0.264: resvg takes the place of the filter in the link. Filter Effects 1 supports us: a filter has no link.
 filters/filter/transform-on-shape-with-filter-region: 0.45 0.183 0.053: at the slanted edges of the region, resvg is up to 72 of 255 away from an exact blur, we are up to 4. Filter Effects 1 supports us.
+masking/clipPath/circle-shorthand: 1.00 0.930 0.866: resvg ignores the shape. CSS Masking 1 supports us, and all browsers draw it.
+masking/clipPath/circle-shorthand-with-stroke-box: 1.00 0.876 0.770: resvg ignores the shape. CSS Masking 1 supports us, and all browsers draw it.
+masking/clipPath/circle-shorthand-with-view-box: 1.00 0.674 0.459: resvg ignores the shape. CSS Masking 1 supports us, and all browsers draw it.
 masking/mask/recursive-on-child: 1.00 0.959 0.938: resvg removes one link of a circle of two masks for the whole file, we ignore a link to a mask that is being drawn. SVG 2 says that such links are invalid, but not which of them.
 masking/mask/recursive-on-inherited-marker: 1.00 0.809 0.648: resvg removes one link of a circle for the whole file, we ignore a link to what is being drawn. SVG 2 says that such links are invalid, but not which of them.
 masking/mask/recursive-on-self: 1.00 0.975 0.965: resvg removes one link of a circle of two masks for the whole file, we ignore a link to a mask that is being drawn. SVG 2 says that such links are invalid, but not which of them.

@@ -256,8 +256,8 @@ public sealed class SvgCssTests
         => AssertRow($"{None} {Lime} {None}", $"<rect x='{x}' width='30' height='100' fill='lime' style='transform-box:fill-box;{style}'/>");
 
     [TestMethod]
-    public void TransformBox_WithTheLine_IsTold()
-        => Assert.AreEqual("'transform-box: stroke-box'", string.Join(", ", SvgFile.GetOmissions("<rect width='9' height='9' stroke='red' style='transform-box:stroke-box;transform:scale(2)'/>")));
+    public void TransformBox_CanBeTheOneOfTheLine()
+        => AssertRow($"{None} {Lime} {None}", "<rect x='20' y='-20' width='10' height='140' fill='lime' stroke='lime' stroke-width='10' style='transform-box:stroke-box;transform:translate(150%)'/>");
 
     // The group is blue, which is what a color that is not valid leaves
     [TestMethod]
@@ -316,4 +316,73 @@ public sealed class SvgCssTests
     [DataRow("rgb(from lime r g b)", "a color that is made from another one")]
     public void Color_ThatIsNotKnown_IsTold(string color, string omission)
         => Assert.AreEqual(omission, string.Join(", ", SvgFile.GetOmissions($"<rect width='9' height='9' fill='{color}'/>")));
+
+    // The first and the last pixels of the shape, as all browsers have them
+    [TestMethod]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:circle()'/>", "30,20,69,59")]
+    [DataRow("<rect x='30' y='30' width='40' height='20' fill='lime' stroke='lime' stroke-width='20' style='clip-path:circle()'/>", "30,20,69,59")]
+    [DataRow("<rect x='30' y='30' width='40' height='20' fill='lime' stroke='lime' stroke-width='20' style='clip-path:circle() fill-box'/>", "40,30,59,49")]
+    [DataRow("<rect x='30' y='30' width='40' height='20' fill='lime' stroke='lime' stroke-width='20' style='clip-path:fill-box circle()'/>", "40,30,59,49")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:circle(50%) view-box'/>", "20,20,79,59")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:circle(farthest-side at 30px 20px)'/>", "20,20,79,59")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:circle(25% at 0 0)'/>", "20,20,32,32")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:circle(10px at right 20px bottom 10px)'/>", "50,40,69,59")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:circle(10px at left)'/>", "20,30,29,49")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:circle(10px at top left)'/>", "20,20,29,29")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:circle(-1px)'/>", "20,20,79,59")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:circle(10)'/>", "20,20,79,59")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:circle(closest-side at 0 -20px)'/>", "-")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:ellipse(20px 10px)'/>", "30,30,69,49")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:ellipse(20px)'/>", "20,20,79,59")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:ellipse(farthest-side closest-side at 10px 30px)'/>", "20,40,79,59")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:inset(5px)'/>", "25,25,74,54")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:inset(5px 10px)'/>", "30,25,69,54")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:inset(1px 2px 3px 4px)'/>", "24,21,77,56")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:inset(10% 25%)'/>", "35,24,64,55")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:inset(100px)'/>", "-")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:polygon(0 0, 100% 0, 100% 50%, 0 50%)'/>", "20,20,79,39")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:polygon(10px 10px,30px 10px,10px 30px)'/>", "30,30,49,49")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:polygon(0 0, 10px)'/>", "20,20,79,59")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:path(\"M10 10H30V30H10Z\")'/>", "30,30,49,49")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:path(evenodd, \"M10 10H30V30H10Z\")'/>", "30,30,49,49")]
+    [DataRow("<rect x='30' y='30' width='40' height='20' fill='lime' stroke='lime' stroke-width='20' style='clip-path:fill-box'/>", "30,30,69,49")]
+    [DataRow("<rect x='30' y='30' width='40' height='20' fill='lime' stroke='lime' stroke-width='20' style='clip-path:stroke-box'/>", "20,20,79,59")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:xywh(5px 5px 10px 10px)'/>", "25,25,34,34")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:rect(5px 30px 20px 5px)'/>", "25,25,49,39")]
+    [DataRow("<g style='clip-path:inset(10px)'><rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:none'/></g>", "30,30,69,49")]
+    [DataRow("<defs><rect id='a' width='40' height='40' fill='lime'/></defs><use href='#a' x='30' y='30' style='clip-path:inset(10px)'/>", "40,40,59,59")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' clip-path='inset(10px)'/>", "30,30,69,49")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:bogus(3px)'/>", "20,20,79,59")]
+    [DataRow("<rect x='20' y='20' width='60' height='40' fill='lime' clip-path='inset(10px)' style='clip-path:circle(-3px)'/>", "30,30,69,49")]
+    [DataRow("<path d='M20 50H80' stroke='lime' stroke-width='20' style='clip-path:inset(5px)'/>", "25,45,74,54")]
+    public void ClipPath_CanBeAShape(string content, string expected)
+    {
+        var svg = SvgFile.Read(content);
+        var pixels = SvgFile.Draw(svg);
+        var inside = Enumerable.Range(0, 100 * 100).Where(i => pixels.Values[i].A >= 128).Select(i => (X: i % 100, Y: i / 100)).ToArray();
+        var actual = inside.Length == 0 ? "-" : $"{inside.Min(pixel => pixel.X)},{inside.Min(pixel => pixel.Y)},{inside.Max(pixel => pixel.X)},{inside.Max(pixel => pixel.Y)}";
+        Assert.AreEqual(expected, actual);
+        Assert.IsTrue(svg.Omissions.IsEmpty);
+    }
+
+    [TestMethod]
+    [DataRow("inset(0 round 20px)", "- -")]
+    [DataRow("inset(0 round 5px)", "00ff00 00ff00")]
+    [DataRow("inset(0 round 100px)", "- -")]
+    [DataRow("inset(0 round 0 0 20px 0)", "00ff00 -")]
+    [DataRow("inset(0 round 20px 0 20px 20px / 0 0 0 0)", "00ff00 00ff00")]
+    [DataRow("polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, 5px 0, 5px 5px, 0 5px)", "- 00ff00")]
+    public void ClipPath_CanHaveCorners(string clip, string expected)
+    {
+        var pixels = SvgFile.Draw($"<rect x='20' y='20' width='60' height='40' fill='lime' style='clip-path:{clip}'/>");
+        Assert.AreEqual(expected, $"{pixels.GetHex(23, 22)} {pixels.GetHex(77, 57)}");
+    }
+
+    [TestMethod]
+    [DataRow("clip-path:shape(from 0 0, line to 9px 9px)", "a clip as 'shape'")]
+    [DataRow("clip-path:url(a.svg#b)", "a clip in another file")]
+    [DataRow("clip-path:circle();stroke:red", "'stroke-box' of a path")]
+    [DataRow("transform-box:stroke-box;transform:scale(2);stroke:red", "'stroke-box' of a path")]
+    public void ClipPath_ThatIsNotKnown_IsTold(string style, string omission)
+        => Assert.AreEqual(omission, string.Join(", ", SvgFile.GetOmissions($"<path d='M0 0L9 9H0' style='{style}'/>")));
 }

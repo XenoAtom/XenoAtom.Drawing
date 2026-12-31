@@ -170,24 +170,7 @@ internal sealed partial class SvgReader : IDisposable
         {
             var words = SvgText.Split(text);
             words = words.Length == 3 && SvgText.TryParseLength(words[2], style, double.NaN, out _) ? words[..2] : words; // How far in front of the picture changes nothing
-            if (words.Length is 0 or > 2)
-            {
-                origin = default;
-                return false;
-            }
-            var isTurned = words is ["top" or "bottom", ..] or [_, "left" or "right"];
-            var (isX, x) = Get(isTurned ? words.Length > 1 ? words[1] : "center" : words[0], box.Width);
-            var (isY, y) = Get(isTurned ? words[0] : words.Length > 1 ? words[1] : "center", box.Height);
-            origin = new(x, y);
-            return isX && isY;
-
-            (bool, double) Get(string word, double whole) => word switch
-            {
-                "left" or "top" => (true, 0),
-                "center" => (true, whole / 2),
-                "right" or "bottom" => (true, whole),
-                _ => (SvgText.TryParseLength(word, style, whole, out var value), value),
-            };
+            return SvgText.TryParsePosition(words, style, box, canHaveSides: false, out origin);
         });
         return Matrix3x2F64.CreateTranslation(-origin) * matrix * Matrix3x2F64.CreateTranslation(origin);
     }
@@ -303,13 +286,49 @@ internal sealed partial class SvgReader : IDisposable
         {
             return GetTransform(style, node.Viewport);
         }
-        if (box is "stroke-box" or "border-box")
-        {
-            style.Omit($"'transform-box: {box}'");
-        }
-        var bounds = node.GetBounds(_context) is { } own ? place.TransformBounds(own) : default;
+        var bounds = place.TransformBounds(box is "stroke-box" or "border-box" ? GetStrokeBox(node) : node.GetBounds(_context) ?? default);
         var corner = (SizeF64)bounds.TopLeft;
         return Matrix3x2F64.CreateTranslation(-corner) * GetTransform(style, bounds.Size) * Matrix3x2F64.CreateTranslation(corner);
+    }
+
+    /// <summary>Gets the bounds of a node with its lines, in its own space. It is exact for simple shapes, and too large for the others.</summary>
+    public RectF64 GetStrokeBox(SvgNode node)
+    {
+        var bounds = node.GetBounds(_context);
+        Add(node, Matrix3x2F64.Identity);
+        return bounds ?? default;
+
+        void Add(SvgNode node, Matrix3x2F64 matrix)
+        {
+            using var level = _context.Enter();
+            _context.Spend(32);
+            if (node is { Path: { IsEmpty: false } path, Style: { } style } && style.GetText("stroke") != "none" && SvgPainter.GetStrokeWidth(node, style) / 2 is > 0 and var half)
+            {
+                var side = new SizeF64(half, half);
+                var isStraight = matrix is { M12: 0, M21: 0 };
+                var own = new RectF64(path.Bounds.TopLeft - side, path.Bounds.BottomRight + side);
+                var cap = style.GetWord("stroke-linecap", "butt", "round", "square");
+                if (path.TryGetLine(out var start, out var end) && start != end && cap != "round")
+                {
+                    var way = (end - start) * (half / Math.Sqrt((end - start).Width * (end - start).Width + (end - start).Height * (end - start).Height));
+                    var (across, along) = (new SizeF64(-way.Height, way.Width), cap == "square" ? way : default);
+                    own = new PathBuilder().AddPolygon(start - along + across, start - along - across, end + along - across, end + along + across).Build().Transform(matrix).Bounds;
+                }
+                else
+                {
+                    if (path.Shape != PathShape.Rectangle && !(isStraight && path.Shape is PathShape.Ellipse or PathShape.RoundedRectangle))
+                    {
+                        style.Omit("'stroke-box' of a path");
+                    }
+                    own = matrix.TransformBounds(own);
+                }
+                bounds = bounds is { } all ? new(PointF64.Min(all.TopLeft, own.TopLeft), PointF64.Max(all.BottomRight, own.BottomRight)) : own;
+            }
+            foreach (var child in node.Children)
+            {
+                Add(child, child.Transform * matrix);
+            }
+        }
     }
 
     /// <summary>Reads the shapes of a clip. A <c>use</c> can bring one, but no group.</summary>

@@ -47,7 +47,7 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
         }
         var opacity = style.Get("opacity", 1.0, SvgText.TryParseShare);
         var mode = GetBlendMode(style);
-        var (clip, mask) = (style.GetText("clip-path"), style.GetText("mask"));
+        var (clip, mask) = (SvgClipShape.GetText(style), style.GetText("mask"));
 
         // The modes in a group with an effect do not see what is below the group
         var isGroup = IsIsolated(style) || ((clip != "none" || mask != "none" || style.GetText("filter") != "none") && HasBlendMode(node));
@@ -208,7 +208,7 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
     /// <summary>Gets whether a line has its width in the target, and not in the space of the shape.</summary>
     private static bool HasFixedStroke(SvgStyle style) => style.GetText("vector-effect") == "non-scaling-stroke";
 
-    private static double GetStrokeWidth(SvgNode node, SvgStyle style)
+    internal static double GetStrokeWidth(SvgNode node, SvgStyle style)
         => style.Get("stroke-width", 1.0, (string text, SvgStyle style, out double value) => TryParseWidth(text, style, SvgReader.GetDiagonal(node.Viewport), out value) && value >= 0);
 
     // The lengths of a line can be numbers too, also calculated ones

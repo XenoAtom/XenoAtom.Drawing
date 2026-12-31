@@ -300,6 +300,45 @@ internal static class SvgText
         return false;
     }
 
+    /// <summary>Reads a point of CSS: one or two of <c>left</c>, <c>top</c>, <c>center</c>, <c>right</c>, <c>bottom</c> and lengths. What is missing is the center.</summary>
+    /// <param name="words">The words.</param>
+    /// <param name="style">The style with the size of the font.</param>
+    /// <param name="box">The size of the box in which the point is.</param>
+    /// <param name="canHaveSides">Whether there can be four words: two sides, each with the way from it.</param>
+    /// <param name="position">The way from the corner of the box.</param>
+    public static bool TryParsePosition(string[] words, SvgStyle style, SizeF64 box, bool canHaveSides, out SizeF64 position)
+    {
+        position = default;
+        if (canHaveSides && words.Length == 4)
+        {
+            words = words[0].ToLowerInvariant() is "top" or "bottom" ? [words[2], words[3], words[0], words[1]] : words;
+            var (side, top) = (words[0].ToLowerInvariant(), words[2].ToLowerInvariant());
+            if (side is not ("left" or "right") || top is not ("top" or "bottom") || !TryParseLength(words[1], style, box.Width, out var fromSide) || !TryParseLength(words[3], style, box.Height, out var fromTop))
+            {
+                return false;
+            }
+            position = new(side == "left" ? fromSide : box.Width - fromSide, top == "top" ? fromTop : box.Height - fromTop);
+            return true;
+        }
+        if (words.Length is 0 or > 2)
+        {
+            return false;
+        }
+        var isTurned = words is ["top" or "bottom", ..] or [_, "left" or "right"];
+        var (isX, x) = Get(isTurned ? words.Length > 1 ? words[1] : "center" : words[0], box.Width);
+        var (isY, y) = Get(isTurned ? words[0] : words.Length > 1 ? words[1] : "center", box.Height);
+        position = new(x, y);
+        return isX && isY;
+
+        (bool, double) Get(string word, double whole) => word switch
+        {
+            "left" or "top" => (true, 0),
+            "center" => (true, whole / 2),
+            "right" or "bottom" => (true, whole),
+            _ => (TryParseLength(word, style, whole, out var value), value),
+        };
+    }
+
     /// <summary>Reads the transform of an attribute, whose numbers have no units.</summary>
     public static bool TryParseTransform(string text, out Matrix3x2F64 matrix)
     {

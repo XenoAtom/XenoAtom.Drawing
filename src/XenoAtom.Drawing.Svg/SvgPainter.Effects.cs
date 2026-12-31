@@ -21,9 +21,16 @@ internal sealed partial class SvgPainter
     /// <param name="draw">Draws what is cut.</param>
     private void DrawClipped(SvgNode node, SvgStyle? owner, string link, Matrix3x2F64 matrix, Action draw)
     {
+        if (owner is not null && link != "none" && !SvgClipShape.IsLink(link))
+        {
+            SvgClipShape.TryRead(link, owner, GetBox, out var path, out var rule);
+            using var clip = recorder.Clip(path, rule, matrix);
+            draw();
+            return;
+        }
         if (link != "none" && !SvgText.TryParseLink(link, out _, out _))
         {
-            owner?.Omit("a clip that is a shape of CSS, or in another file");
+            owner?.Omit("a clip in another file");
         }
         if (!TryOpen(link, "clipPath", null, out var element, out var open))
         {
@@ -37,7 +44,7 @@ internal sealed partial class SvgPainter
         var space = GetUnits(isRelative, node) * SvgReader.GetTransform(style, node.Viewport) * matrix;
         var shapes = reader.ReadClip(element, node.Viewport);
         var outside = _open;
-        With(open, () => DrawClipped(node, style, style.GetText("clip-path"), matrix, () =>
+        With(open, () => DrawClipped(node, style, SvgClipShape.GetText(style), matrix, () =>
         {
             var parts = new List<ClipShape>();
             if (shapes.TrueForAll(shape => TryAddShapes(shape, Matrix3x2F64.Identity, parts)))
@@ -56,11 +63,18 @@ internal sealed partial class SvgPainter
                 }
             });
         }));
+
+        RectF64 GetBox(string name) => name switch
+        {
+            "fill-box" => node.GetBounds(_context) ?? default,
+            "view-box" => new(PointF64.Zero, node.Viewport),
+            _ => reader.GetStrokeBox(node),
+        };
     }
 
     private static bool TryAddShapes(SvgNode node, Matrix3x2F64 matrix, List<ClipShape> shapes)
     {
-        if (!node.IsPiece && node.Style?.GetText("clip-path") is { } link && link != "none")
+        if (!node.IsPiece && node.Style is { } owner && SvgClipShape.GetText(owner) != "none")
         {
             return false;
         }
@@ -84,7 +98,7 @@ internal sealed partial class SvgPainter
         using var level = _context.Enter();
         _context.Spend(SvgContext.StepsOfElement);
         var space = node.Transform * matrix;
-        DrawClipped(node, node.Style, node.IsPiece ? "none" : node.Style?.GetText("clip-path") ?? "none", space, () =>
+        DrawClipped(node, node.Style, node.IsPiece || node.Style is null ? "none" : SvgClipShape.GetText(node.Style), space, () =>
         {
             if (node is { Path: { } path, Style: { } style } && IsVisible(style))
             {

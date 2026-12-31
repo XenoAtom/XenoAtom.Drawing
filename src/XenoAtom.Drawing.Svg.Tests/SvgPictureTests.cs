@@ -181,7 +181,7 @@ public sealed class SvgPictureTests
     [DataRow("""<text font-family="Nobody, 'Knows'">a</text>""", "the font 'Nobody, 'Knows''")]
     [DataRow("""<text font-family="Nobody, 'Noto Sans'">a</text>""", "")]
     [DataRow("""<text>一</text>""", "a character that no font has")]
-    [DataRow("""<rect width="9" height="9" clip-path="circle(4)"/>""", "a clip that is a shape of CSS, or in another file")]
+    [DataRow("""<rect width="9" height="9" clip-path="url(a.svg#b)"/>""", "a clip in another file")]
     [DataRow("""<rect width="9" height="9" fill="url(other.svg#a)"/>""", "a paint in another file")]
     [DataRow("""<rect width="9vw" height="9"/>""", "the unit 'vw'")]
     [DataRow("""<style>@media print { rect { fill: red } }</style>""", "the rule '@media' in a style sheet")]
