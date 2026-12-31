@@ -11,11 +11,12 @@ Each package has a project of the same name under [src](../src). The table gives
 | [XenoAtom.Drawing.Primitives](../src/XenoAtom.Drawing.Primitives) | | Geometry, colors, paths, strokes and the contracts for glyphs and text |
 | [XenoAtom.Drawing](../src/XenoAtom.Drawing) | Primitives | Recording, images, shared rendering code, the CPU renderer and messages for another process |
 | [XenoAtom.Drawing.Vulkan](../src/XenoAtom.Drawing.Vulkan) | Drawing | The public renderer for Vulkan, through XenoAtom.Graphics, around the files of [XenoAtom.Drawing.Gpu](../src/XenoAtom.Drawing.Gpu) |
+| [XenoAtom.Drawing.Metal](../src/XenoAtom.Drawing.Metal) | Drawing | The public renderer for Metal, through Pomme, around the same files, and the surfaces of macOS |
 | [XenoAtom.Drawing.Text](../src/XenoAtom.Drawing.Text) | Primitives | Fonts, Unicode, shaping with HarfBuzz and line layout |
 | [XenoAtom.Drawing.Text.Words](../src/XenoAtom.Drawing.Text.Words) | Text | Dictionary word breaks for Thai, Lao, Khmer and Burmese |
 | [XenoAtom.Drawing.Svg](../src/XenoAtom.Drawing.Svg) | Drawing, Text | SVG files, with their own XML and CSS readers |
 
-`XenoAtom.Drawing.Gpu` is no package: its source files and shaders are the renderer that each GPU backend compiles for itself, with its own types for the device, the commands and the textures.
+`XenoAtom.Drawing.Gpu` is no package: its source files and shaders are the renderer that each GPU backend compiles for itself, with its own types for the device, the commands and the textures. [Graphics](../src/XenoAtom.Drawing.Metal/Graphics) has these types for Metal, with the names of XenoAtom.Graphics. Both use the same shaders in GLSL, which a [program](../eng/metal/readme.md) translates for Metal.
 
 Primitives and Drawing share the `XenoAtom.Drawing` namespace. A program can lay out text without either renderer. It can also draw glyphs without loading the text package.
 
@@ -55,7 +56,7 @@ Where contours can overlap, 16 samples help decide whether the area is usable. I
 
 ## A frame on the GPU
 
-[GpuRenderer](../src/XenoAtom.Drawing.Gpu/GpuRenderer.cs), behind the public `VulkanRenderer`, asks `FrameBuilder` to walk the commands. It builds lists of draws, instances, clips, shapes and paints. `TileCache` looks up paths by shape and placement. A translation by whole pixels can change the origin alone. `TileBatch` shares new paths between workers.
+[GpuRenderer](../src/XenoAtom.Drawing.Gpu/GpuRenderer.cs), behind the public `VulkanRenderer` and `MetalRenderer`, asks `FrameBuilder` to walk the commands. It builds lists of draws, instances, clips, shapes and paints. `TileCache` looks up paths by shape and placement. A translation by whole pixels can change the origin alone. `TileBatch` shares new paths between workers.
 
 `EdgeStore` holds the edges on the GPU. For tiles used again, `Atlas.comp` can write coverage to a texture managed by `AtlasStore`. A later draw can read that coverage instead of walking the edges. The atlas also holds small glyphs.
 

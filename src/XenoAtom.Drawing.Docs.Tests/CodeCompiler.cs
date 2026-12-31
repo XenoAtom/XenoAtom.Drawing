@@ -30,6 +30,16 @@ internal static class CodeCompiler
 
         """;
 
+    // The same for Metal, whose package has types with the names of the one for Vulkan
+    private const string MetalUsings = """
+        using Pomme;
+        using XenoAtom.Drawing;
+        using XenoAtom.Drawing.Metal;
+        using static Pomme.CoreVideo;
+        using static Pomme.Metal;
+
+        """;
+
     private static readonly CSharpCompilationOptions s_options = new(
         OutputKind.DynamicallyLinkedLibrary,
         nullableContextOptions: NullableContextOptions.Enable,
@@ -125,11 +135,11 @@ internal static class CodeCompiler
         }
 
         return $$"""
-            {{Usings}}
+            {{(example.IsForMetal ? MetalUsings : Usings)}}
             #line {{example.Line}} "{{example.File}}"
             namespace Docs.Example{{index}}
             {
-                abstract class Code : global::{{typeof(Surroundings).FullName}}
+                abstract class Code : global::{{(example.IsForMetal ? typeof(MetalSurroundings) : typeof(Surroundings)).FullName}}
                 {
                     async Task Run()
                     {

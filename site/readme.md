@@ -32,7 +32,7 @@ og_type: website
     <img class="hero-logo" src="{{ site.basepath }}{{ site.project_logo_path }}" alt="" width="112" height="112">
     <h1>XenoAtom<b>.Drawing</b></h1>
     <p class="hero-line">2D vector drawing for .NET</p>
-    <p>Draw shapes, text, images and effects, on the GPU with Vulkan or without one. Every picture on this page is made with it.</p>
+    <p>Draw shapes, text, images and effects, on the GPU with Vulkan or Metal, or without one. Every picture on this page is made with it.</p>
     <p class="actions"><a class="button button-main" href="{{ docs }}getting-started/">Get started</a> <a class="button" href="{{ site.basepath }}/gallery/">Open the gallery</a></p>
   </div>
   <div class="wall" aria-hidden="true">

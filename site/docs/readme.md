@@ -3,11 +3,11 @@ title: User guide
 ---
 # User guide
 
-XenoAtom.Drawing draws shapes, text and images in .NET. You record a picture, and a renderer turns it into pixels: on the GPU with Vulkan, or on the processor.
+XenoAtom.Drawing draws shapes, text and images in .NET. You record a picture, and a renderer turns it into pixels: on the GPU with Vulkan or Metal, or on the processor.
 
 1. A `PictureRecorder` takes your shapes, text and images.
 2. It produces a `Picture` that never changes.
-3. A `VulkanRenderer` draws the picture into a window or a texture. A `BitmapRenderer` draws it into memory.
+3. A `VulkanRenderer` or a `MetalRenderer` draws the picture into a window or a texture. A `BitmapRenderer` draws it into memory.
 
 Both renderers draw the same picture, so you can choose one now and add the other later.
 

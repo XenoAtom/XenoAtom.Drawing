@@ -76,7 +76,7 @@ By default, `BitmapRenderer` copies each `WritableBitmap` in a picture before dr
 - **Do not use it** when background threads write to or read from the bitmaps concurrently and cannot wait for a full frame, when frames take long to draw, or when another thread locks several `WritableBitmap` instances at once.
 - **Locking and deadlocks.** A `WritableBitmap` lock is exclusive, so both writers and other readers (`LockRead`, `Snapshot`, other renderers) on other threads wait until the frame ends. Referenced bitmaps (and a `WritableBitmap` target) are locked in a fixed global order so concurrent renderers never deadlock with each other. Callbacks invoked during rendering (such as a custom `GlyphSource`) must not lock any `WritableBitmap` used by the frame. If a picture draws into a `WritableBitmap` that it also shows, that target bitmap is still copied.
 - **Reduced levels are lazy.** Drawing at full size keeps zero cached image bytes. Drawing smaller allocates only the needed reduced levels, which `RenderStatistics.ImageCache` reports.
-- **`VulkanRenderer`** always uploads bitmaps to its own GPU textures and does not have this option.
+- **`VulkanRenderer` and `MetalRenderer`** always upload bitmaps to their own GPU textures and do not have this option.
 
 ## Threads and servers
 

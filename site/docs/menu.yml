@@ -25,7 +25,8 @@ doc:
 
   - {separator: true, title: "Rendering"}
   - {path: rendering.md, title: "From a picture to pixels"}
-  - {path: vulkan.md, title: "With the GPU"}
+  - {path: vulkan.md, title: "With Vulkan"}
+  - {path: metal.md, title: "With Metal"}
   - {path: cpu.md, title: "Without a GPU"}
   - {path: redraw.md, title: "Drawing only what changed"}
   - {path: performance.md, title: "Speed and memory"}

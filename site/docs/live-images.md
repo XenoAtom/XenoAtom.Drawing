@@ -37,7 +37,7 @@ using (var writer = plot.LockWrite(new Rect32(100, 50, 140, 60)))
 - **End the lock before you draw.** A renderer on another thread waits for it, and one on the same thread throws an exception.
 - **If you already have the pixels,** `Write` copies them in one call.
 - **`Snapshot`** gives a `Bitmap` of this moment.
-- **Without a GPU,** `BitmapRenderer` keeps its own copy of each `WritableBitmap` by default so other threads wait only for the copy. Set [`ReadsWritableBitmapsDirectly`](cpu.md#reading-writable-bitmaps-directly) to read the pixels directly under the bitmap's exclusive lock and skip the second copy. `VulkanRenderer` always uploads to its own GPU texture.
+- **Without a GPU,** `BitmapRenderer` keeps its own copy of each `WritableBitmap` by default so other threads wait only for the copy. Set [`ReadsWritableBitmapsDirectly`](cpu.md#reading-writable-bitmaps-directly) to read the pixels directly under the bitmap's exclusive lock and skip the second copy. A renderer on the GPU always uploads to its own texture.
 
 ## Replace an image
 
@@ -154,7 +154,7 @@ device.Submit(new SubmitDescription
 - **Acquire the texture in the submission that has the commands of the renderer,** and release it there. The renderer reads it nowhere else.
 - **Ask first whether the GPU can do it,** with `device.Adapter.TryGetExternalTextureProperties`. If not, copy the planes to memory and call `SetPlanes`.
 - **On Linux,** import the planes with `TextureImportDescription.FromDmaBuf`.
-- **On macOS,** lock the `IOSurface` of the decoder, and pass its planes to `SetPlanes`.
+- **On macOS,** the `VideoImage` of `XenoAtom.Drawing.Metal` shows a [`CVPixelBuffer`](metal.md#video). With Vulkan, lock it and pass its planes to `SetPlanes`.
 
 ### The format of a video
 

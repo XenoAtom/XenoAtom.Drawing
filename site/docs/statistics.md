@@ -15,7 +15,7 @@ if (renderer.LastStatistics is { } frame)
 }
 ```
 
-A `VulkanRenderer` has the same two properties. The statistics are plain values: you can keep them, compare them and read them in every frame without an allocation. While `CollectsStatistics` is off, frames are as fast as without it.
+A `VulkanRenderer` and a `MetalRenderer` have the same two properties. The statistics are plain values: you can keep them, compare them and read them in every frame without an allocation. While `CollectsStatistics` is off, frames are as fast as without it.
 
 ## What is promised and what can change
 
@@ -42,7 +42,7 @@ Each call of `Render` is a frame, and so is each drawing into a [surface](surfac
 
 The two renderers work in different ways, so compare diagnostic numbers only from the same renderer and version:
 
-| Member | `VulkanRenderer` (GPU) | `BitmapRenderer` (CPU) |
+| Member | GPU | CPU |
 | :--- | :--- | :--- |
 | `DrawCalls` | Batched GPU draw calls (many shapes share one call) | Individual visible shapes, images, glyphs, backdrops and blurred pictures |
 | `NewShapes` | Newly tiled shapes (cached between frames, usually 0 when repeated) | Shapes tiled in this frame (edges are not cached between frames) |

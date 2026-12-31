@@ -17,7 +17,7 @@ If a font, an image or an effect looks wrong, check these limits and what you ca
 | Problem | What to do |
 | :--- | :--- |
 | AVIF and JPEG XL have no built-in decoder | Convert the file or register an `IBitmapCodec` with [BitmapCodecs.Register](image-files.md) |
-| The renderer cannot read the IOSurface of a video decoder on macOS | Lock it and pass its planes to `VideoImage.SetPlanes` |
+| `VulkanRenderer` cannot read the IOSurface of a video decoder on macOS | Use [XenoAtom.Drawing.Metal](metal.md#video), or lock it and pass its planes to `VideoImage.SetPlanes` |
 | Bright detail disappears in a [WritableBitmap](live-images.md) with `PeakLuminance` | Draw the `Bitmap` from `ToBitmap()` to bring the highlights into the range of the screen |
 
 For example, take a copy after you finish writing the pixels. Keep it until the next change.

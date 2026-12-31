@@ -1,7 +1,7 @@
 ---
-title: With the GPU
+title: With Vulkan
 ---
-# With the GPU
+# With Vulkan
 
 A `VulkanRenderer` draws your picture into a bitmap, a window or a texture.
 
@@ -81,6 +81,8 @@ Here `window` is the `SurfaceSwapchain` from `CreateSwapchain`. Not every system
 [What a frame did](statistics.md#the-time-of-the-gpu) says how long the GPU took to draw it.
 
 ## Vulkan on macOS
+
+On a Mac with Apple silicon and macOS 26, [XenoAtom.Drawing.Metal](metal.md) draws without this layer in between. Take Vulkan for other Macs, or to have the same code on all systems.
 
 The package includes MoltenVK for Apple silicon and Intel Macs. It runs Vulkan on Metal without any installation. If you ship MoltenVK, include its Apache-2.0 license with your application licenses. You can find it in `licenses/LICENSE` in the `XenoAtom.Interop.moltenvk` package.
 

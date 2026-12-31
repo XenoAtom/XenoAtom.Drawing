@@ -48,6 +48,16 @@ dotnet test XenoAtom.Drawing.Vulkan.Tests -c Release --logger "console;verbosity
 
 On Linux you can use Mesa's software driver, Lavapipe, as CI does. It exercises Vulkan even on a machine without a GPU. For timings and differences between drivers, use the hardware in question.
 
+## Test with Metal
+
+You need a Mac with Apple silicon and macOS 26. The tests of `XenoAtom.Drawing.Gpu.Tests` run again with Metal, in the same six parts. The validation of Metal is on, and ends the process at the first wrong call. `MTL_DEBUG_LAYER=0` turns it off.
+
+```sh
+XENOATOM_DRAWING_REQUIRE_GPU=1 dotnet test XenoAtom.Drawing.Metal.Tests -c Release
+```
+
+After a change of a shader in GLSL, [translate the shaders](../eng/metal/readme.md) again. A test fails if you forget it.
+
 ## Gallery
 
 Each feature has a place in [samples/Gallery](../samples/Gallery). Run these commands from the root.
@@ -66,6 +76,8 @@ dotnet run --project samples/Gallery -c Release -- check
 ```
 
 `docs` draws without a GPU and updates changed PNGs in [site/img/gallery](../site/img/gallery), and the [banner](../site/img/banner.png), which shows parts of the pages. Add a page name to force that picture. Inspect every changed image. An unexpected change can reveal a rendering bug.
+
+`window` uses Metal on a Mac that has it. Add `--vulkan` for the other renderer.
 
 `check` compares the sample with the pictures. Add `--gpu` to run the comparison with Vulkan and validation. `frames` checks allocations with a headless surface. Use `frames --texture` if the driver lacks `VK_EXT_headless_surface`.
 

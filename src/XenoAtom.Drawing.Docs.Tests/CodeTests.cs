@@ -11,7 +11,10 @@ public partial class CodeTests
 
     public static IEnumerable<string> Pages => Repository.GetPages();
 
-    public static IEnumerable<string> Libraries => ["XenoAtom.Drawing.Primitives", "XenoAtom.Drawing", "XenoAtom.Drawing.Text", "XenoAtom.Drawing.Text.Words", "XenoAtom.Drawing.Svg", "XenoAtom.Drawing.Vulkan"];
+    public static IEnumerable<string> Libraries => ["XenoAtom.Drawing.Primitives", "XenoAtom.Drawing", "XenoAtom.Drawing.Text", "XenoAtom.Drawing.Text.Words", "XenoAtom.Drawing.Svg", "XenoAtom.Drawing.Metal", "XenoAtom.Drawing.Vulkan"];
+
+    // Each backend compiles the files of the last one, whose examples are right for both
+    public static IEnumerable<string> Sources => [.. Libraries, "XenoAtom.Drawing.Gpu"];
 
     [TestMethod]
     [DynamicData(nameof(Pages))]
@@ -23,7 +26,7 @@ public partial class CodeTests
     }
 
     [TestMethod]
-    [DynamicData(nameof(Libraries))]
+    [DynamicData(nameof(Sources))]
     public void XmlDocs_Compile(string library)
     {
         var files = Repository.GetFiles($"src/{library}", "*.cs").ToArray();

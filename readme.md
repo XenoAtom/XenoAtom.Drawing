@@ -2,7 +2,7 @@
 
 [![The logo and the name XenoAtom.Drawing beside a wall of pictures: a fox, fish, lanterns, a penguin, a heart and more](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/site/img/banner.png)](https://xenoatom.github.io/drawing/)
 
-XenoAtom.Drawing is a 2D vector drawing library for .NET. It draws shapes, text and images on the GPU with Vulkan, or on the processor.
+XenoAtom.Drawing is a 2D vector drawing library for .NET. It draws shapes, text and images on the GPU with Vulkan or Metal, or on the processor.
 
 **[Website](https://xenoatom.github.io/drawing/)** · [User guide](https://xenoatom.github.io/drawing/docs/) · [Gallery](https://xenoatom.github.io/drawing/gallery/) · [Benchmarks](https://xenoatom.github.io/drawing/docs/benchmarks/)
 
@@ -32,7 +32,7 @@ dotnet run --project samples/Gallery -c Release -- window
 dotnet run --project samples/Gallery -c Release -- png --output pages --cpu
 ```
 
-The window needs Vulkan 1.3. On macOS, the package includes [MoltenVK](https://xenoatom.github.io/drawing/docs/vulkan/#vulkan-on-macos), so you need no Vulkan SDK.
+The window uses [Metal](https://xenoatom.github.io/drawing/docs/metal/) on a Mac with Apple silicon and macOS 26, and Vulkan 1.3 on other systems. For older Macs, the package includes [MoltenVK](https://xenoatom.github.io/drawing/docs/vulkan/#vulkan-on-macos), so you need no Vulkan SDK.
 
 ## 📦 Packages
 
@@ -40,6 +40,7 @@ The window needs Vulkan 1.3. On macOS, the package includes [MoltenVK](https://x
 | :--- | :--- |
 | `XenoAtom.Drawing` | Records shapes and images, draws them on the processor, and [sends them to another process](https://xenoatom.github.io/drawing/docs/reading/#send-a-picture-to-another-process) |
 | `XenoAtom.Drawing.Vulkan` | Draws on the GPU, into a window or a texture |
+| `XenoAtom.Drawing.Metal` | The same with Metal, on a Mac with Apple silicon and macOS 26 |
 | `XenoAtom.Drawing.Text` | Finds fonts, and lays out text with HarfBuzz |
 | `XenoAtom.Drawing.Text.Words` | Finds the words of Thai, Lao, Khmer and Burmese |
 | `XenoAtom.Drawing.Svg` | Reads SVG files into pictures |

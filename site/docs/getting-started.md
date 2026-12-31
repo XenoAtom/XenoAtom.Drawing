@@ -13,6 +13,7 @@ You need .NET 11.
 | :--- | :--- |
 | `XenoAtom.Drawing` | Records pictures, draws them without a GPU, and sends them to another process |
 | `XenoAtom.Drawing.Vulkan` | Draws on the GPU, into a window or a texture |
+| `XenoAtom.Drawing.Metal` | The same with Metal, on a Mac with Apple silicon and macOS 26 |
 | `XenoAtom.Drawing.Text` | Finds fonts, and lays out text in any script |
 | `XenoAtom.Drawing.Text.Words` | Finds the words of Thai, Lao, Khmer and Burmese |
 | `XenoAtom.Drawing.Svg` | Reads [SVG files](svg.md) |
@@ -96,9 +97,11 @@ renderer
 
 On Windows and Linux, a current driver has Vulkan 1.3. On macOS, the package includes [MoltenVK](vulkan.md#vulkan-on-macos). You have nothing else to install.
 
+On a Mac with Apple silicon, you can use [Metal](metal.md) instead: add `XenoAtom.Drawing.Metal`, and create a `MetalRenderer`.
+
 ## Show it in a window
 
-The library does not open windows. Open a window with any library, such as SDL3, and pass its native handle to a Vulkan swapchain (the image buffers that present frames). [With the GPU](vulkan.md#draw-into-a-window) shows the whole loop.
+The library does not open windows. Open a window with any library, such as SDL3, and pass its native handle to a Vulkan swapchain (the image buffers that present frames). [With Vulkan](vulkan.md#draw-into-a-window) shows the whole loop, and [With Metal](metal.md#draw-into-a-window) the one for a `CAMetalLayer`.
 
 The [sample Gallery](https://github.com/XenoAtom/XenoAtom.Drawing/tree/main/samples/Gallery) is a complete program with a window. Clone the repository and run it:
 

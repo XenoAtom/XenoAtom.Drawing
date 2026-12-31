@@ -27,7 +27,7 @@ surface.Render(stroke);
 
 ![One koi in a pond, then two more fish, and finally water lilies and ripples](../img/gallery/surfaces.png)
 
-Both `VulkanRenderer` and `BitmapRenderer` can create a surface. Use a surface only with the renderer that created it, on one thread at a time.
+`VulkanRenderer`, `MetalRenderer` and `BitmapRenderer` can create a surface. Use a surface only with the renderer that created it, on one thread at a time.
 
 ## Options
 

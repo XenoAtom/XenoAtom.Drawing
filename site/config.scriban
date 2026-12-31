@@ -5,7 +5,7 @@
 extend "XenoAtom/lunet_template"
 
 site_project_name = "XenoAtom.Drawing"
-site_project_description = "A modern 2D vector drawing library for .NET: shapes, text, images and effects, on the GPU with Vulkan or without one."
+site_project_description = "A modern 2D vector drawing library for .NET: shapes, text, images and effects, on the GPU with Vulkan or Metal, or without one."
 site_project_logo_path = "/img/XenoAtom.Drawing.svg"
 site_project_social_banner_path = "/img/banner.png"
 site_project_banner_background_path = "/img/banner.png"
@@ -47,6 +47,7 @@ if !skip_api
             { name: "XenoAtom.Drawing.Primitives", summary: "Points, rectangles, matrices, colors, paths and strokes. It comes with the other packages.", path: "../src/XenoAtom.Drawing.Primitives/XenoAtom.Drawing.Primitives.csproj" },
             { name: "XenoAtom.Drawing", summary: "Pictures, paints, images, filters and the renderer without a GPU.", path: "../src/XenoAtom.Drawing/XenoAtom.Drawing.csproj" },
             { name: "XenoAtom.Drawing.Vulkan", summary: "The renderer on the GPU, for a window or a texture.", path: "../src/XenoAtom.Drawing.Vulkan/XenoAtom.Drawing.Vulkan.csproj" },
+            { name: "XenoAtom.Drawing.Metal", summary: "The renderer on the GPU of a Mac with Apple silicon, for windows, textures and surfaces of macOS.", path: "../src/XenoAtom.Drawing.Metal/XenoAtom.Drawing.Metal.csproj" },
             { name: "XenoAtom.Drawing.Text", summary: "Fonts, shaping and the layout of paragraphs.", path: "../src/XenoAtom.Drawing.Text/XenoAtom.Drawing.Text.csproj" },
             { name: "XenoAtom.Drawing.Text.Words", summary: "The words of Thai, Lao, Khmer and Burmese.", path: "../src/XenoAtom.Drawing.Text.Words/XenoAtom.Drawing.Text.Words.csproj" },
             { name: "XenoAtom.Drawing.Svg", summary: "SVG files as pictures.", path: "../src/XenoAtom.Drawing.Svg/XenoAtom.Drawing.Svg.csproj" }
