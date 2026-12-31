@@ -43,6 +43,11 @@ internal abstract class SceneRenderer : IDisposable
         return [.. renderers];
     }
 
+    /// <summary>Creates ours for Metal.</summary>
+    /// <exception cref="PlatformNotSupportedException">This computer has no Metal: <see cref="AllForMetal"/> is empty.</exception>
+    public static SceneRenderer CreateForMetal(GraphicsDevice device, BlendSpace blendSpace, BlurQuality blurQuality)
+        => MetalSceneRenderer.IsSupported ? new MetalSceneRenderer(device, blendSpace, blurQuality) : throw new PlatformNotSupportedException();
+
     /// <summary>Records a frame that a scene draws, and submits it.</summary>
     public abstract void Submit(Scene scene, SceneFrame frame);
 
@@ -98,13 +103,10 @@ internal abstract class SceneRenderer : IDisposable
         {
             foreach (var blendSpace in new[] { BlendSpace.Linear, BlendSpace.EncodedSrgb })
             {
-                yield return (MetalSceneRenderer.GetName(blendSpace), device => CreateMetal(device, blendSpace));
+                yield return (MetalSceneRenderer.GetName(blendSpace, BlurQuality.Exact), device => CreateForMetal(device, blendSpace, BlurQuality.Exact));
             }
         }
     }
-
-    private static SceneRenderer CreateMetal(GraphicsDevice device, BlendSpace blendSpace)
-        => MetalSceneRenderer.IsSupported ? new MetalSceneRenderer(device, blendSpace) : throw new PlatformNotSupportedException();
 
     private static (string, Func<GraphicsDevice, SceneRenderer>) CreateSkia(int samples) => (SkiaSceneRenderer.GetName(samples), device => new SkiaSceneRenderer(device, samples));
 }

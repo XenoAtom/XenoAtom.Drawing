@@ -131,6 +131,11 @@ internal static class SceneStudy
             using var renderer = create(device);
             Measure(renderer, isChanged, time => time);
         }
+        if (SceneRenderer.AllForMetal.Count > 0)
+        {
+            using var renderer = SceneRenderer.CreateForMetal(device, BlendSpace.Linear, BlurQuality.Fast);
+            Measure(renderer, false, time => time);
+        }
 
         void Measure(SceneRenderer renderer, bool isChanged, Func<double, double> getTime)
         {

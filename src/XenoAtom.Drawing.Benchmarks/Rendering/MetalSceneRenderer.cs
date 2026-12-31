@@ -13,6 +13,7 @@ namespace XenoAtom.Drawing.Benchmarks.Rendering;
 internal sealed class MetalSceneRenderer : SceneRenderer
 {
     private readonly BlendSpace _blendSpace;
+    private readonly BlurQuality _blurQuality;
     private readonly RecorderCanvas _canvas = new();
     private readonly MetalRenderer _renderer = new();
     private readonly MetalGpuClock _clock;
@@ -21,10 +22,11 @@ internal sealed class MetalSceneRenderer : SceneRenderer
 
     /// <param name="device">The device for Vulkan, which raises the clock of the GPU before a frame is measured, as for all renderers.</param>
     /// <param name="blendSpace">What is mixed. For the numbers of sRGB, the target has no conversion, as the one of Skia.</param>
-    public MetalSceneRenderer(GraphicsDevice device, BlendSpace blendSpace)
+    /// <param name="blurQuality">How blurs are drawn.</param>
+    public MetalSceneRenderer(GraphicsDevice device, BlendSpace blendSpace, BlurQuality blurQuality)
     {
         using var pool = new AutoreleasePool();
-        _blendSpace = blendSpace;
+        (_blendSpace, _blurQuality) = (blendSpace, blurQuality);
         _clock = new(_renderer.CommandQueue, new GpuLoad(device, GpuLoad.Layers));
         var format = blendSpace == BlendSpace.EncodedSrgb ? MTLPixelFormat.MTLPixelFormatRGBA8Unorm : MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB;
         var description = MTLTextureDescriptor.Texture2DDescriptorWithPixelFormatWidthHeightMipmapped(format, Scene.Width, Scene.Height, false);
@@ -37,7 +39,7 @@ internal sealed class MetalSceneRenderer : SceneRenderer
     [SupportedOSPlatformGuard("macos26.0")]
     public static bool IsSupported => OperatingSystem.IsMacOSVersionAtLeast(26) && RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
 
-    public override string Name => GetName(_blendSpace);
+    public override string Name => GetName(_blendSpace, _blurQuality);
 
     public override bool IsLinear => _blendSpace == BlendSpace.Linear;
 
@@ -45,8 +47,9 @@ internal sealed class MetalSceneRenderer : SceneRenderer
 
     protected override GpuClock Clock => _clock;
 
-    /// <summary>Gets the name of the renderer with this option.</summary>
-    public static string GetName(BlendSpace blendSpace) => $"XenoAtom, Metal{(blendSpace == BlendSpace.Linear ? "" : ", sRGB numbers")}";
+    /// <summary>Gets the name of the renderer with these options.</summary>
+    public static string GetName(BlendSpace blendSpace, BlurQuality blurQuality)
+        => $"XenoAtom, Metal{(blendSpace == BlendSpace.Linear ? "" : ", sRGB numbers")}{(blurQuality == BlurQuality.Fast ? ", fast blur" : "")}";
 
     public override void Submit(Scene scene, SceneFrame frame)
     {
@@ -54,7 +57,7 @@ internal sealed class MetalSceneRenderer : SceneRenderer
         _canvas.Recorder.Clear();
         scene.Draw(_canvas, frame);
         var commands = _renderer.CommandQueue.CommandBuffer();
-        _renderer.Render(commands, _texture, _canvas.Recorder, new RenderOptions { Background = Colors.White, BlendSpace = _blendSpace });
+        _renderer.Render(commands, _texture, _canvas.Recorder, new RenderOptions { Background = Colors.White, BlendSpace = _blendSpace, BlurQuality = _blurQuality });
         Commit(commands);
     }
 
@@ -62,7 +65,7 @@ internal sealed class MetalSceneRenderer : SceneRenderer
     {
         using var pool = new AutoreleasePool();
         var commands = _renderer.CommandQueue.CommandBuffer();
-        _renderer.Render(commands, _texture, (Picture)picture, new RenderOptions { Background = Colors.White, Transform = matrix, BlendSpace = _blendSpace });
+        _renderer.Render(commands, _texture, (Picture)picture, new RenderOptions { Background = Colors.White, Transform = matrix, BlendSpace = _blendSpace, BlurQuality = _blurQuality });
         Commit(commands);
     }
 
