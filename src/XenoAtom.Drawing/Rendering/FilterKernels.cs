@@ -32,7 +32,13 @@ internal sealed partial class FilterKernels
     private UnsafeList<Vector4> _source = new();
     private int _sourceCount;
     private UnsafeList<BlurKernels.SplinePlace> _places = new();
+    private UnsafeList<BlurKernels.SplinePlace> _secondPlaces = new();
     private UnsafeList<BlurKernels.LinearPlace> _linearPlaces = new();
+    private UnsafeList<BlurKernels.LinearPlace> _secondLinearPlaces = new();
+    private int _firstPlacesColumn, _secondPlacesColumn;
+    private int _firstLinearColumn, _secondLinearColumn;
+    private bool _hasFirstPlaces, _hasSecondPlaces, _hasFirstLinear, _hasSecondLinear;
+    private int _rowLeft;
 
     // Where the colors of a row come from, if they are the ones of other pixels.
     private UnsafeList<int> _columns = new();
@@ -63,16 +69,33 @@ internal sealed partial class FilterKernels
         _source.Clear();
         _sourceCount = 0;
         _places.Clear();
+        _secondPlaces.Clear();
         _linearPlaces.Clear();
+        _secondLinearPlaces.Clear();
+        _hasFirstPlaces = _hasSecondPlaces = _hasFirstLinear = _hasSecondLinear = false;
+        _rowLeft = left;
         if (pass.Tile != ImageTile.None)
         {
             DrawTiled(plan, pass, program[1..], first, second, target, firstRow, endRow);
             return;
         }
+        PreparePlaces(plan, pass, first, second, left, width);
+        const int chunkPixels = 256;
         for (var y = firstRow; y < endRow; y++)
         {
             Cancellation?.Check();
-            Compute(plan, pass, program, first, second, left, y, width).CopyTo(target.GetRow(y));
+            var row = target.GetRow(y);
+            var x = 0;
+            while (x + 4 <= width)
+            {
+                var count = Math.Min(chunkPixels, width - x) & ~3;
+                ComputeInto(plan, pass, program, first, second, left + x, y, count, row.Slice(x, count));
+                x += count;
+            }
+            if (x < width)
+            {
+                Compute(plan, pass, program, first, second, left + x, y, width - x).CopyTo(row[x..]);
+            }
         }
     }
 
@@ -113,109 +136,341 @@ internal sealed partial class FilterKernels
     {
         var length = (width + 3) & ~3;
         _colors.UnsafeSetCount(length);
+        ComputeInto(plan, pass, program, first, second, left, y, width, _colors.AsSpan());
+        return _colors.AsSpan()[..width];
+    }
+
+    // Runs a program for a part of a row directly into below (whose length is (width + 3) & ~3).
+    // Whole unhalved reads stay zero-copy until an operation writes into below or top.
+    private void ComputeInto(FilterPlan plan, in FilterPass pass, ReadOnlySpan<GpuGradientStop> program, LightSurface? first, LightSurface? second, int left, int y, int width, Span<Vector4> below)
+    {
+        var length = below.Length;
         _others.UnsafeSetCount(length);
-        Span<Vector4> below = _colors.AsSpan(), top = _others.AsSpan();
+        Span<Vector4> top = _others.AsSpan();
+        ReadOnlySpan<Vector4> belowExternal = default, topExternal = default;
+        bool hasBelowExternal = false, hasTopExternal = false;
         var (count, turn) = (0, default(Matrix3x2));
         var place = new Point32(left + pass.WayOfTile.Width - pass.Step.Pixels.Left, y + pass.WayOfTile.Height - pass.Step.Pixels.Top); // In the program
         for (var i = 0; i < program.Length; i++)
         {
             ref readonly var item = ref program[i];
-            var pixels = count == 2 ? top : below; // Of the last color of the stack
             switch ((FilterOperation)item.Offset)
             {
                 case FilterOperation.Read:
+                {
                     Debug.Assert(count < 2);
-                    pixels = count++ == 0 ? below : top;
+                    var isTop = count++ == 1;
+                    var pixels = isTop ? top : below;
                     var (surface, read) = item.Color.X == 0 ? (first, pass.First) : (second, pass.Second);
                     if (item.Color.X >= 2 || surface is null)
                     {
                         pixels.Clear();
+                        if (isTop) { hasTopExternal = false; topExternal = default; } else { hasBelowExternal = false; belowExternal = default; }
+                    }
+                    else if (!pass.IsTurned && width == length && TryGetDirectRow(surface, plan.Passes[read.Pass].Step, read, left, y, width, out var direct))
+                    {
+                        if (isTop) { hasTopExternal = true; topExternal = direct; } else { hasBelowExternal = true; belowExternal = direct; }
                     }
                     else if (pass.IsTurned)
                     {
                         ReadTurned(surface, plan.Passes[read.Pass].Step.RepeatsEdge, turn, left, y, pixels[..width]);
                         pixels[width..].Clear();
+                        if (isTop) { hasTopExternal = false; topExternal = default; } else { hasBelowExternal = false; belowExternal = default; }
                     }
                     else
                     {
-                        Read(surface, plan.Passes[read.Pass].Step, read, left, y, pixels[..width]);
+                        Read(surface, plan.Passes[read.Pass].Step, read, isSecond: item.Color.X != 0, left, y, pixels[..width]);
                         pixels[width..].Clear();
+                        if (isTop) { hasTopExternal = false; topExternal = default; } else { hasBelowExternal = false; belowExternal = default; }
                     }
                     break;
+                }
                 case FilterOperation.Matrix:
-                    ApplyMatrix(program.Slice(i, 5), pixels);
+                    if (count == 2)
+                    {
+                        ApplyMatrix(program.Slice(i, 5), hasTopExternal ? topExternal : top, top);
+                        hasTopExternal = false;
+                    }
+                    else
+                    {
+                        ApplyMatrix(program.Slice(i, 5), hasBelowExternal ? belowExternal : below, below);
+                        hasBelowExternal = false;
+                    }
                     i += 4;
                     break;
                 case FilterOperation.Encode:
-                    Encode(pixels);
+                    if (count == 2)
+                    {
+                        Encode(hasTopExternal ? topExternal : top, top);
+                        hasTopExternal = false;
+                    }
+                    else
+                    {
+                        Encode(hasBelowExternal ? belowExternal : below, below);
+                        hasBelowExternal = false;
+                    }
                     break;
                 case FilterOperation.Decode:
-                    Decode(pixels);
+                    if (count == 2)
+                    {
+                        Decode(hasTopExternal ? topExternal : top, top);
+                        hasTopExternal = false;
+                    }
+                    else
+                    {
+                        Decode(hasBelowExternal ? belowExternal : below, below);
+                        hasBelowExternal = false;
+                    }
                     break;
                 case FilterOperation.EncodeDisplayP3:
-                    EncodeDisplayP3(pixels);
+                    if (count == 2)
+                    {
+                        if (hasTopExternal) { topExternal.CopyTo(top); hasTopExternal = false; }
+                        EncodeDisplayP3(top);
+                    }
+                    else
+                    {
+                        if (hasBelowExternal) { belowExternal.CopyTo(below); hasBelowExternal = false; }
+                        EncodeDisplayP3(below);
+                    }
                     break;
                 case FilterOperation.DecodeDisplayP3:
-                    DecodeDisplayP3(pixels);
+                    if (count == 2)
+                    {
+                        if (hasTopExternal) { topExternal.CopyTo(top); hasTopExternal = false; }
+                        DecodeDisplayP3(top);
+                    }
+                    else
+                    {
+                        if (hasBelowExternal) { belowExternal.CopyTo(below); hasBelowExternal = false; }
+                        DecodeDisplayP3(below);
+                    }
                     break;
                 case FilterOperation.CutColor:
-                    foreach (ref var pixel in pixels)
+                {
+                    var dst = count == 2 ? top : below;
+                    var src = count == 2 ? (hasTopExternal ? topExternal : top) : (hasBelowExternal ? belowExternal : below);
+                    for (var x = 0; x < dst.Length; x++)
                     {
-                        pixel = CutColor(pixel);
+                        dst[x] = CutColor(src[x]);
                     }
+                    if (count == 2) hasTopExternal = false; else hasBelowExternal = false;
                     break;
+                }
                 case FilterOperation.Tint:
-                    foreach (ref var pixel in pixels)
+                {
+                    var dst = count == 2 ? top : below;
+                    var src = count == 2 ? (hasTopExternal ? topExternal : top) : (hasBelowExternal ? belowExternal : below);
+                    var tint = item.Color;
+                    for (var x = 0; x < dst.Length; x++)
                     {
-                        pixel = item.Color * pixel.W;
+                        dst[x] = tint * src[x].W;
                     }
+                    if (count == 2) hasTopExternal = false; else hasBelowExternal = false;
                     break;
+                }
                 case FilterOperation.Flood:
-                    (count++ == 0 ? below : top).Fill(item.Color);
+                {
+                    var floodTop = count++ == 1;
+                    (floodTop ? top : below).Fill(item.Color);
+                    if (floodTop) { hasTopExternal = false; topExternal = default; } else { hasBelowExternal = false; belowExternal = default; }
                     break;
+                }
                 case FilterOperation.Cut:
-                    Cut(item.Color, place.X, place.Y, pixels);
+                    if (count == 2)
+                    {
+                        if (hasTopExternal)
+                        {
+                            hasTopExternal = TryCutExternal(item.Color, place.X, place.Y, topExternal, top);
+                        }
+                        else
+                        {
+                            Cut(item.Color, place.X, place.Y, top);
+                        }
+                    }
+                    else
+                    {
+                        if (hasBelowExternal)
+                        {
+                            hasBelowExternal = TryCutExternal(item.Color, place.X, place.Y, belowExternal, below);
+                        }
+                        else
+                        {
+                            Cut(item.Color, place.X, place.Y, below);
+                        }
+                    }
                     break;
                 case FilterOperation.Curves:
+                {
                     var itemCount = (int)item.Color.X;
-                    ApplyCurves(program.Slice(i, itemCount), pixels);
+                    Span<Vector4> curveTarget;
+                    if (count == 2)
+                    {
+                        if (hasTopExternal) { topExternal.CopyTo(top); hasTopExternal = false; }
+                        curveTarget = top;
+                    }
+                    else
+                    {
+                        if (hasBelowExternal) { belowExternal.CopyTo(below); hasBelowExternal = false; }
+                        curveTarget = below;
+                    }
+                    ApplyCurves(program.Slice(i, itemCount), curveTarget);
                     i += itemCount - 1;
                     break;
+                }
                 case FilterOperation.Blend:
                     count--;
-                    LayerKernels.Blend((BlendMode)item.Color.X, below, top);
+                    LayerKernels.Blend((BlendMode)item.Color.X, hasBelowExternal ? belowExternal : below, hasTopExternal ? topExternal : top, below);
+                    hasBelowExternal = false;
+                    hasTopExternal = false;
                     break;
                 case FilterOperation.Arithmetic:
                     count--;
-                    MixWithFactors(item.Color, below, top);
+                    MixWithFactors(item.Color, hasBelowExternal ? belowExternal : below, hasTopExternal ? topExternal : top, below);
+                    hasBelowExternal = false;
+                    hasTopExternal = false;
                     break;
                 case FilterOperation.Turn:
                     var move = program[++i].Color;
                     turn = new(item.Color.X, item.Color.Y, item.Color.Z, item.Color.W, move.X, move.Y);
                     break;
                 case FilterOperation.Over:
+                {
                     count--;
+                    ReadOnlySpan<Vector4> b = hasBelowExternal ? belowExternal : below;
+                    ReadOnlySpan<Vector4> t = hasTopExternal ? topExternal : top;
                     for (var x = 0; x < below.Length; x++)
                     {
-                        below[x] = top[x] + below[x] * (1 - top[x].W);
+                        var topPixel = t[x];
+                        below[x] = topPixel + b[x] * (1 - topPixel.W);
                     }
+                    hasBelowExternal = false;
+                    hasTopExternal = false;
                     break;
+                }
                 case >= FilterOperation.Largest:
+                {
                     Debug.Assert(count < 2);
-                    i += ReadNeighbors(program[i..], first, second, left, y, place, count++ == 0 ? below : top) - 1;
+                    var neighborTop = count++ == 1;
+                    if (neighborTop) { hasTopExternal = false; topExternal = default; } else { hasBelowExternal = false; belowExternal = default; }
+                    i += ReadNeighbors(program[i..], first, second, left, y, place, neighborTop ? top : below) - 1;
                     break;
+                }
                 default:
                     throw new UnreachableException();
             }
         }
         Debug.Assert(count == 1);
-        _listSize = Math.Max(_listSize, (long)Unsafe.SizeOf<Vector4>() * (2 * length + _sourceCount) + (long)Unsafe.SizeOf<BlurKernels.SplinePlace>() * _places.Count
-            + (long)Unsafe.SizeOf<BlurKernels.LinearPlace>() * _linearPlaces.Count + (long)sizeof(int) * _columns.Count);
-        return below[..width];
+        if (hasBelowExternal)
+        {
+            belowExternal[..width].CopyTo(below[..width]);
+        }
+        _listSize = Math.Max(_listSize, (long)Unsafe.SizeOf<Vector4>() * (_colors.Count + length + _sourceCount) + (long)Unsafe.SizeOf<BlurKernels.SplinePlace>() * (_places.Count + _secondPlaces.Count)
+            + (long)Unsafe.SizeOf<BlurKernels.LinearPlace>() * (_linearPlaces.Count + _secondLinearPlaces.Count) + (long)sizeof(int) * _columns.Count);
+    }
+
+    private static bool TryGetDirectRow(LightSurface surface, scoped in FilterStep step, scoped in FilterRead read, int left, int y, int width, out ReadOnlySpan<Vector4> row)
+    {
+        if (step.HalvingsX == 0 && step.HalvingsY == 0 && read.IsWhole)
+        {
+            var area = surface.Pixels;
+            var srcY = y - (long)read.ShiftY;
+            var srcLeft = left - (long)read.ShiftX;
+            if (srcY < area.Top || srcY >= area.Bottom)
+            {
+                if (!step.RepeatsEdge)
+                {
+                    row = default;
+                    return false;
+                }
+                srcY = srcY < area.Top ? area.Top : area.Bottom - 1;
+            }
+            if (srcLeft >= area.Left && srcLeft + width <= area.Right)
+            {
+                row = surface.GetRow((int)srcY).Slice((int)(srcLeft - area.Left), width);
+                return true;
+            }
+        }
+        row = default;
+        return false;
+    }
+
+    private static bool TryCutExternal(Vector4 rectangle, int left, int y, ReadOnlySpan<Vector4> source, Span<Vector4> destination)
+    {
+        if (y < rectangle.Y || y >= rectangle.W)
+        {
+            destination.Clear();
+            return false;
+        }
+        var clearLeft = Math.Clamp((int)rectangle.X - left, 0, destination.Length);
+        var clearRight = Math.Clamp((int)rectangle.Z - left, 0, destination.Length);
+        if (clearLeft == 0 && clearRight == destination.Length)
+        {
+            return true;
+        }
+        destination[..clearLeft].Clear();
+        if (clearRight > clearLeft)
+        {
+            source[clearLeft..clearRight].CopyTo(destination[clearLeft..clearRight]);
+        }
+        destination[clearRight..].Clear();
+        return false;
+    }
+
+    private void PreparePlaces(FilterPlan plan, in FilterPass pass, LightSurface? first, LightSurface? second, int left, int width)
+    {
+        if (pass.IsTurned || width <= 0)
+        {
+            return;
+        }
+        if (first is not null && pass.First.Pass >= 0)
+        {
+            ref readonly var step = ref plan.Passes[pass.First.Pass].Step;
+            if (step.HalvingsX > 0 || step.HalvingsY > 0 || !pass.First.IsWhole)
+            {
+                if (step.IsFast && (step.HalvingsX > 0 || step.HalvingsY > 0))
+                {
+                    if (step.HalvingsX > 0 || pass.First.ShiftX != Math.Floor(pass.First.ShiftX))
+                    {
+                        _linearPlaces.UnsafeSetCount(width);
+                        (_firstLinearColumn, _) = BlurKernels.GetLinearPlaces(left, step.HalvingsX, pass.First.ShiftX, _linearPlaces.AsSpan());
+                        _hasFirstLinear = true;
+                    }
+                }
+                else
+                {
+                    _places.UnsafeSetCount(width);
+                    (_firstPlacesColumn, _) = BlurKernels.GetPlaces(left, step.HalvingsX, pass.First.ShiftX, _places.AsSpan());
+                    _hasFirstPlaces = true;
+                }
+            }
+        }
+        if (second is not null && pass.Second.Pass >= 0)
+        {
+            ref readonly var step = ref plan.Passes[pass.Second.Pass].Step;
+            if (step.HalvingsX > 0 || step.HalvingsY > 0 || !pass.Second.IsWhole)
+            {
+                if (step.IsFast && (step.HalvingsX > 0 || step.HalvingsY > 0))
+                {
+                    if (step.HalvingsX > 0 || pass.Second.ShiftX != Math.Floor(pass.Second.ShiftX))
+                    {
+                        _secondLinearPlaces.UnsafeSetCount(width);
+                        (_secondLinearColumn, _) = BlurKernels.GetLinearPlaces(left, step.HalvingsX, pass.Second.ShiftX, _secondLinearPlaces.AsSpan());
+                        _hasSecondLinear = true;
+                    }
+                }
+                else
+                {
+                    _secondPlaces.UnsafeSetCount(width);
+                    (_secondPlacesColumn, _) = BlurKernels.GetPlaces(left, step.HalvingsX, pass.Second.ShiftX, _secondPlaces.AsSpan());
+                    _hasSecondPlaces = true;
+                }
+            }
+        }
     }
 
     // Reads a row of a picture that can be halved and moved.
-    private void Read(LightSurface surface, in FilterStep step, in FilterRead read, int left, int y, Span<Vector4> pixels)
+    private void Read(LightSurface surface, in FilterStep step, in FilterRead read, bool isSecond, int left, int y, Span<Vector4> pixels)
     {
         if (step.HalvingsX == 0 && step.HalvingsY == 0 && read.IsWhole)
         {
@@ -224,48 +479,102 @@ internal sealed partial class FilterKernels
         }
         if (step.IsFast && (step.HalvingsX > 0 || step.HalvingsY > 0))
         {
-            ReadLinear(surface, step, read, left, y, pixels);
+            ReadLinear(surface, step, read, isSecond, left, y, pixels);
             return;
         }
 
         // Its rows are mixed first, because these are fewer pixels.
-        _places.UnsafeSetCount(pixels.Length);
-        var places = _places.AsSpan();
-        var (firstColumn, columnCount) = BlurKernels.GetPlaces(left, step.HalvingsX, read.ShiftX, places);
+        ReadOnlySpan<BlurKernels.SplinePlace> places;
+        long firstColumn;
+        int columnCount;
+        int placeBase;
+        var hasCached = isSecond ? _hasSecondPlaces : _hasFirstPlaces;
+        if (hasCached)
+        {
+            var allPlaces = (isSecond ? _secondPlaces : _places).AsSpan();
+            places = allPlaces.Slice(left - _rowLeft, pixels.Length);
+            placeBase = places[0].First;
+            firstColumn = (isSecond ? _secondPlacesColumn : _firstPlacesColumn) + (long)placeBase;
+            columnCount = places[^1].First - placeBase + 4;
+        }
+        else
+        {
+            _places.UnsafeSetCount(pixels.Length);
+            var span = _places.AsSpan();
+            (firstColumn, columnCount) = BlurKernels.GetPlaces(left, step.HalvingsX, read.ShiftX, span);
+            places = span;
+            placeBase = 0;
+        }
         BlurKernels.SplinePlace rowPlace = default;
         var (firstRow, _) = BlurKernels.GetPlaces(y, step.HalvingsY, read.ShiftY, new Span<BlurKernels.SplinePlace>(ref rowPlace));
+        var area = surface.Pixels;
+        if (firstColumn >= area.Left && firstColumn + columnCount <= area.Right
+            && (step.RepeatsEdge || (firstRow >= area.Top && firstRow + 3L < area.Bottom)))
+        {
+            var colOffset = (int)(firstColumn - area.Left);
+            var r0 = surface.GetRow(Math.Clamp(firstRow, area.Top, area.Bottom - 1)).Slice(colOffset, columnCount);
+            var r1 = surface.GetRow(Math.Clamp(firstRow + 1, area.Top, area.Bottom - 1)).Slice(colOffset, columnCount);
+            var r2 = surface.GetRow(Math.Clamp(firstRow + 2, area.Top, area.Bottom - 1)).Slice(colOffset, columnCount);
+            var r3 = surface.GetRow(Math.Clamp(firstRow + 3, area.Top, area.Bottom - 1)).Slice(colOffset, columnCount);
+            var mixed = GetSource(columnCount);
+            for (var x = 0; x < columnCount; x++)
+            {
+                mixed[x] = BlurKernels.Mix(rowPlace, r0[x], r1[x], r2[x], r3[x]);
+            }
+            for (var x = 0; x < pixels.Length; x++)
+            {
+                ref readonly var place = ref places[x];
+                var idx = place.First - placeBase;
+                pixels[x] = BlurKernels.Mix(place, mixed[idx], mixed[idx + 1], mixed[idx + 2], mixed[idx + 3]);
+            }
+            return;
+        }
         var rows = GetSource(5 * columnCount);
         Span<Vector4> first = rows[..columnCount], second = rows.Slice(columnCount, columnCount), third = rows.Slice(2 * columnCount, columnCount), fourth = rows.Slice(3 * columnCount, columnCount);
         ReadRow(surface, step.RepeatsEdge, firstColumn, firstRow, first);
         ReadRow(surface, step.RepeatsEdge, firstColumn, firstRow + 1L, second);
         ReadRow(surface, step.RepeatsEdge, firstColumn, firstRow + 2L, third);
         ReadRow(surface, step.RepeatsEdge, firstColumn, firstRow + 3L, fourth);
-        var mixed = rows.Slice(4 * columnCount, columnCount);
-        for (var x = 0; x < mixed.Length; x++)
+        var mixedFallback = rows.Slice(4 * columnCount, columnCount);
+        for (var x = 0; x < mixedFallback.Length; x++)
         {
-            mixed[x] = BlurKernels.Mix(rowPlace, first[x], second[x], third[x], fourth[x]);
+            mixedFallback[x] = BlurKernels.Mix(rowPlace, first[x], second[x], third[x], fourth[x]);
         }
         for (var x = 0; x < pixels.Length; x++)
         {
             ref readonly var place = ref places[x];
-            var four = mixed.Slice(place.First, 4);
-            pixels[x] = BlurKernels.Mix(place, four[0], four[1], four[2], four[3]);
+            var idx = place.First - placeBase;
+            pixels[x] = BlurKernels.Mix(place, mixedFallback[idx], mixedFallback[idx + 1], mixedFallback[idx + 2], mixedFallback[idx + 3]);
         }
     }
 
     // Bilinear upsampling for fast blurs, matching GPU ReadPicture in FilterProgram.glsl.
-    private void ReadLinear(LightSurface surface, in FilterStep step, in FilterRead read, int left, int y, Span<Vector4> pixels)
+    private void ReadLinear(LightSurface surface, in FilterStep step, in FilterRead read, bool isSecond, int left, int y, Span<Vector4> pixels)
     {
         var mixX = step.HalvingsX > 0 || read.ShiftX != Math.Floor(read.ShiftX);
         var mixY = step.HalvingsY > 0 || read.ShiftY != Math.Floor(read.ShiftY);
         long firstColumn;
         int columnCount;
-        Span<BlurKernels.LinearPlace> places = default;
+        int placeBase = 0;
+        ReadOnlySpan<BlurKernels.LinearPlace> places = default;
         if (mixX)
         {
-            _linearPlaces.UnsafeSetCount(pixels.Length);
-            places = _linearPlaces.AsSpan();
-            (firstColumn, columnCount) = BlurKernels.GetLinearPlaces(left, step.HalvingsX, read.ShiftX, places);
+            var hasCached = isSecond ? _hasSecondLinear : _hasFirstLinear;
+            if (hasCached)
+            {
+                var allPlaces = (isSecond ? _secondLinearPlaces : _linearPlaces).AsSpan();
+                places = allPlaces.Slice(left - _rowLeft, pixels.Length);
+                placeBase = places[0].First;
+                firstColumn = (isSecond ? _secondLinearColumn : _firstLinearColumn) + (long)placeBase;
+                columnCount = places[^1].First - placeBase + 2;
+            }
+            else
+            {
+                _linearPlaces.UnsafeSetCount(pixels.Length);
+                var span = _linearPlaces.AsSpan();
+                (firstColumn, columnCount) = BlurKernels.GetLinearPlaces(left, step.HalvingsX, read.ShiftX, span);
+                places = span;
+            }
         }
         else
         {
@@ -292,8 +601,9 @@ internal sealed partial class FilterKernels
             for (var x = 0; x < pixels.Length; x++)
             {
                 ref readonly var place = ref places[x];
-                var p0 = mixed[place.First];
-                pixels[x] = p0 + (mixed[place.First + 1] - p0) * place.Share;
+                var idx = place.First - placeBase;
+                var p0 = mixed[idx];
+                pixels[x] = p0 + (mixed[idx + 1] - p0) * place.Share;
             }
         }
         else
@@ -303,8 +613,9 @@ internal sealed partial class FilterKernels
             for (var x = 0; x < pixels.Length; x++)
             {
                 ref readonly var place = ref places[x];
-                var p0 = row[place.First];
-                pixels[x] = p0 + (row[place.First + 1] - p0) * place.Share;
+                var idx = place.First - placeBase;
+                var p0 = row[idx];
+                pixels[x] = p0 + (row[idx + 1] - p0) * place.Share;
             }
         }
     }
@@ -352,13 +663,23 @@ internal sealed partial class FilterKernels
         BlurKernels.ReadRow(surface.GetRow((int)y), left - area.Left, repeatsEdge, pixels);
     }
 
-    private static void ApplyMatrix(ReadOnlySpan<GpuGradientStop> rows, Span<Vector4> pixels)
+    private static void ApplyMatrix(ReadOnlySpan<GpuGradientStop> rows, ReadOnlySpan<Vector4> source, Span<Vector4> destination)
     {
-        var matrix = new ColorMatrix(rows[0].Color, rows[1].Color, rows[2].Color, rows[3].Color, rows[4].Color);
-        ref var first = ref MemoryMarshal.GetReference(pixels);
-        for (nint i = 0; i < pixels.Length; i += 4)
+        if (rows[0].Color == Vector4.Zero && rows[1].Color == Vector4.Zero && rows[2].Color == Vector4.Zero
+            && rows[3].Color == new Vector4(0, 0, 0, 1) && rows[4].Color == Vector4.Zero)
         {
-            LayerKernels.ApplyMatrix(matrix, Load(ref first, i), isClipped: true).CopyTo(ref Unsafe.Add(ref first, i));
+            for (var i = 0; i < destination.Length; i++)
+            {
+                destination[i] = new Vector4(0, 0, 0, Math.Clamp(source[i].W, 0, 1));
+            }
+            return;
+        }
+        var matrix = new ColorMatrix(rows[0].Color, rows[1].Color, rows[2].Color, rows[3].Color, rows[4].Color);
+        ref var src = ref MemoryMarshal.GetReference(source[..destination.Length]);
+        ref var dst = ref MemoryMarshal.GetReference(destination);
+        for (nint i = 0; i < destination.Length; i += 4)
+        {
+            LayerKernels.ApplyMatrix(matrix, Load(ref src, i), isClipped: true).CopyTo(ref Unsafe.Add(ref dst, i));
         }
     }
 
@@ -442,11 +763,13 @@ internal sealed partial class FilterKernels
         static float Get(ReadOnlySpan<float> values, int index) => values[index / 4 * (Unsafe.SizeOf<GpuGradientStop>() / sizeof(float)) + index % 4];
     }
 
-    private static void MixWithFactors(Vector4 factors, Span<Vector4> below, ReadOnlySpan<Vector4> top)
+    private static void MixWithFactors(Vector4 factors, ReadOnlySpan<Vector4> below, ReadOnlySpan<Vector4> top, Span<Vector4> destination)
     {
-        for (var x = 0; x < below.Length; x++)
+        for (var x = 0; x < destination.Length; x++)
         {
-            below[x] = CutColor(top[x] * below[x] * factors.X + top[x] * factors.Y + below[x] * factors.Z + new Vector4(factors.W));
+            var b = below[x];
+            var t = top[x];
+            destination[x] = CutColor(t * b * factors.X + t * factors.Y + b * factors.Z + new Vector4(factors.W));
         }
     }
 
@@ -454,26 +777,29 @@ internal sealed partial class FilterKernels
     private static Vector4 CutColor(Vector4 color) => Vector4.Clamp(color, Vector4.Zero, new(Math.Clamp(color.W, 0, 1)));
 
     // Numbers below 0 and above 1 keep their meaning, and take no more time than others.
-    private static void Encode(Span<Vector4> pixels)
+    private static void Encode(ReadOnlySpan<Vector4> source, Span<Vector4> destination)
     {
-        ref var first = ref MemoryMarshal.GetReference(pixels);
+        ref var src = ref MemoryMarshal.GetReference(source[..destination.Length]);
+        ref var dst = ref MemoryMarshal.GetReference(destination);
         ref var lines = ref SrgbLines.Reference;
-        for (nint i = 0; i < pixels.Length; i += 4)
+        for (nint i = 0; i < destination.Length; i += 4)
         {
-            var light = Divide(Load(ref first, i), out var alpha, out var hasColor);
+            var light = Divide(Load(ref src, i), out var alpha, out var hasColor);
             light = new(SrgbLines.EncodeSigned(light.Red, ref lines), SrgbLines.EncodeSigned(light.Green, ref lines), SrgbLines.EncodeSigned(light.Blue, ref lines), light.Alpha);
-            Multiply(light, alpha, hasColor).CopyTo(ref Unsafe.Add(ref first, i));
+            Multiply(light, alpha, hasColor).CopyTo(ref Unsafe.Add(ref dst, i));
         }
     }
 
-    private static void Decode(Span<Vector4> pixels)
+    private static void Decode(ReadOnlySpan<Vector4> source, Span<Vector4> destination)
     {
-        ref var first = ref MemoryMarshal.GetReference(pixels);
-        for (nint i = 0; i < pixels.Length; i += 4)
+        ref var src = ref MemoryMarshal.GetReference(source[..destination.Length]);
+        ref var dst = ref MemoryMarshal.GetReference(destination);
+        ref var lines = ref SrgbLines.DecodeReference;
+        for (nint i = 0; i < destination.Length; i += 4)
         {
-            var numbers = Divide(Load(ref first, i), out var alpha, out var hasColor);
-            numbers = new(VectorMath.DecodeSrgb(numbers.Red), VectorMath.DecodeSrgb(numbers.Green), VectorMath.DecodeSrgb(numbers.Blue), numbers.Alpha);
-            Multiply(numbers, alpha, hasColor).CopyTo(ref Unsafe.Add(ref first, i));
+            var numbers = Divide(Load(ref src, i), out var alpha, out var hasColor);
+            numbers = new(SrgbLines.DecodeSigned(numbers.Red, ref lines), SrgbLines.DecodeSigned(numbers.Green, ref lines), SrgbLines.DecodeSigned(numbers.Blue, ref lines), numbers.Alpha);
+            Multiply(numbers, alpha, hasColor).CopyTo(ref Unsafe.Add(ref dst, i));
         }
     }
 
@@ -511,12 +837,12 @@ internal sealed partial class FilterKernels
     private static void EncodeDisplayP3(Span<Vector4> pixels)
     {
         ColorKernels.ToDisplayP3(MemoryMarshal.Cast<Vector4, Vector128<float>>(pixels));
-        Encode(pixels);
+        Encode(pixels, pixels);
     }
 
     private static void DecodeDisplayP3(Span<Vector4> pixels)
     {
-        Decode(pixels);
+        Decode(pixels, pixels);
         ColorKernels.FromDisplayP3(MemoryMarshal.Cast<Vector4, Vector128<float>>(pixels));
     }
 

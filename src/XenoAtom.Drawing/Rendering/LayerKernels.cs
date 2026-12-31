@@ -112,11 +112,20 @@ internal static class LayerKernels
     /// <param name="below">What is below, and then the result. The number of pixels is a multiple of four.</param>
     /// <param name="source">What is mixed with it: as many pixels.</param>
     public static void Blend(BlendMode mode, Span<Vector4> below, ReadOnlySpan<Vector4> source)
+        => Blend(mode, below, source, below);
+
+    /// <summary>Mixes a row of colors with the ones below it into <paramref name="destination"/>, for a step of a filter. What a mode calculates is cut to what a color can be.</summary>
+    /// <param name="mode">The mode: <see cref="BlendMode.DestinationOver"/> or one after it.</param>
+    /// <param name="below">What is below. The number of pixels is a multiple of four.</param>
+    /// <param name="source">What is mixed with it: as many pixels.</param>
+    /// <param name="destination">Receives the result: as many pixels. May alias <paramref name="below"/>.</param>
+    public static void Blend(BlendMode mode, ReadOnlySpan<Vector4> below, ReadOnlySpan<Vector4> source, Span<Vector4> destination)
     {
         var isCut = mode >= BlendMode.Plus;
-        ref var firstBelow = ref MemoryMarshal.GetReference(below);
-        ref var firstSource = ref MemoryMarshal.GetReference(source[..below.Length]);
-        for (nint i = 0; i < below.Length; i += 4)
+        ref var firstBelow = ref MemoryMarshal.GetReference(below[..destination.Length]);
+        ref var firstSource = ref MemoryMarshal.GetReference(source[..destination.Length]);
+        ref var firstDestination = ref MemoryMarshal.GetReference(destination);
+        for (nint i = 0; i < destination.Length; i += 4)
         {
             PixelColors four = Load(ref firstSource, i), fourBelow = Load(ref firstBelow, i);
             var result = mode == BlendMode.Plus ? fourBelow + four : Blend(mode, four, fourBelow);
@@ -126,7 +135,7 @@ internal static class LayerKernels
                 var alpha = Clamp(result.Alpha, zero, Vector128<float>.One);
                 result = new(Clamp(result.Red, zero, alpha), Clamp(result.Green, zero, alpha), Clamp(result.Blue, zero, alpha), alpha);
             }
-            result.CopyTo(ref Unsafe.Add(ref firstBelow, i));
+            result.CopyTo(ref Unsafe.Add(ref firstDestination, i));
         }
 
         static PixelColors Load(ref Vector4 first, nint index)

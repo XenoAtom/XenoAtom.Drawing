@@ -106,6 +106,29 @@ public sealed class VectorMathTests
     }
 
     [TestMethod]
+    public void LinesOfSrgbDecode_AreCloseToTheExactCurve()
+    {
+        ref var lines = ref SrgbLines.DecodeReference;
+        var largest = 0.0;
+        for (var bits = 0; bits <= BitConverter.SingleToInt32Bits(108f); bits += 1009)
+        {
+            var number = BitConverter.Int32BitsToSingle(bits);
+            var exact = number <= 0.04045 ? number / 12.92 : Math.Pow((number + 0.055) / 1.055, 2.4);
+            var result = GetAll(SrgbLines.DecodeSigned(Vector128.Create(number), ref lines));
+            Assert.AreEqual(-result, GetAll(SrgbLines.DecodeSigned(Vector128.Create(-number), ref lines)));
+            largest = Math.Max(largest, Math.Abs(exact - result) / Math.Max(exact, 1));
+        }
+        Assert.IsLessThan(0.05 / 255, largest, $"max relative error = {largest}");
+
+        // Exact at 0 and 1, symmetric for negative values, and no index is outside of the table.
+        foreach (var (number, light) in ((float, float)[])[(0, 0), (1, 1), (-1, -1), (108, 66800f), (1e30f, 66800f), (float.PositiveInfinity, 66800f), (float.NegativeInfinity, -66800f)])
+        {
+            Assert.AreEqual(light, GetAll(SrgbLines.DecodeSigned(Vector128.Create(number), ref lines)), Math.Abs(light) > 1 ? 500f : 0, $"{number}");
+        }
+        Assert.IsTrue(float.IsFinite(GetAll(SrgbLines.DecodeSigned(Vector128.Create(float.NaN), ref lines))));
+    }
+
+    [TestMethod]
     public void Turns_AreTheOnesOfTheAngle()
     {
         var random = new RandomNumbers(2);

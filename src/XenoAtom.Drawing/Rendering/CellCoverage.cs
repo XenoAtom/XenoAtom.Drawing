@@ -90,8 +90,7 @@ internal static class CellCoverage
         ref var difference = ref Unsafe.As<Differences, float>(ref differences);
 
         // Whole columns, because a vector can begin above the box.
-        var firstDifference = box.Left * TileSize;
-        MemoryMarshal.CreateSpan(ref Unsafe.Add(ref difference, firstDifference), DifferenceCount - firstDifference).Clear();
+        ZeroColumns(ref difference, box.Left);
         if ((tile.Flags & TileFlags.MayOverlap) == 0)
         {
             foreach (ref readonly var edge in edges)
@@ -125,6 +124,33 @@ internal static class CellCoverage
         else
         {
             ApplySamples(tile, edges, rows, overlaps, fillRule, ref difference, coverage);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void ZeroColumns(ref float difference, int firstColumn)
+    {
+        nuint offset = (nuint)(firstColumn * TileSize);
+        const nuint end = DifferenceCount;
+        if (Vector256.IsHardwareAccelerated)
+        {
+            var zero = Vector256<float>.Zero;
+            for (; offset < end; offset += TileSize)
+            {
+                zero.StoreUnsafe(ref difference, offset);
+                zero.StoreUnsafe(ref difference, offset + 8);
+            }
+        }
+        else
+        {
+            var zero = Vector128<float>.Zero;
+            for (; offset < end; offset += TileSize)
+            {
+                zero.StoreUnsafe(ref difference, offset);
+                zero.StoreUnsafe(ref difference, offset + 4);
+                zero.StoreUnsafe(ref difference, offset + 8);
+                zero.StoreUnsafe(ref difference, offset + 12);
+            }
         }
     }
 

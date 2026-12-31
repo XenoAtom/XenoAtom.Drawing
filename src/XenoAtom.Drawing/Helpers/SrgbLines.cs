@@ -30,11 +30,22 @@ internal static class SrgbLines
     // The largest float with 16 bits is a little smaller.
     private const float LargestLight = 65535.996f;
 
+    // Decode (sRGB -> linear): dark linear segment ends at 0.04045; 108 covers linear light > 65536.
+    private const double EndOfDarkEncoded = 0.04045;
+    private const float SlopeOfDarkEncoded = (float)(1.0 / 12.92);
+    private const int DecodeLowestPiece = (0x3D25AE14 >> PieceShift) - 1;
+    private const int DecodeLastPiece = 0x42D80000 >> PieceShift; // 108.0f
+    private const float LargestEncoded = 108.0f;
+
     // For each line what to add, and the slope.
     private static readonly float[] s_lines = CreateLines();
+    private static readonly float[] s_decodeLines = CreateDecodeLines();
 
     /// <summary>Gets the lines for <see cref="Encode"/>.</summary>
     public static ref float Reference => ref MemoryMarshal.GetArrayDataReference(s_lines);
+
+    /// <summary>Gets the lines for <see cref="DecodeSigned"/>.</summary>
+    public static ref float DecodeReference => ref MemoryMarshal.GetArrayDataReference(s_decodeLines);
 
     /// <summary>Gets the numbers of sRGB for linear light. What is outside of 0 to 1 is clipped, and NaN is 0.</summary>
     /// <param name="light">The light.</param>
@@ -53,6 +64,18 @@ internal static class SrgbLines
     {
         Vector128<float> size = Vector128.Abs(light), largest = Vector128.Create(LargestLight);
         return GetNumbers(Vector128.ConditionalSelect(Vector128.LessThan(size, largest), size, largest), ref lines, PieceShift, LowestPiece) | (light & Vector128<float>.NegativeZero);
+    }
+
+    /// <summary>
+    /// Gets linear light for the numbers of sRGB, symmetric for negative values, up to 108 (beyond float16 max light). The time does not depend on the values.
+    /// </summary>
+    /// <param name="number">The encoded sRGB values. For NaN, the result is any number.</param>
+    /// <param name="lines"><see cref="DecodeReference"/>, which a loop only needs once.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<float> DecodeSigned(Vector128<float> number, ref float lines)
+    {
+        Vector128<float> size = Vector128.Abs(number), largest = Vector128.Create(LargestEncoded);
+        return GetNumbers(Vector128.ConditionalSelect(Vector128.LessThan(size, largest), size, largest), ref lines, PieceShift, DecodeLowestPiece) | (number & Vector128<float>.NegativeZero);
     }
 
     // The light is not negative, and not larger than the largest one, so each index is one of the table.
@@ -114,5 +137,29 @@ internal static class SrgbLines
         static double GetStart(int line) => BitConverter.Int32BitsToSingle((LowestPiece + line) << PieceShift);
 
         static double GetNumber(double light) => light <= EndOfDark ? light * 12.92 : 1.055 * Math.Pow(light, 1 / 2.4) - 0.055;
+    }
+
+    // The decode curve bends up, so the minimax line on each piece lies halfway between the secant and the parallel tangent.
+    private static float[] CreateDecodeLines()
+    {
+        var lines = new float[(DecodeLastPiece - DecodeLowestPiece + 1) * 2];
+        lines[1] = SlopeOfDarkEncoded;
+        for (var i = 1; i <= DecodeLastPiece - DecodeLowestPiece; i++)
+        {
+            double from = GetStart(i), to = GetStart(i + 1);
+            var slope = (GetLight(to) - GetLight(from)) / (to - from);
+            var farthest = Math.Max(1.055 * Math.Pow(slope * (1.055 / 2.4), 1.0 / 1.4) - 0.055, EndOfDarkEncoded);
+            (lines[i * 2], lines[i * 2 + 1]) = ((float)((GetLight(from) - slope * from + GetLight(farthest) - slope * farthest) / 2), (float)slope);
+            if (i == PieceOfOne - DecodeLowestPiece)
+            {
+                slope = Math.Round(slope * (1 << 20)) / (1 << 20);
+                (lines[i * 2], lines[i * 2 + 1]) = ((float)(1 - slope), (float)slope);
+            }
+        }
+        return lines;
+
+        static double GetStart(int line) => BitConverter.Int32BitsToSingle((DecodeLowestPiece + line) << PieceShift);
+
+        static double GetLight(double number) => number <= EndOfDarkEncoded ? number / 12.92 : Math.Pow((number + 0.055) / 1.055, 2.4);
     }
 }
