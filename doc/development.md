@@ -67,6 +67,16 @@ dotnet run --project samples/Gallery -c Release -- check
 
 The root [readme](../readme.md) also goes into the packages. Keep its first example in sync with [HelloDrawing](../samples/HelloDrawing). Put instructions for users in [site/docs](../site/docs). Follow [site/AGENTS.md](../site/AGENTS.md) for the menus, pictures and writing style.
 
+## The public API
+
+Each package has a text file in [api/](../api) listing every public type and member. [PublicApiTests](../src/XenoAtom.Drawing.Docs.Tests/PublicApiTests.cs) compares the compiled assemblies with those files so no public API change goes unnoticed. When an intentional API change is made, regenerate the files from `src` and commit them with the code:
+
+```sh
+XAD_API=write dotnet test XenoAtom.Drawing.Docs.Tests -c Release --filter PublicApi
+```
+
+[Library.props](../src/Library.props) prepares .NET package validation (`PackageValidationBaselineVersion` / `EnablePackageValidation`), left empty until 1.0.0 is published so future 1.x releases are verified for binary compatibility against it.
+
 [Docs.Tests](../src/XenoAtom.Drawing.Docs.Tests) compiles the C# examples, checks links, titles and headings, and compares the Gallery pictures. Each C# block with its own `using` directives is a program. Other blocks can use the names in [Surroundings.cs](../src/XenoAtom.Drawing.Docs.Tests/Surroundings.cs). Use `<!-- does not compile: reason -->` directly above a block only when it needs to show invalid code.
 
 Install or update lunet first. From the root, start a preview without building the API reference.

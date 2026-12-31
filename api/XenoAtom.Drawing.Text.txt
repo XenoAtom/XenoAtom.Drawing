@@ -1,0 +1,590 @@
+// What others can use of XenoAtom.Drawing.Text
+//
+// doc/development.md, "The public API", says how this file is written. A test compares it with the code.
+//
+// record A(...)  The parameters are properties too, and the members that the compiler writes are there.
+// Not here:      what is public without the word "public", and an override that changes nothing for a caller.
+
+namespace XenoAtom.Drawing.Text
+
+enum EmojiLook { Automatic, Text, Emoji }
+
+sealed class Font : IEquatable<Font>
+  Font(FontFace face, double size)
+  Font(FontFace face, double size, in FontOptions options)
+  FontFace Face { get; }
+  GlyphSource GlyphSource { get; }
+  FontMetrics Metrics { get; }
+  FontOptions Options { get; }
+  double Size { get; }
+  FontStyle Style { get; }
+  FontVerticalMetrics VerticalMetrics { get; }
+  bool Equals([NotNullWhen(true)] Font? other)
+  double GetBaseline(FontBaseline baseline, UnicodeScript script)
+  static bool TryGetFont(GlyphSource source, [NotNullWhen(true)] out Font? font)
+  Font WithPalette(int palette)
+  Font WithSize(double size)
+  static bool operator ==(Font? left, Font? right)
+  static bool operator !=(Font? left, Font? right)
+
+sealed class FontAxis // only the library creates one
+  double Default { get; }
+  bool IsHidden { get; }
+  double Maximum { get; }
+  double Minimum { get; }
+  string Name { get; }
+  OpenTypeTag Tag { get; }
+
+enum FontBaseline
+  Alphabetic
+  Hanging
+  Mathematical
+  IdeographicBottom
+  IdeographicCenter
+  IdeographicTop
+  IdeographicInkBottom
+  IdeographicInkTop
+
+sealed class FontCollection // only the library creates one
+  static FontCollection Empty { get; }
+  static FontCollection System { get; }
+  static FontCollection Combine(params ReadOnlySpan<FontCollection> collections)
+  static FontCollection FromFaces(params ReadOnlySpan<FontFace> faces)
+  static FontCollection FromFolder(string path)
+  string[] GetFamilyNames()
+  Font GetFont(string family, double size)
+  Font GetFont(string family, double size, FontStyle style)
+  bool TryGetFallback(ReadOnlySpan<char> text, double size, FontStyle style, string? language, EmojiLook look, [NotNullWhen(true)] out Font? font, out int length)
+  bool TryGetFallback(ReadOnlySpan<char> text, double size, FontStyle style, string? language, [NotNullWhen(true)] out Font? font, out int length)
+  bool TryGetFont(string family, double size, FontStyle style, [NotNullWhen(true)] out Font? font)
+  bool TryGetFont(string family, double size, [NotNullWhen(true)] out Font? font)
+
+sealed class FontFace // only the library creates one
+  ReadOnlySpan<FontAxis> Axes { get; }
+  int DataLength { get; }
+  int FaceCount { get; }
+  int FaceIndex { get; }
+  string FamilyName { get; }
+  string FullName { get; }
+  int GlyphCount { get; }
+  bool HasColorGlyphs { get; }
+  ReadOnlySpan<FontPalette> Palettes { get; }
+  string PostScriptName { get; }
+  FontStyle Style { get; }
+  string StyleName { get; }
+  FontStyleRange StyleRange { get; }
+  int UnitsPerEm { get; }
+  void CopyDataTo(Span<byte> destination)
+  FontVariation[] GetVariations(FontStyle style)
+  bool HasCharacter(int codePoint)
+  bool HasCharacter(int codePoint, int variationSelector)
+  static FontFace Load(ReadOnlyMemory<byte> data)
+  static FontFace Load(ReadOnlyMemory<byte> data, int index)
+  static FontFace Load(ReadOnlyMemory<byte> data, int index, FontLoadOptions options)
+  static FontFace Load(Stream stream)
+  static FontFace Load(Stream stream, int index)
+  static FontFace Load(Stream stream, int index, FontLoadOptions options)
+  static FontFace Load(string path)
+  static FontFace Load(string path, int index)
+  static FontFace Load(string path, int index, FontLoadOptions options)
+  byte[] ReadTable(OpenTypeTag tag)
+  static bool TryLoad(ReadOnlyMemory<byte> data, [NotNullWhen(true)] out FontFace? face)
+  static bool TryLoad(ReadOnlyMemory<byte> data, int index, FontLoadOptions options, [NotNullWhen(true)] out FontFace? face)
+  static bool TryLoad(ReadOnlyMemory<byte> data, int index, [NotNullWhen(true)] out FontFace? face)
+
+readonly struct FontFeature : IEquatable<FontFeature>
+  FontFeature(OpenTypeTag tag, int value)
+  FontFeature(string tag)
+  FontFeature(string tag, int value)
+  OpenTypeTag Tag { get; }
+  int Value { get; }
+  bool Equals(FontFeature other)
+  static bool operator ==(FontFeature left, FontFeature right)
+  static bool operator !=(FontFeature left, FontFeature right)
+
+sealed class FontLoadOptions
+  FontLoadOptions()
+  static FontLoadOptions Default { get; }
+  long MaxUnpackedBytes { get; init; }
+
+readonly record struct FontMetrics
+  double Ascent { get; }
+  double CapHeight { get; }
+  double Descent { get; }
+  double LineGap { get; }
+  double LineHeight { get; }
+  double StrikethroughPosition { get; }
+  double StrikethroughThickness { get; }
+  double SubscriptPosition { get; }
+  double SubscriptSize { get; }
+  double SuperscriptPosition { get; }
+  double SuperscriptSize { get; }
+  double UnderlinePosition { get; }
+  double UnderlineThickness { get; }
+  double XHeight { get; }
+
+readonly struct FontOptions : IEquatable<FontOptions>
+  double? AscentOverrideEm { get; init; }
+  double? DescentOverrideEm { get; init; }
+  ReadOnlySpan<FontFeature> Features { get; init; }
+  double? LineGapOverrideEm { get; init; }
+  int Palette { get; init; }
+  ReadOnlySpan<FontPaletteColor> PaletteColors { get; init; }
+  double SyntheticBoldEm { get; init; }
+  double SyntheticSlantDegrees { get; init; }
+  ReadOnlySpan<FontVariation> Variations { get; init; }
+  bool Equals(FontOptions other)
+  static bool operator ==(in FontOptions left, in FontOptions right)
+  static bool operator !=(in FontOptions left, in FontOptions right)
+
+sealed class FontPalette // only the library creates one
+  ReadOnlySpan<Color> Colors { get; }
+  bool IsForDarkBackground { get; }
+  bool IsForLightBackground { get; }
+  string Name { get; }
+
+readonly record struct FontPaletteColor
+  FontPaletteColor(int index, Color color)
+  Color Color { get; }
+  int Index { get; }
+
+enum FontSlant { Upright, Italic, Oblique }
+
+readonly struct FontStyle : IEquatable<FontStyle>
+  FontStyle(FontWeight weight)
+  FontStyle(FontWeight weight, FontSlant slant)
+  FontStyle(FontWeight weight, FontSlant slant, double widthPercent)
+  double ObliqueDegrees { get; }
+  FontSlant Slant { get; }
+  FontWeight Weight { get; }
+  double WidthPercent { get; }
+  static FontStyle CreateOblique(FontWeight weight, double degrees)
+  static FontStyle CreateOblique(FontWeight weight, double degrees, double widthPercent)
+  bool Equals(FontStyle other)
+  static bool operator ==(FontStyle left, FontStyle right)
+  static bool operator !=(FontStyle left, FontStyle right)
+
+readonly struct FontStyleRange : IEquatable<FontStyleRange>
+  FontStyleRange(FontStyle from, FontStyle to)
+  FontStyleRange(FontStyle style)
+  FontStyle From { get; }
+  bool HasItalic { get; }
+  FontStyle To { get; }
+  bool Equals(FontStyleRange other)
+  static int FindBest(ReadOnlySpan<FontStyleRange> styles, FontStyle wanted)
+  (double BoldEm, double SlantDegrees) GetSynthesis(FontStyle wanted)
+  static bool operator ==(in FontStyleRange left, in FontStyleRange right)
+  static bool operator !=(in FontStyleRange left, in FontStyleRange right)
+
+readonly struct FontVariation : IEquatable<FontVariation>
+  FontVariation(OpenTypeTag tag, double value)
+  FontVariation(string tag, double value)
+  OpenTypeTag Tag { get; }
+  double Value { get; }
+  bool Equals(FontVariation other)
+  static bool operator ==(FontVariation left, FontVariation right)
+  static bool operator !=(FontVariation left, FontVariation right)
+
+readonly record struct FontVerticalMetrics
+  double Ascent { get; }
+  double Descent { get; }
+  double LineGap { get; }
+  double LineHeight { get; }
+
+enum FontWeight
+  Thin = 100
+  ExtraLight = 200
+  Light = 300
+  Regular = 400
+  Medium = 500
+  SemiBold = 600
+  Bold = 700
+  ExtraBold = 800
+  Black = 900
+
+interface IWordSegmenter
+  bool TryFindWords(ReadOnlySpan<char> text, UnicodeScript script, string? language, Span<bool> isWordStart)
+
+readonly record struct InlineBox
+  RectF64 Bounds { get; }
+  int Index { get; }
+
+readonly record struct LineBreakOptions
+  string? Language { get; init; }
+  IWordSegmenter? Segmenter { get; init; }
+  LineBreakStrictness Strictness { get; init; }
+  WordBreakMode WordBreak { get; init; }
+
+readonly record struct LineBreakPart(TextRange Range, LineBreakOptions Options)
+
+enum LineBreakStrictness { Default, Loose, Normal, Strict, Anywhere }
+
+readonly struct OpenTypeTag : IEquatable<OpenTypeTag>
+  OpenTypeTag(string text)
+  uint Value { get; }
+  bool Equals(OpenTypeTag other)
+  static OpenTypeTag Parse(ReadOnlySpan<char> text)
+  static bool TryParse(ReadOnlySpan<char> text, out OpenTypeTag tag)
+  static bool operator ==(OpenTypeTag left, OpenTypeTag right)
+  static bool operator !=(OpenTypeTag left, OpenTypeTag right)
+
+sealed class ReusableTextLayout : TextLayoutBase
+  ReusableTextLayout()
+
+readonly struct ShapedText : IEquatable<ShapedText>
+  double Advance { get; }
+  Font Font { get; }
+  int GlyphCount { get; }
+  bool HasMissingGlyphs { get; }
+  bool IsRightToLeft { get; }
+  bool IsVertical { get; }
+  TextRange Range { get; }
+  bool CanCutAt(int index)
+  void CopyAdvances(Span<double> advances)
+  void CopyClusters(Span<TextRange> clusters)
+  void CopyGlyphs(PointF64 origin, ReadOnlySpan<double> advances, Span<uint> glyphs, Span<PointF64> positions)
+  void CopyGlyphs(PointF64 origin, ReadOnlySpan<double> advances, Span<uint> glyphs, Span<PointF64> positions, Span<GlyphRotation> rotations)
+  void CopyGlyphs(PointF64 origin, Span<uint> glyphs, Span<PointF64> positions)
+  void CopyGlyphs(PointF64 origin, Span<uint> glyphs, Span<PointF64> positions, Span<GlyphRotation> rotations)
+  GlyphRun CreateRun(PointF64 origin)
+  GlyphRun CreateRun(PointF64 origin, ReadOnlySpan<double> advances)
+  bool Equals(ShapedText other)
+  double GetAdvance(TextRange part)
+  (int Start, int Count) GetGlyphs(TextRange part)
+  double GetOffset(int index)
+  bool TryFindMissing(int start, out TextRange missing)
+  static bool operator ==(in ShapedText left, in ShapedText right)
+  static bool operator !=(in ShapedText left, in ShapedText right)
+
+readonly record struct ShapingOptions
+  TextDirection Direction { get; init; }
+  bool IsVertical { get; init; }
+  string? Language { get; init; }
+  UnicodeScript? Script { get; init; }
+
+enum TextAlignment { Start, End, Left, Right, Center, Justify }
+
+static class TextAnalysis
+  static void ApplyLineRules(ReadOnlySpan<char> line, TextDirection direction, Span<byte> levels)
+  static void GetBoundaries(ReadOnlySpan<char> text, TextBoundaries kinds, ReadOnlySpan<LineBreakPart> parts, Span<TextBoundaries> boundaries)
+  static void GetBoundaries(ReadOnlySpan<char> text, TextBoundaries kinds, Span<TextBoundaries> boundaries)
+  static void GetBoundaries(ReadOnlySpan<char> text, TextBoundaries kinds, in LineBreakOptions options, Span<TextBoundaries> boundaries)
+  static TextDirection GetDirection(ReadOnlySpan<char> paragraph)
+  static TextDirection GetDirection(byte level)
+  static void GetLevels(ReadOnlySpan<char> text, TextDirection direction, Span<byte> levels)
+  static void GetScripts(ReadOnlySpan<char> text, Span<UnicodeScript> scripts)
+  static void GetUprights(ReadOnlySpan<char> text, Span<bool> isUpright)
+  static void GetVisualOrder(ReadOnlySpan<byte> levels, Span<int> order)
+  static bool IsEmoji(ReadOnlySpan<char> character)
+
+[Flags] enum TextBoundaries : byte { None, Character, Word, Line = 4, MandatoryLine = 8, Sentence = 16 }
+
+readonly record struct TextDecorationLine
+  RectF64 Bounds { get; }
+  Color Color { get; }
+
+[Flags] enum TextDecorations { None, Underline, Strikethrough }
+
+enum TextDirection { Automatic, LeftToRight, RightToLeft }
+
+readonly record struct TextFeature(FontFeature Feature, TextRange Range)
+
+readonly record struct TextHit
+  TextRange Character { get; }
+  bool IsInside { get; }
+  TextPosition Position { get; }
+
+sealed class TextLayout : TextLayoutBase // only the library creates one
+  ReadOnlySpan<TextRun> Runs { get; }
+  string Text { get; }
+  static TextLayout Create(ReadOnlySpan<char> text, TextStyle style)
+  static TextLayout Create(ReadOnlySpan<char> text, TextStyle style, TextLayoutOptions options)
+
+abstract class TextLayoutBase // only the library derives from it
+  ReadOnlySpan<TextDecorationLine> Decorations { get; }
+  double Height { get; }
+  ReadOnlySpan<InlineBox> InlineBoxes { get; }
+  bool IsTruncated { get; }
+  ReadOnlySpan<TextLine> Lines { get; }
+  ReadOnlySpan<char> Text { get; }
+  double Width { get; }
+  abstract void AddOutline(PathBuilder builder)
+  void Draw(ITextTarget target, PointF64 position)
+  void Draw(ITextTarget target, PointF64 position, Color color)
+  abstract void Draw(ITextTarget target, in Matrix3x2F64 transform)
+  abstract void Draw(ITextTarget target, in Matrix3x2F64 transform, Color color)
+  RectF64 GetCaret(TextPosition position)
+  RectF64 GetCaret(TextPosition position, double width)
+  TextRange GetCharacter(int index)
+  int GetLineIndex(TextPosition position)
+  TextPosition GetPositionLeftOf(TextPosition position)
+  TextPosition GetPositionRightOf(TextPosition position)
+  RectF64[] GetSelection(TextRange range)
+  int GetSelection(TextRange range, Span<RectF64> destination)
+  TextRange GetWord(int index)
+  TextHit HitTest(PointF64 point)
+
+sealed class TextLayoutBuilder : IDisposable
+  TextLayoutBuilder()
+  TextLayoutBuilder(FontCollection fallback)
+  TextLayoutBuilder(FontCollection fallback, long cacheBudget)
+  TextLayoutBuilder(long cacheBudget)
+  int Length { get; }
+  TextLayoutBuilder Append(ReadOnlySpan<char> text, TextStyle style)
+  TextLayoutBuilder AppendInlineBox(SizeF64 size, double baseline, TextStyle style)
+  TextLayout Build()
+  void Build(ReusableTextLayout layout)
+  [OverloadResolutionPriority(1)] TextLayout Build(TextLayoutOptions options)
+  void Build(TextLayoutOptions options, ReusableTextLayout layout)
+  TextLayoutBuilder Clear()
+  void Dispose()
+  SizeF64 Measure()
+  SizeF64 Measure(TextLayoutOptions options)
+
+sealed record TextLayoutOptions
+  TextLayoutOptions()
+  TextAlignment Alignment { get; init; }
+  static TextLayoutOptions Default { get; }
+  TextDirection Direction { get; init; }
+  string? Ellipsis { get; init; }
+  bool IncludeTextInGlyphs { get; init; }
+  double LineHeight { get; init; }
+  int MaxLines { get; init; }
+  double MaxWidth { get; init; }
+  IWordSegmenter? Segmenter { get; init; }
+  double TabWidth { get; init; }
+  TextWrapping Wrapping { get; init; }
+
+readonly record struct TextLine
+  double Baseline { get; }
+  RectF64 Bounds { get; }
+  int ContentEnd { get; }
+  int FirstRun { get; }
+  bool HasEllipsis { get; }
+  double Height { get; }
+  bool IsRightToLeft { get; }
+  double Left { get; }
+  TextRange Range { get; }
+  int RunCount { get; }
+  int ShownEnd { get; }
+  double Top { get; }
+  double Width { get; }
+
+readonly record struct TextPosition(int Index)
+  bool IsAfterPrevious { get; init; }
+
+readonly record struct TextRun
+  Font Font { get; }
+  GlyphRun? Glyphs { get; }
+  bool IsRightToLeft { get; }
+  double Left { get; }
+  TextRange Range { get; }
+  TextStyle Style { get; }
+  double Width { get; }
+
+sealed class TextShaper : IDisposable
+  TextShaper()
+  TextShaper(long cacheBudget)
+  void Clear()
+  ShapedText Cut(in ShapedText text, TextRange part)
+  void Dispose()
+  ShapedText Shape(ReadOnlySpan<char> paragraph, TextRange range, Font font, in ShapingOptions options)
+  ShapedText Shape(ReadOnlySpan<char> paragraph, TextRange range, Font font, in ShapingOptions options, ReadOnlySpan<TextFeature> features)
+
+sealed record TextStyle
+  TextStyle(Font font)
+  TextStyle(Font font, Color color)
+  Color Color { get; init; }
+  TextDecorations Decorations { get; init; }
+  Font Font { get; init; }
+  string? Language { get; init; }
+  double LetterSpacing { get; init; }
+  double WordSpacing { get; init; }
+
+enum TextWrapping { Wrap, WrapWholeWords, NoWrap }
+
+enum UnicodeScript : byte
+  Common
+  Inherited
+  Unknown
+  Adlam
+  Ahom
+  AnatolianHieroglyphs
+  Arabic
+  Armenian
+  Avestan
+  Balinese
+  Bamum
+  BassaVah
+  Batak
+  Bengali
+  BeriaErfe
+  Bhaiksuki
+  Bopomofo
+  Brahmi
+  Braille
+  Buginese
+  Buhid
+  CanadianAboriginal
+  Carian
+  CaucasianAlbanian
+  Chakma
+  Cham
+  Cherokee
+  Chorasmian
+  Coptic
+  Cuneiform
+  Cypriot
+  CyproMinoan
+  Cyrillic
+  Deseret
+  Devanagari
+  DivesAkuru
+  Dogra
+  Duployan
+  EgyptianHieroglyphs
+  Elbasan
+  Elymaic
+  Ethiopic
+  Garay
+  Georgian
+  Glagolitic
+  Gothic
+  Grantha
+  Greek
+  Gujarati
+  GunjalaGondi
+  Gurmukhi
+  GurungKhema
+  Han
+  Hangul
+  HanifiRohingya
+  Hanunoo
+  Hatran
+  Hebrew
+  Hiragana
+  ImperialAramaic
+  InscriptionalPahlavi
+  InscriptionalParthian
+  Javanese
+  Jurchen
+  Kaithi
+  Kannada
+  Katakana
+  Kawi
+  KayahLi
+  Kharoshthi
+  KhitanSmallScript
+  Khmer
+  Khojki
+  Khudawadi
+  KiratRai
+  Lao
+  Latin
+  Lepcha
+  Limbu
+  LinearA
+  LinearB
+  Lisu
+  Lycian
+  Lydian
+  Mahajani
+  Makasar
+  Malayalam
+  Mandaic
+  Manichaean
+  Marchen
+  MasaramGondi
+  Medefaidrin
+  MeeteiMayek
+  MendeKikakui
+  MeroiticCursive
+  MeroiticHieroglyphs
+  Miao
+  Modi
+  Mongolian
+  Mro
+  Multani
+  Myanmar
+  Nabataean
+  NagMundari
+  Nandinagari
+  NewTaiLue
+  Newa
+  Nko
+  Nushu
+  NyiakengPuachueHmong
+  Ogham
+  OlChiki
+  OlOnal
+  OldHungarian
+  OldItalic
+  OldNorthArabian
+  OldPermic
+  OldPersian
+  OldSogdian
+  OldSouthArabian
+  OldTurkic
+  OldUyghur
+  Oriya
+  Osage
+  Osmanya
+  PahawhHmong
+  Palmyrene
+  PauCinHau
+  PhagsPa
+  Phoenician
+  ProtoCuneiform
+  PsalterPahlavi
+  Rejang
+  Runic
+  Samaritan
+  Saurashtra
+  Seal
+  Sharada
+  Shavian
+  Siddham
+  Sidetic
+  SignWriting
+  Sinhala
+  Sogdian
+  SoraSompeng
+  Soyombo
+  Sundanese
+  Sunuwar
+  SylotiNagri
+  Syriac
+  Tagalog
+  Tagbanwa
+  TaiLe
+  TaiTham
+  TaiViet
+  TaiYo
+  Takri
+  Tamil
+  Tangsa
+  Tangut
+  Telugu
+  Thaana
+  Thai
+  Tibetan
+  Tifinagh
+  Tirhuta
+  Todhri
+  TolongSiki
+  Toto
+  TuluTigalari
+  Ugaritic
+  Vai
+  Vithkuqi
+  Wancho
+  WarangCiti
+  Yezidi
+  Yi
+  ZanabazarSquare
+
+enum WordBreakMode { Normal, BreakAll, KeepAll }
+
+// Types of other packages in this API
+//   XenoAtom.Drawing.Primitives: Color, GlyphRotation, GlyphRun, GlyphSource, ITextTarget, Matrix3x2F64, PathBuilder, PointF64, RectF64,
+//     SizeF64, TextRange

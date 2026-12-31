@@ -158,7 +158,7 @@ internal sealed partial class SvgReader
                 {
                     Decoration.Underline => (metrics.UnderlinePosition, metrics.UnderlineThickness),
                     Decoration.Overline => (-metrics.Ascent, metrics.UnderlineThickness),
-                    _ => (-metrics.StrikeoutPosition, metrics.StrikeoutThickness),
+                    _ => (-metrics.StrikethroughPosition, metrics.StrikethroughThickness),
                 };
                 AddLine(kind == Decoration.Strikethrough ? above : below, new(owner, letter, RectF64.FromSize(place.X + run.Left, place.Y + top, run.Width, thickness), turn));
             }

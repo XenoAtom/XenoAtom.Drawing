@@ -299,4 +299,25 @@ public sealed class SvgPictureTests
         }
         Assert.AreSame(FontCollection.System, SvgOptions.Default.Fonts);
     }
+
+    [TestMethod]
+    public void TryParse_DefaultOverloads_ParseValidAndRejectInvalid()
+    {
+        var text = """<svg xmlns="http://www.w3.org/2000/svg" width="10" height="20"><rect width="10" height="20"/></svg>""";
+        Assert.IsTrue(SvgPicture.TryParse(text.AsSpan(), out var fromText, out var textError));
+        Assert.IsNull(textError);
+        Assert.AreEqual(new SizeF64(10, 20), fromText.Size);
+
+        Assert.IsTrue(SvgPicture.TryParse(System.Text.Encoding.UTF8.GetBytes(text), out var fromBytes, out var byteError));
+        Assert.IsNull(byteError);
+        Assert.AreEqual(new SizeF64(10, 20), fromBytes.Size);
+
+        Assert.IsFalse(SvgPicture.TryParse("<not-svg/>".AsSpan(), out var badText, out var badTextError));
+        Assert.IsNull(badText);
+        Assert.IsNotNull(badTextError);
+
+        Assert.IsFalse(SvgPicture.TryParse("<not-svg/>"u8, out var badBytes, out var badByteError));
+        Assert.IsNull(badBytes);
+        Assert.IsNotNull(badByteError);
+    }
 }

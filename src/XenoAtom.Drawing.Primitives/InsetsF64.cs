@@ -93,6 +93,17 @@ public readonly struct InsetsF64 : IEquatable<InsetsF64>, ISpanFormattable, ISpa
         get => new(TopLeftVector + BottomRightVector);
     }
 
+    /// <summary>Gets whether all four distances are finite: neither infinite nor <c>NaN</c>.</summary>
+    public bool IsFinite
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => Vector128.EqualsAll((TopLeftVector - TopLeftVector) + (BottomRightVector - BottomRightVector), Vector128<double>.Zero);
+    }
+
+    /// <summary>Gets all four distances at once.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void Deconstruct(out double left, out double top, out double right, out double bottom) => (left, top, right, bottom) = (Left, Top, Right, Bottom);
+
     /// <summary>Interpolates between two values, each distance in a straight line.</summary>
     /// <param name="from">The result for the amount 0.</param>
     /// <param name="to">The result for the amount 1.</param>

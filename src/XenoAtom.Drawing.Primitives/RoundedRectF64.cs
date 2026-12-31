@@ -110,6 +110,9 @@ public readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormatt
     /// <summary>Gets the rectangle around the shape.</summary>
     public RectF64 Rect => _rect;
 
+    /// <summary>Gets whether the rectangle and all corner radii are finite: neither infinite nor <c>NaN</c>.</summary>
+    public bool IsFinite => _rect.IsFinite;
+
     /// <summary>Gets the horizontal and the vertical radius at the top left.</summary>
     public SizeF64 TopLeftRadius => _topLeft;
 

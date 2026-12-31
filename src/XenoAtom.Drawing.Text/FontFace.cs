@@ -210,6 +210,28 @@ public sealed unsafe class FontFace
         return Load(FontData.Create(data, options), index, out _);
     }
 
+    /// <summary>Loads the first font of a piece of memory without throwing on invalid or oversized font data.</summary>
+    /// <param name="data">The bytes of the font.</param>
+    /// <param name="face">The loaded font when the method returns <see langword="true"/>, or <see langword="null"/> on failure.</param>
+    /// <returns><see langword="true"/> if the font was loaded; <see langword="false"/> if the data is not a supported font or exceeds <see cref="FontLoadOptions.Default"/>.</returns>
+    /// <remarks>
+    /// The memory is kept without a copy for as long as the font is in use, and must not change or be returned to a pool (unlike <see cref="Load(Stream)"/>,
+    /// which copies). Only bytes in the format WOFF or WOFF2 are unpacked at once and no longer used after the method returns. Invalid or oversized font data still costs an exception internally.
+    /// </remarks>
+    public static bool TryLoad(ReadOnlyMemory<byte> data, [NotNullWhen(true)] out FontFace? face) => TryLoad(data, 0, FontLoadOptions.Default, out face);
+
+    /// <summary>Loads a font of a piece of memory without throwing on invalid or oversized font data.</summary>
+    /// <param name="data">The bytes of the font.</param>
+    /// <param name="index">The place of the font in a collection. It is 0 for data with one font.</param>
+    /// <param name="face">The loaded font when the method returns <see langword="true"/>, or <see langword="null"/> on failure.</param>
+    /// <returns><see langword="true"/> if the font was loaded; <see langword="false"/> if the data is not a supported font or exceeds <see cref="FontLoadOptions.Default"/>.</returns>
+    /// <remarks>
+    /// The memory is kept without a copy for as long as the font is in use, and must not change or be returned to a pool (unlike <see cref="Load(Stream, int)"/>,
+    /// which copies). Only bytes in the format WOFF or WOFF2 are unpacked at once and no longer used after the method returns. Invalid or oversized font data still costs an exception internally.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative, or the data has not so many fonts.</exception>
+    public static bool TryLoad(ReadOnlyMemory<byte> data, int index, [NotNullWhen(true)] out FontFace? face) => TryLoad(data, index, FontLoadOptions.Default, out face);
+
     /// <summary>Loads a font of a piece of memory without throwing on invalid or oversized font data.</summary>
     /// <param name="data">The bytes of the font.</param>
     /// <param name="index">The place of the font in a collection. It is 0 for data with one font.</param>

@@ -38,11 +38,11 @@ public readonly record struct FontMetrics
     /// <summary>Gets the thickness of an underline.</summary>
     public double UnderlineThickness { get; internal init; }
 
-    /// <summary>Gets the distance from the baseline up to the top of a line that strikes the text out.</summary>
-    public double StrikeoutPosition { get; internal init; }
+    /// <summary>Gets the distance from the baseline up to the top of a strikethrough line.</summary>
+    public double StrikethroughPosition { get; internal init; }
 
-    /// <summary>Gets the thickness of a line that strikes the text out.</summary>
-    public double StrikeoutThickness { get; internal init; }
+    /// <summary>Gets the thickness of a strikethrough line.</summary>
+    public double StrikethroughThickness { get; internal init; }
 
     /// <summary>Gets the size of a font for a subscript, for <see cref="Font.WithSize"/>.</summary>
     public double SubscriptSize { get; internal init; }
@@ -65,8 +65,8 @@ public readonly record struct FontMetrics
         CapHeight = CapHeight * factor,
         UnderlinePosition = UnderlinePosition * factor,
         UnderlineThickness = UnderlineThickness * factor,
-        StrikeoutPosition = StrikeoutPosition * factor,
-        StrikeoutThickness = StrikeoutThickness * factor,
+        StrikethroughPosition = StrikethroughPosition * factor,
+        StrikethroughThickness = StrikethroughThickness * factor,
         SubscriptSize = SubscriptSize * factor,
         SubscriptPosition = SubscriptPosition * factor,
         SuperscriptSize = SuperscriptSize * factor,

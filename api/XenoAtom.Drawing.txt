@@ -1,0 +1,1044 @@
+// What others can use of XenoAtom.Drawing
+//
+// doc/development.md, "The public API", says how this file is written. A test compares it with the code.
+//
+// record A(...)  The parameters are properties too, and the members that the compiler writes are there.
+// Not here:      what is public without the word "public", and an override that changes nothing for a caller.
+
+namespace XenoAtom.Drawing
+
+sealed class ArithmeticFilter : LayerFilter
+  ArithmeticFilter(double k1, double k2, double k3, double k4, LayerFilter below)
+  LayerFilter Below { get; }
+  LayerFilter Input { get; init; }
+  double K1 { get; }
+  double K2 { get; }
+  double K3 { get; }
+  double K4 { get; }
+
+readonly struct Backdrop : IEquatable<Backdrop>
+  double Blur { get; init; }
+  BlurQuality? BlurQuality { get; init; }
+  ColorMatrix? ColorMatrix { get; init; }
+  bool Equals(Backdrop other)
+  static bool operator ==(in Backdrop left, in Backdrop right)
+  static bool operator !=(in Backdrop left, in Backdrop right)
+
+sealed class Bitmap : ImageSource
+  Bitmap(Size32 size, BitmapFormat format, BitmapAlpha alpha, ReadOnlySpan<byte> pixels)
+  Bitmap(Size32 size, BitmapFormat format, BitmapAlpha alpha, ReadOnlySpan<byte> pixels, int stride)
+  BitmapAlpha Alpha { get; }
+  BitmapFormat Format { get; }
+  int Height { get; }
+  double? PeakLuminance { get; init; }
+  ReadOnlySpan<byte> Pixels { get; }
+  int Stride { get; }
+  int Width { get; }
+  Bitmap ConvertTo(BitmapFormat format)
+  Bitmap ConvertTo(BitmapFormat format, BitmapAlpha alpha)
+  static Bitmap Create<TState>(Size32 size, BitmapFormat format, BitmapAlpha alpha, TState state, SpanAction<byte, TState> write) where TState : allows ref struct
+  static Bitmap Decode(ReadOnlySpan<byte> data)
+  static Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken = default)
+  byte[] Encode(BitmapEncodeOptions options, CancellationToken cancellationToken = default)
+  ReadOnlySpan<byte> GetRow(int y)
+  static Bitmap Load(Stream stream)
+  static Bitmap Load(Stream stream, BitmapDecodeOptions options)
+  static Bitmap Load(string path)
+  static Bitmap Load(string path, BitmapDecodeOptions options)
+  static Task<Bitmap> LoadAsync(Stream stream, BitmapDecodeOptions options, CancellationToken cancellationToken = default)
+  static Task<Bitmap> LoadAsync(Stream stream, CancellationToken cancellationToken = default)
+  static Task<Bitmap> LoadAsync(string path, BitmapDecodeOptions options, CancellationToken cancellationToken = default)
+  static Task<Bitmap> LoadAsync(string path, CancellationToken cancellationToken = default)
+  void Save(Stream stream, BitmapEncodeOptions options)
+  void Save(string path)
+  void Save(string path, BitmapEncodeOptions options)
+  Task SaveAsync(Stream stream, BitmapEncodeOptions options, CancellationToken cancellationToken = default)
+  Task SaveAsync(string path, BitmapEncodeOptions options, CancellationToken cancellationToken = default)
+  Task SaveAsync(string path, CancellationToken cancellationToken = default)
+  static bool TryDecode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, [NotNullWhen(true)] out Bitmap? bitmap, [NotNullWhen(false)] out BitmapDecodeError? error, CancellationToken cancellationToken = default)
+  static bool TryDecode(ReadOnlySpan<byte> data, [NotNullWhen(true)] out Bitmap? bitmap, [NotNullWhen(false)] out BitmapDecodeError? error, CancellationToken cancellationToken = default)
+  Bitmap WithPeakLuminance(double? peakLuminance)
+
+enum BitmapAlpha { Opaque, Straight, PremultipliedLinear, PremultipliedEncoded }
+
+static class BitmapCodecs
+  static ImmutableArray<IBitmapCodec> All { get; }
+  static IBitmapCodec Bmp { get; }
+  static IBitmapCodec Gif { get; }
+  static IBitmapCodec Ico { get; }
+  static IBitmapCodec Jpeg { get; }
+  static IBitmapCodec Png { get; }
+  static IBitmapCodec WebP { get; }
+  static IBitmapCodec? Find(ReadOnlySpan<byte> data)
+  static IBitmapCodec? FindEncoder(string path)
+  static void Register(IBitmapCodec codec)
+
+enum BitmapDecodeError { UnknownFormat, Damaged, Unsupported, LimitExceeded }
+
+sealed class BitmapDecodeException : Exception
+  BitmapDecodeException(BitmapDecodeError error, string message)
+  BitmapDecodeException(BitmapDecodeError error, string message, Exception? innerException)
+  BitmapDecodeError Error { get; }
+
+sealed class BitmapDecodeOptions
+  BitmapDecodeOptions()
+  bool AllowIncomplete { get; init; }
+  static BitmapDecodeOptions Default { get; }
+  BitmapFormat Format { get; init; }
+  bool IgnoreOrientation { get; init; }
+  bool IgnoreUnsupportedProfile { get; init; }
+  long MaxAnimationPixels { get; init; }
+  long MaxBytes { get; init; }
+  int MaxHeight { get; init; }
+  int MaxWidth { get; init; }
+  Size32 MinSize { get; init; }
+  Bitmap CreateBitmap(BitmapInfo info, Size32 size, ReadOnlySpan<byte> pixels, int stride)
+  Bitmap CreateBitmap(BitmapInfo info, Size32 size, ReadOnlySpan<ushort> pixels, int strideInElements)
+  void ThrowIfTooLarge(Size32 storedSize, Size32 decodedSize, long workingBytes)
+  void ThrowIfTooLarge(Size32 storedSize, long totalBytes)
+
+readonly record struct BitmapDecodeResult
+  Rect32 Available { get; init; }
+  Rect32 Changed { get; init; }
+  bool IsFinal { get; init; }
+
+enum BitmapDecodeStatus { NeedsHeader, NeedsData, Complete }
+
+abstract class BitmapDecoder : IDisposable
+  protected BitmapDecoder(BitmapDecodeOptions options)
+  abstract Size32 DecodedSize { get; }
+  abstract int FrameCount { get; }
+  abstract BitmapInfo? Info { get; }
+  abstract int? LoopCount { get; }
+  BitmapDecodeOptions Options { get; }
+  WritableBitmap CreateTarget()
+  abstract BitmapDecodeResult Decode(int frameIndex, WritableBitmap target, CancellationToken cancellationToken = default)
+  abstract void Dispose()
+  abstract BitmapFrameInfo GetFrame(int frameIndex)
+  abstract BitmapDecodeStatus Update(ReadOnlySpan<byte> data, bool isFinalBlock)
+
+abstract class BitmapEncodeOptions
+  protected BitmapEncodeOptions()
+  abstract IBitmapCodec Codec { get; }
+
+enum BitmapFormat { Rgba8Srgb, Bgra8Srgb, Gray8Srgb, Rgb10Srgb, RgbaF16Linear, Rgba8DisplayP3 }
+
+static class BitmapFormatExtensions
+  extension(BitmapFormat format)
+    int BytesPerPixel { get; }
+    bool HasAlpha { get; }
+    bool IsLinear { get; }
+
+readonly record struct BitmapFrameInfo
+  TimeSpan Duration { get; init; }
+  bool IsComplete { get; init; }
+  bool NeedsEarlierFrames { get; init; }
+
+sealed class BitmapInfo
+  BitmapInfo()
+  BitmapFormat BitmapFormat { get; }
+  int BitsPerColor { get; init; }
+  required IBitmapCodec Codec { get; init; }
+  SizeF64? Density { get; init; }
+  bool HasAlpha { get; init; }
+  bool HasGainMap { get; init; }
+  Point32? HotSpot { get; init; }
+  bool IsGray { get; init; }
+  Size32 NaturalSize { get; init; }
+  BitmapOrientation Orientation { get; init; }
+  double? PeakLuminance { get; init; }
+  ColorProfile Profile { get; init; }
+  Size32 Size { get; }
+  required Size32 StoredSize { get; init; }
+  static BitmapInfo Read(ReadOnlySpan<byte> data)
+  static BitmapInfo Read(Stream stream)
+  static BitmapInfo Read(string path)
+  static bool TryRead(ReadOnlySpan<byte> data, [NotNullWhen(true)] out BitmapInfo? info)
+
+enum BitmapOrientation { Normal = 1, MirrorHorizontal, Rotate180, MirrorVertical, Transpose, Rotate90, Transverse, Rotate270 }
+
+static class BitmapOrientationExtensions
+  extension(BitmapOrientation orientation)
+    bool IsTransposed { get; }
+    Size32 Turn(Size32 storedSize)
+
+sealed class BitmapRenderer
+  BitmapRenderer()
+  BitmapRenderer(in CacheBudgets budgets)
+  bool CollectsStatistics { get; set; }
+  RenderStatistics? LastStatistics { get; }
+  int MaxThreads { get; set; }
+  bool ReadsWritableBitmapsDirectly { get; set; }
+  DrawingSurface CreateSurface(Size32 size)
+  DrawingSurface CreateSurface(Size32 size, in SurfaceOptions options)
+  RenderResult Render(BitmapSpan target, Picture picture)
+  RenderResult Render(BitmapSpan target, Picture picture, in RenderOptions options, CancellationToken cancellationToken = default)
+  RenderResult Render(BitmapSpan target, PictureRecorder recorder)
+  RenderResult Render(BitmapSpan target, PictureRecorder recorder, in RenderOptions options, CancellationToken cancellationToken = default)
+  RenderResult Render(WritableBitmap target, Picture picture)
+  RenderResult Render(WritableBitmap target, Picture picture, in RenderOptions options, CancellationToken cancellationToken = default)
+  RenderResult Render(WritableBitmap target, PictureRecorder recorder)
+  RenderResult Render(WritableBitmap target, PictureRecorder recorder, in RenderOptions options, CancellationToken cancellationToken = default)
+  void Trim()
+
+readonly ref struct BitmapSpan
+  BitmapSpan(Size32 size, BitmapFormat format, BitmapAlpha alpha, Span<byte> pixels)
+  BitmapSpan(Size32 size, BitmapFormat format, BitmapAlpha alpha, Span<byte> pixels, int stride)
+  BitmapAlpha Alpha { get; }
+  BitmapFormat Format { get; }
+  Span<byte> Pixels { get; }
+  Size32 Size { get; }
+  int Stride { get; }
+  Span<byte> GetRow(int y)
+
+sealed class BlendFilter : LayerFilter
+  BlendFilter(BlendMode mode, LayerFilter below)
+  LayerFilter Below { get; }
+  LayerFilter Input { get; init; }
+  BlendMode Mode { get; }
+
+enum BlendSpace { Linear, EncodedSrgb, EncodedDisplayP3 }
+
+sealed class BlurFilter : LayerFilter
+  BlurFilter(SizeF64 blur)
+  BlurFilter(double blur)
+  SizeF64 Blur { get; }
+  ImageTile Edges { get; init; }
+  LayerFilter Input { get; init; }
+  BlurQuality? Quality { get; init; }
+
+enum BlurQuality : byte { Exact, Fast }
+
+readonly record struct CacheBudgets
+  long? Images { get; init; }
+  long? Layers { get; init; }
+  long? Shapes { get; init; }
+
+readonly record struct CacheStatistics
+  long Bytes { get; init; }
+  int Entries { get; init; }
+  int Evicted { get; init; }
+
+enum ChromaPosition : byte { Left, Center, TopLeft }
+
+enum ChromaSubsampling : byte { Chroma420, Chroma422, Chroma444 }
+
+readonly struct ClipShape : IEquatable<ClipShape>
+  ClipShape(GeometryPath path)
+  [OverloadResolutionPriority(-1)] ClipShape(PathBuilder path)
+  PathBuilder? Builder { get; }
+  FillRule FillRule { get; init; }
+  GeometryPath? Path { get; }
+  Matrix3x2F64 Transform { get; init; }
+  bool Equals(ClipShape other)
+  static bool operator ==(in ClipShape left, in ClipShape right)
+  static bool operator !=(in ClipShape left, in ClipShape right)
+
+enum ColorChannel { Red, Green, Blue, Alpha }
+
+readonly struct ColorCurve : IEquatable<ColorCurve>
+  double Exponent { get; }
+  double Factor { get; }
+  ColorCurveKind Kind { get; }
+  static int MaxValueCount { get; }
+  double Start { get; }
+  ReadOnlySpan<double> Values { get; }
+  static ColorCurve CreateLine(double slope, double start)
+  static ColorCurve CreatePower(double factor, double exponent, double start)
+  static ColorCurve CreateSteps(params ReadOnlySpan<double> values)
+  static ColorCurve CreateTable(params ReadOnlySpan<double> values)
+  bool Equals(ColorCurve other)
+  double GetValue(double number)
+  static bool operator ==(in ColorCurve left, in ColorCurve right)
+  static bool operator !=(in ColorCurve left, in ColorCurve right)
+
+sealed class ColorCurveFilter : LayerFilter
+  ColorCurveFilter()
+  ColorCurve Alpha { get; init; }
+  ColorCurve Blue { get; init; }
+  ColorCurve Green { get; init; }
+  LayerFilter Input { get; init; }
+  ColorCurve Red { get; init; }
+
+enum ColorCurveKind { None, Line, Power, Table, Steps }
+
+readonly struct ColorMatrix : IEquatable<ColorMatrix>
+  ColorMatrix(ReadOnlySpan<double> values)
+  ColorMatrix(Vector4 red, Vector4 green, Vector4 blue, Vector4 alpha, Vector4 constants)
+  Vector4 Alpha { get; }
+  static ColorMatrix AlphaOnly { get; }
+  Vector4 Blue { get; }
+  Vector4 Constants { get; }
+  Vector4 Green { get; }
+  static ColorMatrix Identity { get; }
+  static ColorMatrix LuminanceToAlpha { get; }
+  Vector4 Red { get; }
+  static ColorMatrix CreateBrightness(double factor)
+  static ColorMatrix CreateContrast(double factor)
+  static ColorMatrix CreateGrayscale(double amount)
+  static ColorMatrix CreateHueRotationDegrees(double degrees)
+  static ColorMatrix CreateInversion(double amount)
+  static ColorMatrix CreateOpacity(double factor)
+  static ColorMatrix CreateSaturation(double amount)
+  static ColorMatrix CreateSepia(double amount)
+  bool Equals(ColorMatrix other)
+  static bool operator ==(in ColorMatrix left, in ColorMatrix right)
+  static bool operator !=(in ColorMatrix left, in ColorMatrix right)
+
+sealed class ColorMatrixFilter : LayerFilter
+  ColorMatrixFilter(in ColorMatrix matrix)
+  LayerFilter Input { get; init; }
+  ColorMatrix Matrix { get; }
+
+enum ColorPrimaries : byte { Automatic, Srgb, DisplayP3, Rec2020 }
+
+sealed class ColorProfile : IEquatable<ColorProfile> // only the library creates one
+  static ColorProfile DisplayP3 { get; }
+  bool IsSrgb { get; }
+  bool IsSupported { get; }
+  string Name { get; }
+  static ColorProfile Srgb { get; }
+  bool Equals(ColorProfile? other)
+  static ColorProfile FromCicp(int primaries, int transfer)
+  static ColorProfile FromIcc(ReadOnlySpan<byte> data)
+  static bool operator ==(ColorProfile? left, ColorProfile? right)
+  static bool operator !=(ColorProfile? left, ColorProfile? right)
+
+sealed class ConvolutionFilter : LayerFilter
+  ConvolutionFilter(int columns, int rows, params ReadOnlySpan<double> kernel)
+  double Bias { get; init; }
+  int Columns { get; }
+  double Divisor { get; init; }
+  ImageTile Edges { get; init; }
+  LayerFilter Input { get; init; }
+  ReadOnlySpan<double> Kernel { get; }
+  static int MaxSide { get; }
+  bool PreservesAlpha { get; init; }
+  int Rows { get; }
+  Point32? Target { get; init; }
+
+sealed class CropFilter : LayerFilter
+  CropFilter(RectF64 region)
+  LayerFilter Input { get; init; }
+
+sealed class DiffuseLightFilter : LayerFilter
+  DiffuseLightFilter(LightSource light)
+  Color Color { get; init; }
+  LayerFilter Input { get; init; }
+  LightSource Light { get; }
+  double Strength { get; init; }
+  double SurfaceScale { get; init; }
+
+sealed class DisplacementFilter : LayerFilter
+  DisplacementFilter(LayerFilter map, double scale)
+  ColorChannel ChannelX { get; init; }
+  ColorChannel ChannelY { get; init; }
+  LayerFilter Input { get; init; }
+  LayerFilter Map { get; }
+  double Scale { get; }
+
+sealed class DrawingSurface : IDisposable // only the library creates one
+  SurfaceOptions Options { get; }
+  Size32 Size { get; }
+  ImageSource View { get; }
+  SurfaceRead BeginRead(Rect32 area, BitmapFormat format, BitmapAlpha alpha)
+  void Dispose()
+  RenderResult Render(Picture picture)
+  RenderResult Render(PictureRecorder recorder)
+  SurfaceSnapshot Snapshot()
+  void Trim()
+  void Write(Rect32 area, BitmapFormat format, BitmapAlpha alpha, ReadOnlySpan<byte> pixels)
+  void Write(Rect32 area, BitmapFormat format, BitmapAlpha alpha, ReadOnlySpan<byte> pixels, int stride)
+
+sealed class DropShadowFilter : LayerFilter
+  DropShadowFilter(SizeF64 offset, SizeF64 blur, Color color)
+  DropShadowFilter(SizeF64 offset, double blur, Color color)
+  SizeF64 Blur { get; }
+  Color Color { get; }
+  LayerFilter Input { get; init; }
+  SizeF64 Offset { get; }
+  BlurQuality? Quality { get; init; }
+
+readonly struct FilterChange : IEquatable<FilterChange>
+  FilterChange(ArithmeticFilter step, double k1, double k2, double k3, double k4)
+  FilterChange(BlurFilter step, SizeF64 blur)
+  FilterChange(BlurFilter step, double blur)
+  FilterChange(ColorMatrixFilter step, in ColorMatrix matrix)
+  FilterChange(DiffuseLightFilter step, LightSource light)
+  FilterChange(DisplacementFilter step, double scale)
+  FilterChange(DropShadowFilter step, SizeF64 offset, SizeF64 blur, Color color)
+  FilterChange(DropShadowFilter step, SizeF64 offset, double blur, Color color)
+  FilterChange(FloodFilter step, Color color)
+  FilterChange(LayerFilter step, RectF64 region)
+  FilterChange(MorphologyFilter step, SizeF64 radius)
+  FilterChange(NoiseFilter step, SizeF64 frequency)
+  FilterChange(OffsetFilter step, SizeF64 offset)
+  FilterChange(SpecularLightFilter step, LightSource light)
+  bool IsRegion { get; }
+  LayerFilter? Step { get; }
+  bool Equals(FilterChange other)
+  SizeF64 GetBlur()
+  Color GetColor()
+  (double K1, double K2, double K3, double K4) GetFactors()
+  SizeF64 GetFrequency()
+  LightSource GetLight()
+  ColorMatrix GetMatrix()
+  SizeF64 GetOffset()
+  SizeF64 GetRadius()
+  RectF64 GetRegion()
+  double GetScale()
+  static bool operator ==(in FilterChange left, in FilterChange right)
+  static bool operator !=(in FilterChange left, in FilterChange right)
+
+ref struct FilterChangeReader
+  FilterChange Current { get; }
+  FilterChangeReader GetEnumerator()
+  bool MoveNext()
+
+sealed class FloodFilter : LayerFilter
+  FloodFilter(Color color)
+  Color Color { get; }
+
+readonly record struct GainMapChannel
+  double AlternateOffset { get; init; }
+  double BaseOffset { get; init; }
+  double Gamma { get; init; }
+  double MaxStops { get; init; }
+  double MinStops { get; init; }
+
+sealed class GainMapImage : ImageSource
+  GainMapImage(Bitmap baseImage, Bitmap gainMap, in GainMapMetadata metadata)
+  Bitmap Base { get; }
+  Bitmap GainMap { get; }
+  GainMapMetadata Metadata { get; }
+  static GainMapImage Decode(ReadOnlySpan<byte> data)
+  static GainMapImage Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken = default)
+  static GainMapImage Load(Stream stream)
+  static GainMapImage Load(Stream stream, BitmapDecodeOptions options)
+  static GainMapImage Load(string path)
+  static GainMapImage Load(string path, BitmapDecodeOptions options)
+  static Task<GainMapImage> LoadAsync(Stream stream, BitmapDecodeOptions options, CancellationToken cancellationToken = default)
+  static Task<GainMapImage> LoadAsync(Stream stream, CancellationToken cancellationToken = default)
+  static Task<GainMapImage> LoadAsync(string path, BitmapDecodeOptions options, CancellationToken cancellationToken = default)
+  static Task<GainMapImage> LoadAsync(string path, CancellationToken cancellationToken = default)
+  static bool TryDecode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, [NotNullWhen(true)] out GainMapImage? image, [NotNullWhen(false)] out BitmapDecodeError? error, CancellationToken cancellationToken = default)
+  static bool TryDecode(ReadOnlySpan<byte> data, [NotNullWhen(true)] out GainMapImage? image, [NotNullWhen(false)] out BitmapDecodeError? error, CancellationToken cancellationToken = default)
+
+readonly struct GainMapMetadata : IEquatable<GainMapMetadata>
+  double AlternateHeadroom { get; init; }
+  double BaseHeadroom { get; init; }
+  GainMapChannel Blue { get; init; }
+  GainMapChannel Green { get; init; }
+  ColorPrimaries Primaries { get; init; }
+  GainMapChannel Red { get; init; }
+  bool Equals(GainMapMetadata other)
+  static bool operator ==(in GainMapMetadata left, in GainMapMetadata right)
+  static bool operator !=(in GainMapMetadata left, in GainMapMetadata right)
+
+readonly record struct GlyphOptions
+  bool IsExact { get; init; }
+  bool IsGray { get; init; }
+
+abstract class Gradient : PaintSource // only the library derives from it
+  ColorSpace? Gamut { get; init; }
+  HueDirection HueDirection { get; init; }
+  ColorSpace Interpolation { get; init; }
+  bool IsAlphaSeparate { get; init; }
+  GradientSpread Spread { get; init; }
+  ReadOnlySpan<GradientStop> Stops { get; }
+  Matrix3x2F64 Transform { get; init; }
+
+readonly record struct GradientStop(double Offset, Color Color)
+  GradientStop(double offset, in ColorComponents components)
+  ColorComponents? Components { get; }
+  double? MiddleOffset { get; init; }
+
+interface IBitmapCodec
+  virtual bool CanEncode { get; }
+  IReadOnlyList<string> FileExtensions { get; }
+  string Name { get; }
+  bool CanDecode(ReadOnlySpan<byte> header)
+  virtual BitmapDecoder CreateDecoder(BitmapDecodeOptions options)
+  Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken)
+  virtual void Encode(Bitmap bitmap, BitmapEncodeOptions? options, IBufferWriter<byte> destination, CancellationToken cancellationToken)
+  bool TryReadInfo(ReadOnlySpan<byte> data, [NotNullWhen(true)] out BitmapInfo? info)
+
+enum ImageFilter { LinearMipmap, Linear, Nearest, Cubic, Pixelated }
+
+readonly struct ImageOptions : IEquatable<ImageOptions>
+  ImageFilter Filter { get; init; }
+  double? MaxHeadroom { get; init; }
+  RectF64? NineSliceCenter { get; init; }
+  double NineSlicePixelsPerUnit { get; init; }
+  double Opacity { get; init; }
+  bool ReadsBesideSource { get; init; }
+  RectF64? Source { get; init; }
+  Color? TintColor { get; init; }
+  bool Equals(ImageOptions other)
+  static bool operator ==(in ImageOptions left, in ImageOptions right)
+  static bool operator !=(in ImageOptions left, in ImageOptions right)
+
+sealed class ImagePattern : PaintSource
+  ImagePattern(ImageSource image)
+  ImageFilter Filter { get; init; }
+  ImageSource Image { get; }
+  double? MaxHeadroom { get; init; }
+  RectF64? Source { get; init; }
+  ImageTile TileX { get; init; }
+  ImageTile TileY { get; init; }
+  Matrix3x2F64 Transform { get; init; }
+
+sealed class ImageSlot : ImageSource
+  ImageSlot(Size32 size)
+  ImageSource? GetContent(out Rect32 validArea)
+  void SetContent(ImageSource? content)
+  void SetContent(ImageSource? content, Rect32 validArea)
+
+abstract class ImageSource // only the library derives from it
+  abstract Size32 Size { get; }
+
+enum ImageTile { Clamp, Repeat, Mirror, None }
+
+sealed class JpegEncodeOptions : BitmapEncodeOptions
+  JpegEncodeOptions()
+  static JpegEncodeOptions Default { get; }
+  int Quality { get; init; }
+  ChromaSubsampling Subsampling { get; init; }
+
+abstract class LayerFilter // only the library derives from it
+  BlendSpace? BlendSpace { get; init; }
+  RectF64? Region { get; init; }
+  static LayerFilter Source { get; }
+
+readonly struct LayerOptions : IEquatable<LayerOptions>
+  RoundedRectF64? BackdropArea { get; init; }
+  LayerFilter? BackdropFilter { get; init; }
+  BlendMode BlendMode { get; init; }
+  BlendSpace? BlendSpace { get; init; }
+  double Blur { get; init; }
+  BlurQuality? BlurQuality { get; init; }
+  ColorMatrix? ColorMatrix { get; init; }
+  LayerFilter? Filter { get; init; }
+  bool IsCutOnce { get; init; }
+  bool IsLuminanceMask { get; init; }
+  bool IsOpenToBackdrops { get; init; }
+  bool IsSeamless { get; init; }
+  double Opacity { get; init; }
+  Color? TintColor { get; init; }
+  bool Equals(LayerOptions other)
+  static bool operator ==(in LayerOptions left, in LayerOptions right)
+  static bool operator !=(in LayerOptions left, in LayerOptions right)
+
+readonly struct LightSource : IEquatable<LightSource>
+  double AzimuthDegrees { get; }
+  double ConeDegrees { get; }
+  double ElevationDegrees { get; }
+  double Exponent { get; }
+  double Height { get; }
+  LightSourceKind Kind { get; }
+  PointF64 Position { get; }
+  PointF64 Target { get; }
+  double TargetHeight { get; }
+  static LightSource CreateDistant(double azimuthDegrees, double elevationDegrees)
+  static LightSource CreatePoint(PointF64 position, double height)
+  static LightSource CreateSpot(PointF64 position, double height, PointF64 target, double targetHeight, double exponent)
+  static LightSource CreateSpot(PointF64 position, double height, PointF64 target, double targetHeight, double exponent, double coneDegrees)
+  bool Equals(LightSource other)
+  static bool operator ==(in LightSource left, in LightSource right)
+  static bool operator !=(in LightSource left, in LightSource right)
+
+enum LightSourceKind { Distant, Point, Spot }
+
+sealed class LinearGradient : Gradient
+  LinearGradient(PointF64 start, PointF64 end, Color startColor, Color endColor)
+  LinearGradient(PointF64 start, PointF64 end, ReadOnlySpan<GradientStop> stops)
+  PointF64 End { get; }
+  PointF64 Start { get; }
+
+sealed class MergeFilter : LayerFilter
+  MergeFilter(params ReadOnlySpan<LayerFilter> inputs)
+  ReadOnlySpan<LayerFilter> Inputs { get; }
+
+sealed class MorphologyFilter : LayerFilter
+  MorphologyFilter(SizeF64 radius)
+  LayerFilter Input { get; init; }
+  bool IsDilation { get; init; }
+  SizeF64 Radius { get; }
+
+sealed class NoiseFilter : LayerFilter
+  NoiseFilter(SizeF64 frequency)
+  SizeF64 Frequency { get; }
+  bool IsFractal { get; init; }
+  bool IsStitched { get; init; }
+  int OctaveCount { get; init; }
+  int Seed { get; init; }
+
+sealed class OffsetFilter : LayerFilter
+  OffsetFilter(SizeF64 offset)
+  LayerFilter Input { get; init; }
+  SizeF64 Offset { get; }
+
+readonly struct OutputColor : IEquatable<OutputColor>
+  OutputCurve Curve { get; init; }
+  double? Headroom { get; init; }
+  ColorPrimaries Primaries { get; init; }
+  double WhiteLevel { get; init; }
+  bool Equals(OutputColor other)
+  static bool operator ==(in OutputColor left, in OutputColor right)
+  static bool operator !=(in OutputColor left, in OutputColor right)
+
+enum OutputCurve : byte { Automatic, Srgb, Linear, ScRgb, Pq, Hlg }
+
+readonly struct Paint : IEquatable<Paint>
+  Paint(Color color)
+  Paint(PaintSource source)
+  Color Color { get; }
+  PaintSource? Source { get; }
+  bool Equals(Paint other)
+  Paint MultiplyOpacity(double opacity)
+  static bool operator ==(Paint left, Paint right)
+  static implicit operator Paint(Color color)
+  static implicit operator Paint(ColorRgba8 color)
+  static implicit operator Paint(PaintSource source)
+  static bool operator !=(Paint left, Paint right)
+
+abstract class PaintSource // only the library derives from it
+
+sealed class Picture // only the library creates one
+  RectF64 Bounds { get; }
+  static Picture Empty { get; }
+  bool IsComplete { get; }
+  bool IsEmpty { get; }
+  static int MaxDepth { get; }
+  PictureReader Read()
+  Bitmap ToBitmap(Size32 size)
+  Bitmap ToBitmap(Size32 size, in RenderOptions options)
+  Bitmap ToBitmap(Size32 size, in RenderOptions options, out RenderResult result)
+
+sealed class PictureFilter : LayerFilter
+  PictureFilter(Picture picture)
+  Picture Picture { get; }
+
+sealed class PictureImage : ImageSource
+  PictureImage(Picture picture, RectF64 area, Size32 size)
+  RectF64 Area { get; }
+  BlendSpace? BlendSpace { get; init; }
+  Picture Picture { get; }
+
+enum PictureItemKind
+  None
+  FillRect
+  StrokeRect
+  FillRoundedRect
+  StrokeRoundedRect
+  FillEllipse
+  StrokeEllipse
+  StrokeLine
+  Fill
+  Stroke
+  Picture
+  Glyphs
+  Image
+  Shadow
+  Backdrop
+  ClipRect
+  ClipRoundedRect
+  ClipPath
+  ClipUnion
+  EndClip
+  Layer
+  EndLayer
+  SharpEdges
+  EndSharpEdges
+  Plane
+  EndPlane
+  Mark
+  EndMark
+  Space
+  EndSpace
+
+sealed class PictureLoader
+  PictureLoader()
+  Func<ulong, ImageSource?>? GetImage { get; init; }
+  long MaxBytes { get; init; }
+  bool TryLoad(ReadOnlySpan<byte> message, [NotNullWhen(true)] out Picture? picture, [NotNullWhen(false)] out string? error)
+
+ref struct PictureReader
+  Backdrop Backdrop { get; }
+  bool CanSkip { get; }
+  int ClipShapeCount { get; }
+  RectF64 Destination { get; }
+  FillRule FillRule { get; }
+  PointF64 From { get; }
+  GlyphOptions GlyphOptions { get; }
+  GlyphRun Glyphs { get; }
+  ImageSource Image { get; }
+  ImageOptions ImageOptions { get; }
+  bool IsClipOut { get; }
+  PictureItemKind Kind { get; }
+  LayerOptions LayerOptions { get; }
+  int MarkId { get; }
+  long? MaxWork { get; }
+  Paint Paint { get; }
+  GeometryPath Path { get; }
+  Picture Picture { get; }
+  PlaneOptions PlaneOptions { get; }
+  Matrix4x4F64 PlaneTransform { get; }
+  RectF64 Rect { get; }
+  RoundedRectF64 RoundedRect { get; }
+  Shadow Shadow { get; }
+  Stroke Stroke { get; }
+  PointF64 To { get; }
+  Matrix3x2F64 Transform { get; }
+  ClipShape GetClipShape(int index)
+  bool MoveNext()
+  FilterChangeReader ReadFilterChanges()
+
+sealed class PictureRecorder : ITextTarget
+  PictureRecorder()
+  RectF64 Bounds { get; }
+  bool IsEmpty { get; }
+  long RecordedBytes { get; }
+  void Clear()
+  void ClearRect(RectF64 rect)
+  void ClearRect(RectF64 rect, in Matrix3x2F64 transform)
+  RecordingScope Clip(GeometryPath path)
+  RecordingScope Clip(GeometryPath path, FillRule fillRule)
+  RecordingScope Clip(GeometryPath path, FillRule fillRule, in Matrix3x2F64 transform)
+  RecordingScope Clip(GeometryPath path, in Matrix3x2F64 transform)
+  [OverloadResolutionPriority(-1)] RecordingScope Clip(PathBuilder path)
+  [OverloadResolutionPriority(-1)] RecordingScope Clip(PathBuilder path, FillRule fillRule)
+  [OverloadResolutionPriority(-1)] RecordingScope Clip(PathBuilder path, FillRule fillRule, in Matrix3x2F64 transform)
+  [OverloadResolutionPriority(-1)] RecordingScope Clip(PathBuilder path, in Matrix3x2F64 transform)
+  [OverloadResolutionPriority(-1)] RecordingScope Clip(ReadOnlySpan<ClipShape> shapes)
+  [OverloadResolutionPriority(-1)] RecordingScope Clip(ReadOnlySpan<ClipShape> shapes, in Matrix3x2F64 transform)
+  RecordingScope Clip(RectF64 rect)
+  RecordingScope Clip(RectF64 rect, in Matrix3x2F64 transform)
+  RecordingScope Clip(in RoundedRectF64 rect)
+  RecordingScope Clip(in RoundedRectF64 rect, in Matrix3x2F64 transform)
+  RecordingScope ClipOut(GeometryPath path)
+  RecordingScope ClipOut(GeometryPath path, FillRule fillRule)
+  RecordingScope ClipOut(GeometryPath path, FillRule fillRule, in Matrix3x2F64 transform)
+  RecordingScope ClipOut(GeometryPath path, in Matrix3x2F64 transform)
+  [OverloadResolutionPriority(-1)] RecordingScope ClipOut(PathBuilder path)
+  [OverloadResolutionPriority(-1)] RecordingScope ClipOut(PathBuilder path, FillRule fillRule)
+  [OverloadResolutionPriority(-1)] RecordingScope ClipOut(PathBuilder path, FillRule fillRule, in Matrix3x2F64 transform)
+  [OverloadResolutionPriority(-1)] RecordingScope ClipOut(PathBuilder path, in Matrix3x2F64 transform)
+  RecordingScope ClipOut(RectF64 rect)
+  RecordingScope ClipOut(RectF64 rect, in Matrix3x2F64 transform)
+  RecordingScope ClipOut(in RoundedRectF64 rect)
+  RecordingScope ClipOut(in RoundedRectF64 rect, in Matrix3x2F64 transform)
+  ITextTarget CreateTextTarget(Paint paint)
+  void Draw(Picture picture)
+  [OverloadResolutionPriority(1)] void Draw(Picture picture, in Matrix3x2F64 transform)
+  void Draw(Picture picture, long maxWork)
+  void Draw(Picture picture, long maxWork, in Matrix3x2F64 transform)
+  [OverloadResolutionPriority(-1)] void Draw(PictureRecorder recorder)
+  [OverloadResolutionPriority(-1)] void Draw(PictureRecorder recorder, in Matrix3x2F64 transform)
+  void DrawBackdrop(in RoundedRectF64 area, in Backdrop backdrop)
+  void DrawBackdrop(in RoundedRectF64 area, in Backdrop backdrop, in Matrix3x2F64 transform)
+  [OverloadResolutionPriority(1)] void DrawGlyphs(GlyphRun glyphs, Paint paint)
+  [OverloadResolutionPriority(2)] void DrawGlyphs(GlyphRun glyphs, Paint paint, in GlyphOptions options)
+  [OverloadResolutionPriority(1)] void DrawGlyphs(GlyphRun glyphs, Paint paint, in GlyphOptions options, in Matrix3x2F64 transform)
+  [OverloadResolutionPriority(1)] void DrawGlyphs(GlyphRun glyphs, Paint paint, in Matrix3x2F64 transform)
+  void DrawGlyphs(GlyphSpan glyphs, Paint paint)
+  [OverloadResolutionPriority(1)] void DrawGlyphs(GlyphSpan glyphs, Paint paint, in GlyphOptions options)
+  void DrawGlyphs(GlyphSpan glyphs, Paint paint, in GlyphOptions options, in Matrix3x2F64 transform)
+  void DrawGlyphs(GlyphSpan glyphs, Paint paint, in Matrix3x2F64 transform)
+  void DrawImage(ImageSource image, RectF64 destination)
+  [OverloadResolutionPriority(1)] void DrawImage(ImageSource image, RectF64 destination, in ImageOptions options)
+  void DrawImage(ImageSource image, RectF64 destination, in ImageOptions options, in Matrix3x2F64 transform)
+  void DrawImage(ImageSource image, RectF64 destination, in Matrix3x2F64 transform)
+  void DrawShadow(in RoundedRectF64 shape, in Shadow shadow)
+  void DrawShadow(in RoundedRectF64 shape, in Shadow shadow, in Matrix3x2F64 transform)
+  void Fill(GeometryPath path, FillRule fillRule, Paint paint)
+  void Fill(GeometryPath path, FillRule fillRule, Paint paint, in Matrix3x2F64 transform)
+  void Fill(GeometryPath path, Paint paint)
+  void Fill(GeometryPath path, Paint paint, in Matrix3x2F64 transform)
+  [OverloadResolutionPriority(-1)] void Fill(PathBuilder path, FillRule fillRule, Paint paint)
+  [OverloadResolutionPriority(-1)] void Fill(PathBuilder path, FillRule fillRule, Paint paint, in Matrix3x2F64 transform)
+  [OverloadResolutionPriority(-1)] void Fill(PathBuilder path, Paint paint)
+  [OverloadResolutionPriority(-1)] void Fill(PathBuilder path, Paint paint, in Matrix3x2F64 transform)
+  void FillEllipse(RectF64 bounds, Paint paint)
+  void FillEllipse(RectF64 bounds, Paint paint, in Matrix3x2F64 transform)
+  void FillRect(RectF64 rect, Paint paint)
+  void FillRect(RectF64 rect, Paint paint, in Matrix3x2F64 transform)
+  void FillRoundedRect(in RoundedRectF64 rect, Paint paint)
+  void FillRoundedRect(in RoundedRectF64 rect, Paint paint, in Matrix3x2F64 transform)
+  Picture Finish()
+  bool HasSameContent(PictureRecorder other)
+  RecordingScope Layer(double opacity)
+  [OverloadResolutionPriority(1)] RecordingScope Layer(in LayerOptions options)
+  RecordingScope Layer(in LayerOptions options, ReadOnlySpan<FilterChange> changes)
+  RecordingScope Layer(in LayerOptions options, ReadOnlySpan<FilterChange> changes, in Matrix3x2F64 transform)
+  RecordingScope Layer(in LayerOptions options, in Matrix3x2F64 transform)
+  RecordingScope Mark(int id)
+  RecordingScope Plane(in Matrix4x4F64 planeTransform)
+  RecordingScope Plane(in Matrix4x4F64 planeTransform, in PlaneOptions options)
+  RecordingScope Plane(in Matrix4x4F64 planeTransform, in PlaneOptions options, in Matrix3x2F64 transform)
+  RecordingScope SharpEdges()
+  RecordingScope SharpEdges(in Matrix3x2F64 transform)
+  RecordingScope Space()
+  RecordingScope Space(in Matrix3x2F64 transform)
+  void Stroke(GeometryPath path, in Matrix3x2F64 pathTransform, in Stroke stroke, Paint paint)
+  void Stroke(GeometryPath path, in Matrix3x2F64 pathTransform, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
+  void Stroke(GeometryPath path, in Stroke stroke, Paint paint)
+  void Stroke(GeometryPath path, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
+  [OverloadResolutionPriority(-1)] void Stroke(PathBuilder path, in Matrix3x2F64 pathTransform, in Stroke stroke, Paint paint)
+  [OverloadResolutionPriority(-1)] void Stroke(PathBuilder path, in Matrix3x2F64 pathTransform, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
+  [OverloadResolutionPriority(-1)] void Stroke(PathBuilder path, in Stroke stroke, Paint paint)
+  [OverloadResolutionPriority(-1)] void Stroke(PathBuilder path, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
+  void StrokeEllipse(RectF64 bounds, in Stroke stroke, Paint paint)
+  void StrokeEllipse(RectF64 bounds, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
+  void StrokeLine(PointF64 from, PointF64 to, in Stroke stroke, Paint paint)
+  void StrokeLine(PointF64 from, PointF64 to, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
+  void StrokeRect(RectF64 rect, in Stroke stroke, Paint paint)
+  void StrokeRect(RectF64 rect, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
+  void StrokeRoundedRect(in RoundedRectF64 rect, in Stroke stroke, Paint paint)
+  void StrokeRoundedRect(in RoundedRectF64 rect, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
+  Bitmap ToBitmap(Size32 size)
+  Bitmap ToBitmap(Size32 size, in RenderOptions options)
+  Bitmap ToBitmap(Size32 size, in RenderOptions options, out RenderResult result)
+
+sealed class PictureWriter
+  PictureWriter()
+  Func<ImageSource, ulong>? GetImageId { get; init; }
+  void Write(Picture picture, IBufferWriter<byte> output)
+
+readonly struct PixelArea : IEquatable<PixelArea>
+  PixelArea(Rect32 rect)
+  int Count { get; }
+  static PixelArea Empty { get; }
+  static PixelArea Everything { get; }
+  bool IsEmpty { get; }
+  bool IsEverything { get; }
+  Rect32 this[int index] { get; }
+  bool Equals(PixelArea other)
+  PixelArea Intersect(Rect32 rect)
+  PixelArea Union(Rect32 rect)
+  PixelArea Union(in PixelArea other)
+  static bool operator ==(in PixelArea left, in PixelArea right)
+  static implicit operator PixelArea(Rect32 rect)
+  static bool operator !=(in PixelArea left, in PixelArea right)
+
+readonly record struct PlaneOptions
+  bool IsBackHidden { get; init; }
+  double? Scale { get; init; }
+
+sealed class PngEncodeOptions : BitmapEncodeOptions
+  PngEncodeOptions()
+  int CompressionLevel { get; init; }
+  static PngEncodeOptions Default { get; }
+  PngFilter Filter { get; init; }
+
+enum PngFilter { Adaptive, None, Sub, Up, Average, Paeth }
+
+sealed class RadialGradient : Gradient
+  RadialGradient(PointF64 center, double radius, Color centerColor, Color edgeColor)
+  RadialGradient(PointF64 center, double radius, ReadOnlySpan<GradientStop> stops)
+  RadialGradient(PointF64 startCenter, double startRadius, PointF64 endCenter, double endRadius, Color startColor, Color endColor)
+  RadialGradient(PointF64 startCenter, double startRadius, PointF64 endCenter, double endRadius, ReadOnlySpan<GradientStop> stops)
+  PointF64 EndCenter { get; }
+  double EndRadius { get; }
+  PointF64 StartCenter { get; }
+  double StartRadius { get; }
+
+readonly struct RecordingScope : IDisposable
+  void Dispose()
+
+sealed class RedrawHistory
+  RedrawHistory()
+  void Add(in PixelArea area)
+  void EndFrame(RenderResult result)
+  PixelArea GetArea(Size32 size, int age)
+  bool HasChanges(Size32 size)
+  void Invalidate()
+  void Update(Picture picture, in RenderOptions options)
+  void Update(PictureRecorder recorder, in RenderOptions options)
+
+[Flags] enum RenderLimitKinds
+  None
+  Shapes
+  Nesting
+  LayerPixels = 4
+  Blending = 8
+  Paths = 16
+  SeamlessLayers = 32
+  ImageSize = 64
+  Memory = 128
+  Planes = 256
+  Work = 512
+
+readonly struct RenderOptions : IEquatable<RenderOptions>
+  PixelArea Area { get; init; }
+  Color? Background { get; init; }
+  BlendSpace BlendSpace { get; init; }
+  BlurQuality BlurQuality { get; init; }
+  bool ContinuesTarget { get; init; }
+  RedrawHistory? History { get; init; }
+  bool IsPrecise { get; init; }
+  bool IsSmallTextFitted { get; init; }
+  OutputColor Output { get; init; }
+  SubpixelOrder SubpixelOrder { get; init; }
+  double TextWeightCorrection { get; init; }
+  Matrix3x2F64 Transform { get; init; }
+  bool Equals(RenderOptions other)
+  static bool operator ==(in RenderOptions left, in RenderOptions right)
+  static bool operator !=(in RenderOptions left, in RenderOptions right)
+
+readonly record struct RenderResult
+  bool HasFullQuality { get; }
+  bool IsComplete { get; }
+  RenderLimitKinds OmittedBy { get; init; }
+  RenderLimitKinds ReducedBy { get; init; }
+
+readonly record struct RenderStatistics
+  PixelArea Area { get; init; }
+  int Clips { get; init; }
+  int DrawCalls { get; init; }
+  long DrawnPixels { get; }
+  long FrameNumber { get; init; }
+  CacheStatistics ImageCache { get; init; }
+  CacheStatistics LayerCache { get; init; }
+  int Layers { get; init; }
+  int NewGlyphs { get; init; }
+  int NewShapes { get; init; }
+  CacheStatistics ShapeCache { get; init; }
+  long TargetPixels { get; }
+  Size32 TargetSize { get; init; }
+
+readonly struct Shadow : IEquatable<Shadow>
+  double Blur { get; init; }
+  Color Color { get; init; }
+  bool IsInner { get; init; }
+  SizeF64 Offset { get; init; }
+  double Spread { get; init; }
+  bool Equals(Shadow other)
+  static bool operator ==(in Shadow left, in Shadow right)
+  static bool operator !=(in Shadow left, in Shadow right)
+
+sealed class SpecularLightFilter : LayerFilter
+  SpecularLightFilter(LightSource light)
+  Color Color { get; init; }
+  double Exponent { get; init; }
+  LayerFilter Input { get; init; }
+  LightSource Light { get; }
+  double Strength { get; init; }
+  double SurfaceScale { get; init; }
+
+enum SubpixelOrder { None, Rgb, Bgr }
+
+readonly record struct SurfaceOptions
+  BlendSpace BlendSpace { get; init; }
+  bool IsFloat16 { get; init; }
+  bool IsOpaque { get; init; }
+
+readonly struct SurfaceRead : IDisposable
+  BitmapAlpha Alpha { get; }
+  BitmapFormat Format { get; }
+  bool IsCompleted { get; }
+  Size32 Size { get; }
+  void CopyTo(Span<byte> pixels)
+  void CopyTo(Span<byte> pixels, int stride)
+  void Dispose()
+
+sealed class SurfaceSnapshot : ImageSource, IDisposable // only the library creates one
+  void Dispose()
+
+sealed class SweepGradient : Gradient
+  SweepGradient(PointF64 center, ReadOnlySpan<GradientStop> stops)
+  SweepGradient(PointF64 center, double startAngle, ReadOnlySpan<GradientStop> stops)
+  SweepGradient(PointF64 center, double startAngle, double endAngle, ReadOnlySpan<GradientStop> stops)
+  PointF64 Center { get; }
+  double EndAngle { get; }
+  double StartAngle { get; }
+
+sealed class TileFilter : LayerFilter
+  TileFilter()
+  LayerFilter Input { get; init; }
+
+sealed class VideoConverter
+  VideoConverter(Size32 planeSize, Rect32 visibleArea, in VideoFormat format)
+  VideoConverter(Size32 size, in VideoFormat format)
+  VideoFormat Format { get; }
+  Size32 PlaneSize { get; }
+  Size32 Size { get; }
+  Rect32 VisibleArea { get; }
+  void Convert(in VideoPlanes planes, BitmapSpan target)
+  void Convert(in VideoPlanes planes, WritableBitmap target)
+
+readonly record struct VideoFormat
+  int BitDepth { get; init; }
+  BitmapFormat BitmapFormat { get; }
+  ChromaPosition ChromaPosition { get; init; }
+  double? EffectivePeakLuminance { get; }
+  bool IsFullRange { get; init; }
+  VideoMatrix Matrix { get; init; }
+  double? PeakLuminance { get; init; }
+  ColorProfile Profile { get; init; }
+  ChromaSubsampling Subsampling { get; init; }
+  bool UsesUpperBits { get; init; }
+  Size32 GetChromaSize(Size32 size)
+
+enum VideoMatrix : byte { Bt709, Bt601, Bt2020, Identity }
+
+readonly ref struct VideoPlanes
+  VideoPlanes(ReadOnlySpan<byte> y, int strideY, ReadOnlySpan<byte> u, int strideU, ReadOnlySpan<byte> v, int strideV)
+  VideoPlanes(ReadOnlySpan<byte> y, int strideY, ReadOnlySpan<byte> uv, int strideUV)
+  ReadOnlySpan<byte> Alpha { get; init; }
+  bool HasPairs { get; }
+  int StrideAlpha { get; init; }
+  int StrideU { get; }
+  int StrideV { get; }
+  int StrideY { get; }
+  ReadOnlySpan<byte> U { get; }
+  ReadOnlySpan<byte> V { get; }
+  ReadOnlySpan<byte> Y { get; }
+
+readonly record struct VisibleImage
+  ImageSource Image { get; }
+  SizeF64 Size { get; }
+
+sealed class VisibleImages
+  VisibleImages()
+  bool IsComplete { get; }
+  ReadOnlySpan<VisibleImage> Items { get; }
+  void Clear()
+  void Update(Picture picture, Rect32 viewport)
+  void Update(Picture picture, Rect32 viewport, in Matrix3x2F64 transform)
+  void Update(PictureRecorder recorder, Rect32 viewport)
+  void Update(PictureRecorder recorder, Rect32 viewport, in Matrix3x2F64 transform)
+
+sealed class WritableBitmap : ImageSource
+  WritableBitmap(Bitmap bitmap)
+  WritableBitmap(Size32 size, BitmapFormat format, BitmapAlpha alpha)
+  BitmapAlpha Alpha { get; }
+  BitmapFormat Format { get; }
+  int Height { get; }
+  double? PeakLuminance { get; init; }
+  long Revision { get; }
+  int Stride { get; }
+  int Width { get; }
+  WritableBitmap.Reader LockRead()
+  WritableBitmap.Writer LockWrite()
+  WritableBitmap.Writer LockWrite(Rect32 area)
+  Bitmap Snapshot()
+  Bitmap ToBitmap()
+  void Write(Rect32 area, ReadOnlySpan<byte> pixels, int stride)
+
+ref struct WritableBitmap.Reader : IDisposable
+  ReadOnlySpan<byte> Pixels { get; }
+  long Revision { get; }
+  void Dispose()
+  Rect32 GetChangesSince(long revision)
+  ReadOnlySpan<byte> GetRow(int y)
+
+ref struct WritableBitmap.Writer : IDisposable
+  Rect32 Area { get; }
+  void Dispose()
+  Span<byte> GetRow(int y)
+
+// Types of other packages in this API
+//   XenoAtom.Drawing.Primitives: BlendMode, Color, ColorComponents, ColorRgba8, ColorSpace, FillRule, GeometryPath, GlyphRun, GlyphSpan,
+//     GradientSpread, HueDirection, ITextTarget, Matrix3x2F64, Matrix4x4F64, PathBuilder, Point32, PointF64, Rect32, RectF64,
+//     RoundedRectF64, Size32, SizeF64, Stroke

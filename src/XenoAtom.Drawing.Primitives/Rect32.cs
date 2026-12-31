@@ -213,6 +213,11 @@ public readonly struct Rect32 : IEquatable<Rect32>, ISpanFormattable, ISpanParsa
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Rect32 Inflate(int amount) => new(_edges + Vector128.Create(-amount, -amount, amount, amount));
 
+    /// <summary>Moves all edges to the inside.</summary>
+    /// <param name="amount">The distance. A negative one makes the rectangle larger.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Rect32 Deflate(int amount) => Inflate(-amount);
+
     /// <summary>Moves the rectangle.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Rect32 Offset(Size32 offset)

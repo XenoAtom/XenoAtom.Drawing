@@ -1,0 +1,961 @@
+// What others can use of XenoAtom.Drawing.Primitives
+//
+// doc/development.md, "The public API", says how this file is written. A test compares it with the code.
+//
+// record A(...)  The parameters are properties too, and the members that the compiler writes are there.
+// Not here:      what is public without the word "public", and an override that changes nothing for a caller.
+
+namespace XenoAtom.Drawing
+
+enum ArcSize : byte { Small, Large }
+
+enum BlendMode
+  SourceOver
+  Clear
+  Source
+  Destination
+  DestinationOver
+  SourceIn
+  DestinationIn
+  SourceOut
+  DestinationOut
+  SourceAtop
+  DestinationAtop
+  Xor
+  Plus
+  Multiply
+  Screen
+  Overlay
+  Darken
+  Lighten
+  ColorDodge
+  ColorBurn
+  HardLight
+  SoftLight
+  Difference
+  Exclusion
+  Hue
+  Saturation
+  Color
+  Luminosity
+
+readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsable<Color>
+  float A { get; }
+  float B { get; }
+  float G { get; }
+  bool IsFinite { get; }
+  float R { get; }
+  void Deconstruct(out float r, out float g, out float b, out float alpha)
+  bool Equals(Color other)
+  Color FitTo(ColorSpace space)
+  static Color FromDisplayP3(double r, double g, double b)
+  static Color FromDisplayP3(double r, double g, double b, double alpha)
+  static Color FromEncodedSrgb(double r, double g, double b)
+  static Color FromEncodedSrgb(double r, double g, double b, double alpha)
+  static Color FromHsl(double hueDegrees, double saturation, double lightness)
+  static Color FromHsl(double hueDegrees, double saturation, double lightness, double alpha)
+  static Color FromLinear(Vector4 value)
+  static Color FromLinear(double r, double g, double b)
+  static Color FromLinear(double r, double g, double b, double alpha)
+  static Color FromOklab(double lightness, double a, double b)
+  static Color FromOklab(double lightness, double a, double b, double alpha)
+  static Color FromOklch(double lightness, double chroma, double hueDegrees)
+  static Color FromOklch(double lightness, double chroma, double hueDegrees, double alpha)
+  static Color FromPremultiplied(Vector4 value)
+  static Color FromRec2020(double r, double g, double b)
+  static Color FromRec2020(double r, double g, double b, double alpha)
+  static void FromSrgb(ReadOnlySpan<ColorRgba8> colors, Span<Color> result)
+  static Color FromSrgb(byte r, byte g, byte b)
+  static Color FromSrgb(byte r, byte g, byte b, byte alpha)
+  static Color Lerp(Color from, Color to, double amount)
+  static Color Lerp(Color from, Color to, double amount, ColorSpace space)
+  static Color Lerp(Color from, Color to, double amount, ColorSpace space, HueDirection hueDirection)
+  static Color Parse(ReadOnlySpan<char> s)
+  static Color Parse(string s)
+  (float Red, float Green, float Blue) ToEncodedSrgb()
+  Vector4 ToLinear()
+  (float Lightness, float A, float B) ToOklab()
+  (float Lightness, float Chroma, float HueDegrees) ToOklch()
+  Vector4 ToPremultiplied()
+  static void ToSrgb(ReadOnlySpan<Color> colors, Span<ColorRgba8> result)
+  string ToString(string? format, IFormatProvider? formatProvider)
+  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+  static bool TryParse(ReadOnlySpan<char> s, out Color result)
+  Color WithAlpha(double alpha)
+  static bool operator ==(Color left, Color right)
+  static explicit operator ColorRgba8(Color value)
+  static implicit operator Color(ColorRgba8 value)
+  static bool operator !=(Color left, Color right)
+
+readonly record struct ColorComponents
+  ColorComponents(ColorSpace space, double? first, double? second, double? third)
+  ColorComponents(ColorSpace space, double? first, double? second, double? third, double? alpha)
+  double? Alpha { get; }
+  double? First { get; }
+  double? Second { get; }
+  ColorSpace Space { get; }
+  double? Third { get; }
+  ColorComponents ConvertTo(ColorSpace space)
+  static ColorComponents From(Color color, ColorSpace space)
+  static ColorComponents Lerp(in ColorComponents from, in ColorComponents to, double amount, ColorSpace space, HueDirection hueDirection)
+  Color ToColor()
+
+readonly struct ColorRgba8 : IEquatable<ColorRgba8>, ISpanFormattable, ISpanParsable<ColorRgba8>
+  ColorRgba8(byte r, byte g, byte b)
+  ColorRgba8(byte r, byte g, byte b, byte alpha)
+  byte A { get; }
+  byte B { get; }
+  byte G { get; }
+  byte R { get; }
+  void Deconstruct(out byte r, out byte g, out byte b, out byte alpha)
+  bool Equals(ColorRgba8 other)
+  static ColorRgba8 Parse(ReadOnlySpan<char> s)
+  static ColorRgba8 Parse(string s)
+  string ToString(string? format, IFormatProvider? formatProvider)
+  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+  static bool TryParse(ReadOnlySpan<char> s, out ColorRgba8 result)
+  ColorRgba8 WithAlpha(byte alpha)
+  static bool operator ==(ColorRgba8 left, ColorRgba8 right)
+  static bool operator !=(ColorRgba8 left, ColorRgba8 right)
+
+enum ColorSpace { Linear, EncodedSrgb, Oklab, Oklch, Lab, Lch, Hsl, Hwb, DisplayP3, A98Rgb, ProPhotoRgb, Rec2020 }
+
+static class Colors
+  static Color AliceBlue { get; }
+  static Color AntiqueWhite { get; }
+  static Color Aqua { get; }
+  static Color Aquamarine { get; }
+  static Color Azure { get; }
+  static Color Beige { get; }
+  static Color Bisque { get; }
+  static Color Black { get; }
+  static Color BlanchedAlmond { get; }
+  static Color Blue { get; }
+  static Color BlueViolet { get; }
+  static Color Brown { get; }
+  static Color BurlyWood { get; }
+  static Color CadetBlue { get; }
+  static Color Chartreuse { get; }
+  static Color Chocolate { get; }
+  static Color Coral { get; }
+  static Color CornflowerBlue { get; }
+  static Color Cornsilk { get; }
+  static Color Crimson { get; }
+  static Color Cyan { get; }
+  static Color DarkBlue { get; }
+  static Color DarkCyan { get; }
+  static Color DarkGoldenrod { get; }
+  static Color DarkGray { get; }
+  static Color DarkGreen { get; }
+  static Color DarkKhaki { get; }
+  static Color DarkMagenta { get; }
+  static Color DarkOliveGreen { get; }
+  static Color DarkOrange { get; }
+  static Color DarkOrchid { get; }
+  static Color DarkRed { get; }
+  static Color DarkSalmon { get; }
+  static Color DarkSeaGreen { get; }
+  static Color DarkSlateBlue { get; }
+  static Color DarkSlateGray { get; }
+  static Color DarkTurquoise { get; }
+  static Color DarkViolet { get; }
+  static Color DeepPink { get; }
+  static Color DeepSkyBlue { get; }
+  static Color DimGray { get; }
+  static Color DodgerBlue { get; }
+  static Color Firebrick { get; }
+  static Color FloralWhite { get; }
+  static Color ForestGreen { get; }
+  static Color Fuchsia { get; }
+  static Color Gainsboro { get; }
+  static Color GhostWhite { get; }
+  static Color Gold { get; }
+  static Color Goldenrod { get; }
+  static Color Gray { get; }
+  static Color Green { get; }
+  static Color GreenYellow { get; }
+  static Color Honeydew { get; }
+  static Color HotPink { get; }
+  static Color IndianRed { get; }
+  static Color Indigo { get; }
+  static Color Ivory { get; }
+  static Color Khaki { get; }
+  static Color Lavender { get; }
+  static Color LavenderBlush { get; }
+  static Color LawnGreen { get; }
+  static Color LemonChiffon { get; }
+  static Color LightBlue { get; }
+  static Color LightCoral { get; }
+  static Color LightCyan { get; }
+  static Color LightGoldenrodYellow { get; }
+  static Color LightGray { get; }
+  static Color LightGreen { get; }
+  static Color LightPink { get; }
+  static Color LightSalmon { get; }
+  static Color LightSeaGreen { get; }
+  static Color LightSkyBlue { get; }
+  static Color LightSlateGray { get; }
+  static Color LightSteelBlue { get; }
+  static Color LightYellow { get; }
+  static Color Lime { get; }
+  static Color LimeGreen { get; }
+  static Color Linen { get; }
+  static Color Magenta { get; }
+  static Color Maroon { get; }
+  static Color MediumAquamarine { get; }
+  static Color MediumBlue { get; }
+  static Color MediumOrchid { get; }
+  static Color MediumPurple { get; }
+  static Color MediumSeaGreen { get; }
+  static Color MediumSlateBlue { get; }
+  static Color MediumSpringGreen { get; }
+  static Color MediumTurquoise { get; }
+  static Color MediumVioletRed { get; }
+  static Color MidnightBlue { get; }
+  static Color MintCream { get; }
+  static Color MistyRose { get; }
+  static Color Moccasin { get; }
+  static Color NavajoWhite { get; }
+  static Color Navy { get; }
+  static Color OldLace { get; }
+  static Color Olive { get; }
+  static Color OliveDrab { get; }
+  static Color Orange { get; }
+  static Color OrangeRed { get; }
+  static Color Orchid { get; }
+  static Color PaleGoldenrod { get; }
+  static Color PaleGreen { get; }
+  static Color PaleTurquoise { get; }
+  static Color PaleVioletRed { get; }
+  static Color PapayaWhip { get; }
+  static Color PeachPuff { get; }
+  static Color Peru { get; }
+  static Color Pink { get; }
+  static Color Plum { get; }
+  static Color PowderBlue { get; }
+  static Color Purple { get; }
+  static Color RebeccaPurple { get; }
+  static Color Red { get; }
+  static Color RosyBrown { get; }
+  static Color RoyalBlue { get; }
+  static Color SaddleBrown { get; }
+  static Color Salmon { get; }
+  static Color SandyBrown { get; }
+  static Color SeaGreen { get; }
+  static Color SeaShell { get; }
+  static Color Sienna { get; }
+  static Color Silver { get; }
+  static Color SkyBlue { get; }
+  static Color SlateBlue { get; }
+  static Color SlateGray { get; }
+  static Color Snow { get; }
+  static Color SpringGreen { get; }
+  static Color SteelBlue { get; }
+  static Color Tan { get; }
+  static Color Teal { get; }
+  static Color Thistle { get; }
+  static Color Tomato { get; }
+  static Color Transparent { get; }
+  static Color Turquoise { get; }
+  static Color Violet { get; }
+  static Color Wheat { get; }
+  static Color White { get; }
+  static Color WhiteSmoke { get; }
+  static Color Yellow { get; }
+  static Color YellowGreen { get; }
+
+enum FillRule { NonZero, EvenOdd }
+
+sealed class GeometryPath // only the library creates one
+  RectF64 Bounds { get; }
+  static IEqualityComparer<GeometryPath> ContentComparer { get; }
+  static GeometryPath Empty { get; }
+  bool IsConvex { get; }
+  bool IsEmpty { get; }
+  bool IsFinite { get; }
+  ReadOnlySpan<PointF64> Points { get; }
+  PathShape Shape { get; }
+  ReadOnlySpan<PathVerb> Verbs { get; }
+  bool Contains(PointF64 point)
+  bool Contains(PointF64 point, FillRule fillRule)
+  static GeometryPath Parse(ReadOnlySpan<char> text)
+  bool StrokeContains(PointF64 point, in Stroke stroke)
+  bool StrokeTouches(PointF64 point, in Stroke stroke)
+  string ToSvgString()
+  bool Touches(PointF64 point)
+  bool Touches(PointF64 point, FillRule fillRule)
+  GeometryPath Transform(in Matrix3x2F64 transform)
+  bool TryGetEllipse(out RectF64 bounds)
+  bool TryGetLine(out PointF64 start, out PointF64 end)
+  bool TryGetRect(out RectF64 rect)
+  bool TryGetRoundedRect(out RoundedRectF64 roundedRect)
+  static bool TryParse(ReadOnlySpan<char> text, out GeometryPath path)
+  static bool TryParse(ReadOnlySpan<char> text, out GeometryPath path, out int errorPosition)
+
+readonly ref struct GlyphBitmap
+  RectF64 Bounds { get; }
+  ReadOnlySpan<byte> Data { get; }
+  GlyphBitmapFormat Format { get; }
+  Size32 Size { get; }
+  static GlyphBitmap FromBgra8PremultipliedEncoded(ReadOnlySpan<byte> pixels, Size32 size, RectF64 bounds)
+  static GlyphBitmap FromFile(ReadOnlySpan<byte> file, RectF64 bounds)
+
+enum GlyphBitmapFormat { File, Bgra8PremultipliedEncoded }
+
+readonly struct GlyphColor : IEquatable<GlyphColor>
+  GlyphColor(Color color)
+  float Alpha { get; }
+  bool IsTextColor { get; }
+  bool Equals(GlyphColor other)
+  static GlyphColor FromText(double alpha)
+  Color Resolve(Color textColor)
+  static bool operator ==(GlyphColor left, GlyphColor right)
+  static bool operator !=(GlyphColor left, GlyphColor right)
+
+readonly ref struct GlyphColorLine
+  GlyphColorLine(ReadOnlySpan<GlyphColorStop> stops, GradientSpread spread)
+  GradientSpread Spread { get; }
+  ReadOnlySpan<GlyphColorStop> Stops { get; }
+
+readonly record struct GlyphColorStop
+  GlyphColorStop(double offset, GlyphColor color)
+  GlyphColor Color { get; }
+  double Offset { get; }
+
+enum GlyphKind { Empty, Outline, Painting }
+
+readonly record struct GlyphRotation
+  GlyphRotation(double radians)
+  double Cos { get; }
+  bool IsIdentity { get; }
+  double Sin { get; }
+  static GlyphRotation FromDirection(SizeF64 direction)
+
+sealed class GlyphRun
+  GlyphRun(GlyphSource source, double size, ReadOnlySpan<uint> glyphs, ReadOnlySpan<PointF64> positions)
+  GlyphRun(GlyphSource source, double size, ReadOnlySpan<uint> glyphs, ReadOnlySpan<PointF64> positions, ReadOnlySpan<GlyphRotation> rotations)
+  GlyphRun(GlyphSource source, double size, ReadOnlySpan<uint> glyphs, ReadOnlySpan<PointF64> positions, ReadOnlySpan<GlyphRotation> rotations, string text, ReadOnlySpan<TextRange> clusters)
+  RectF64 Bounds { get; }
+  ReadOnlySpan<TextRange> Clusters { get; }
+  int Count { get; }
+  ReadOnlySpan<uint> Glyphs { get; }
+  bool IsVertical { get; init; }
+  ReadOnlySpan<PointF64> Positions { get; }
+  ReadOnlySpan<GlyphRotation> Rotations { get; }
+  double Size { get; }
+  GlyphSource Source { get; }
+  string? Text { get; }
+  Matrix3x2F64 GetGlyphTransform(int index)
+  int GetInk(double top, double bottom, Span<(double Start, double End)> destination)
+  GlyphRun Slice(int start, int count)
+
+abstract class GlyphSource
+  protected GlyphSource()
+  virtual double CapHeightEm { get; }
+  virtual double XHeightEm { get; }
+  abstract RectF64 GetBounds(uint glyph)
+  abstract GlyphKind GetKind(uint glyph)
+  abstract bool TryGetOutline(uint glyph, PathBuilder builder)
+  virtual bool TryPaint(uint glyph, IGlyphPainter painter)
+
+readonly ref struct GlyphSpan
+  GlyphSpan(GlyphSource source, double size, ReadOnlySpan<uint> glyphs, ReadOnlySpan<PointF64> positions)
+  GlyphSpan(GlyphSource source, double size, ReadOnlySpan<uint> glyphs, ReadOnlySpan<PointF64> positions, ReadOnlySpan<GlyphRotation> rotations)
+  ReadOnlySpan<uint> Glyphs { get; }
+  bool IsVertical { get; init; }
+  ReadOnlySpan<PointF64> Positions { get; }
+  ReadOnlySpan<GlyphRotation> Rotations { get; }
+  double Size { get; }
+  GlyphSource Source { get; }
+
+enum GradientSpread { Pad, Repeat, Reflect }
+
+enum HueDirection { Shorter, Longer, Increasing, Decreasing }
+
+interface IGlyphPainter
+  void DrawBitmap(in GlyphBitmap bitmap)
+  void Fill(GlyphColor color)
+  void FillLinear(PointF64 start, PointF64 end, in GlyphColorLine colors)
+  void FillRadial(PointF64 startCenter, double startRadius, PointF64 endCenter, double endRadius, in GlyphColorLine colors)
+  void FillSweep(PointF64 center, double startAngle, double endAngle, in GlyphColorLine colors)
+  void PopClip()
+  void PopGroup(BlendMode mode)
+  void PopTransform()
+  void PushClip(GeometryPath outline)
+  void PushClip(RectF64 rect)
+  void PushGroup()
+  void PushTransform(in Matrix3x2F64 transform)
+
+interface ILineSink
+  void AddLines(scoped ReadOnlySpan<PointF64> points)
+  void BeginContour(PointF64 start)
+  void EndContour(bool isClosed)
+
+interface ITextTarget
+  [OverloadResolutionPriority(1)] void DrawGlyphs(GlyphRun glyphs, Color color, in Matrix3x2F64 transform)
+  virtual void DrawGlyphs(GlyphSpan glyphs, Color color, in Matrix3x2F64 transform)
+  void FillRect(RectF64 rect, Color color, in Matrix3x2F64 transform)
+
+readonly struct InsetsF64 : IEquatable<InsetsF64>, ISpanFormattable, ISpanParsable<InsetsF64>
+  InsetsF64(double all)
+  InsetsF64(double horizontal, double vertical)
+  InsetsF64(double left, double top, double right, double bottom)
+  double Bottom { get; }
+  bool IsFinite { get; }
+  double Left { get; }
+  double Right { get; }
+  SizeF64 Size { get; }
+  double Top { get; }
+  static InsetsF64 Zero { get; }
+  void Deconstruct(out double left, out double top, out double right, out double bottom)
+  bool Equals(InsetsF64 other)
+  static InsetsF64 Lerp(InsetsF64 from, InsetsF64 to, double amount)
+  static InsetsF64 Parse(ReadOnlySpan<char> s)
+  static InsetsF64 Parse(string s)
+  string ToString(string? format, IFormatProvider? formatProvider)
+  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+  static bool TryParse(ReadOnlySpan<char> s, out InsetsF64 result)
+  static InsetsF64 operator +(InsetsF64 left, InsetsF64 right)
+  static bool operator ==(InsetsF64 left, InsetsF64 right)
+  static bool operator !=(InsetsF64 left, InsetsF64 right)
+  static InsetsF64 operator *(InsetsF64 left, double right)
+  static InsetsF64 operator -(InsetsF64 left, InsetsF64 right)
+
+enum LineCap : byte { Butt, Round, Square }
+
+enum LineJoin : byte { Miter, Round, Bevel }
+
+readonly struct Matrix3x2F32 : IEquatable<Matrix3x2F32>, ISpanFormattable, ISpanParsable<Matrix3x2F32>
+  Matrix3x2F32(float m11, float m12, float m21, float m22, float m31, float m32)
+  static Matrix3x2F32 Identity { get; }
+  float M11 { get; }
+  float M12 { get; }
+  float M21 { get; }
+  float M22 { get; }
+  float M31 { get; }
+  float M32 { get; }
+  bool Equals(Matrix3x2F32 other)
+  static Matrix3x2F32 Parse(ReadOnlySpan<char> s)
+  static Matrix3x2F32 Parse(string s)
+  string ToString(string? format, IFormatProvider? formatProvider)
+  PointF32 Transform(PointF32 point)
+  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+  static bool TryParse(ReadOnlySpan<char> s, out Matrix3x2F32 result)
+  static bool operator ==(in Matrix3x2F32 left, in Matrix3x2F32 right)
+  static explicit operator Matrix3x2(in Matrix3x2F32 value)
+  static explicit operator Matrix3x2F32(in Matrix3x2 value)
+  static implicit operator Matrix3x2F64(in Matrix3x2F32 value)
+  static bool operator !=(in Matrix3x2F32 left, in Matrix3x2F32 right)
+
+readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable, ISpanParsable<Matrix3x2F64>
+  Matrix3x2F64(double m11, double m12, double m21, double m22, double m31, double m32)
+  double Determinant { get; }
+  static Matrix3x2F64 Identity { get; }
+  bool IsAxisAligned { get; }
+  bool IsFinite { get; }
+  bool IsIdentity { get; }
+  bool IsScaleTranslation { get; }
+  bool IsTranslation { get; }
+  double M11 { get; }
+  double M12 { get; }
+  double M21 { get; }
+  double M22 { get; }
+  double M31 { get; }
+  double M32 { get; }
+  SizeF64 Translation { get; }
+  static Matrix3x2F64 CreateFromRects(RectF64 source, RectF64 destination)
+  static Matrix3x2F64 CreateRotation(double radians)
+  static Matrix3x2F64 CreateRotation(double radians, PointF64 center)
+  static Matrix3x2F64 CreateScale(double scale)
+  static Matrix3x2F64 CreateScale(double x, double y)
+  static Matrix3x2F64 CreateScale(double x, double y, PointF64 center)
+  static Matrix3x2F64 CreateSkew(double radiansX, double radiansY)
+  static Matrix3x2F64 CreateTranslation(SizeF64 offset)
+  static Matrix3x2F64 CreateTranslation(double x, double y)
+  bool Equals(Matrix3x2F64 other)
+  static Matrix3x2F64 Lerp(in Matrix3x2F64 from, in Matrix3x2F64 to, double amount)
+  static Matrix3x2F64 Parse(ReadOnlySpan<char> s)
+  static Matrix3x2F64 Parse(string s)
+  string ToString(string? format, IFormatProvider? formatProvider)
+  PointF64 Transform(PointF64 point)
+  void Transform(ReadOnlySpan<PointF64> points, Span<PointF32> result)
+  void Transform(ReadOnlySpan<PointF64> points, Span<PointF64> result)
+  SizeF64 Transform(SizeF64 vector)
+  RectF64 TransformBounds(RectF64 rect)
+  bool TryDecompose(out MatrixPartsF64 result)
+  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+  bool TryInvert(out Matrix3x2F64 result)
+  static bool TryParse(ReadOnlySpan<char> s, out Matrix3x2F64 result)
+  static bool operator ==(in Matrix3x2F64 left, in Matrix3x2F64 right)
+  static explicit operator Matrix3x2(in Matrix3x2F64 value)
+  static explicit operator Matrix3x2F32(in Matrix3x2F64 value)
+  static explicit operator Matrix3x2F64(in Matrix3x2 value)
+  static bool operator !=(in Matrix3x2F64 left, in Matrix3x2F64 right)
+  static Matrix3x2F64 operator *(in Matrix3x2F64 left, in Matrix3x2F64 right)
+
+readonly struct Matrix4x4F64 : IEquatable<Matrix4x4F64>, ISpanFormattable, ISpanParsable<Matrix4x4F64>
+  Matrix4x4F64(double m11, double m12, double m13, double m14, double m21, double m22, double m23, double m24, double m31, double m32, double m33, double m34, double m41, double m42, double m43, double m44)
+  static Matrix4x4F64 Identity { get; }
+  bool IsFinite { get; }
+  bool IsIdentity { get; }
+  double M11 { get; }
+  double M12 { get; }
+  double M13 { get; }
+  double M14 { get; }
+  double M21 { get; }
+  double M22 { get; }
+  double M23 { get; }
+  double M24 { get; }
+  double M31 { get; }
+  double M32 { get; }
+  double M33 { get; }
+  double M34 { get; }
+  double M41 { get; }
+  double M42 { get; }
+  double M43 { get; }
+  double M44 { get; }
+  static Matrix4x4F64 CreatePerspective(double distance)
+  static Matrix4x4F64 CreatePerspective(double distance, PointF64 origin)
+  static Matrix4x4F64 CreateRotation(double axisX, double axisY, double axisZ, double radians)
+  static Matrix4x4F64 CreateRotationX(double radians)
+  static Matrix4x4F64 CreateRotationY(double radians)
+  static Matrix4x4F64 CreateRotationZ(double radians)
+  static Matrix4x4F64 CreateScale(double x, double y, double z)
+  static Matrix4x4F64 CreateTranslation(double x, double y, double z)
+  bool Equals(Matrix4x4F64 other)
+  static Matrix4x4F64 Parse(ReadOnlySpan<char> s)
+  static Matrix4x4F64 Parse(string s)
+  string ToString(string? format, IFormatProvider? formatProvider)
+  (double X, double Y, double Z, double W) Transform(PointF64 point)
+  (double X, double Y, double Z, double W) Transform(double x, double y, double z)
+  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+  bool TryInvert(out Matrix4x4F64 result)
+  static bool TryParse(ReadOnlySpan<char> s, out Matrix4x4F64 result)
+  static bool operator ==(in Matrix4x4F64 left, in Matrix4x4F64 right)
+  static explicit operator Matrix4x4(in Matrix4x4F64 value)
+  static explicit operator Matrix4x4F64(in Matrix4x4 value)
+  static implicit operator Matrix4x4F64(in Matrix3x2F64 value)
+  static bool operator !=(in Matrix4x4F64 left, in Matrix4x4F64 right)
+  static Matrix4x4F64 operator *(in Matrix4x4F64 left, in Matrix4x4F64 right)
+
+readonly struct MatrixPartsF64 : IEquatable<MatrixPartsF64>, ISpanFormattable, ISpanParsable<MatrixPartsF64>
+  MatrixPartsF64(SizeF64 scale, double rotation, SizeF64 translation)
+  MatrixPartsF64(SizeF64 scale, double skew, double rotation, SizeF64 translation)
+  static MatrixPartsF64 Identity { get; }
+  double Rotation { get; init; }
+  SizeF64 Scale { get; init; }
+  double Skew { get; init; }
+  SizeF64 Translation { get; init; }
+  bool Equals(MatrixPartsF64 other)
+  static MatrixPartsF64 Lerp(in MatrixPartsF64 from, in MatrixPartsF64 to, double amount)
+  MatrixPartsF64 NearestTo(in MatrixPartsF64 other)
+  static MatrixPartsF64 Parse(ReadOnlySpan<char> s)
+  static MatrixPartsF64 Parse(string s)
+  Matrix3x2F64 ToMatrix()
+  string ToString(string? format, IFormatProvider? formatProvider)
+  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+  static bool TryParse(ReadOnlySpan<char> s, out MatrixPartsF64 result)
+  static bool operator ==(in MatrixPartsF64 left, in MatrixPartsF64 right)
+  static bool operator !=(in MatrixPartsF64 left, in MatrixPartsF64 right)
+
+sealed class PathBuilder : ILineSink
+  PathBuilder()
+  PointF64 CurrentPoint { get; }
+  bool IsEmpty { get; }
+  PathBuilder AddEllipse(RectF64 bounds)
+  [OverloadResolutionPriority(1)] PathBuilder AddGlyphs(GlyphRun glyphs)
+  PathBuilder AddGlyphs(GlyphSpan glyphs)
+  PathBuilder AddPath(GeometryPath path)
+  PathBuilder AddPath(GeometryPath path, in Matrix3x2F64 transform)
+  PathBuilder AddPolygon(params ReadOnlySpan<PointF64> points)
+  PathBuilder AddRect(RectF64 rect)
+  PathBuilder AddRoundedRect(in RoundedRectF64 roundedRect)
+  PathBuilder ArcAround(PointF64 center, SizeF64 radius, double rotation, double startAngle, double sweepAngle)
+  PathBuilder ArcAround(PointF64 center, double radius, double startAngle, double sweepAngle)
+  PathBuilder ArcTo(SizeF64 radius, double rotation, ArcSize arcSize, SweepDirection direction, PointF64 end)
+  GeometryPath Build()
+  PathBuilder Clear()
+  PathBuilder Close()
+  PathBuilder CubicTo(PointF64 control1, PointF64 control2, PointF64 end)
+  PathBuilder LineTo(PointF64 point)
+  PathBuilder LinesTo(params ReadOnlySpan<PointF64> points)
+  PathBuilder MoveTo(PointF64 point)
+  PathBuilder QuadraticTo(PointF64 control, PointF64 end)
+
+static class PathFlattener
+  static double DefaultTolerance { get; }
+  static void Flatten<TSink>(GeometryPath path, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
+  static void Flatten<TSink>(GeometryPath path, in Matrix3x2F64 transform, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
+  static void Flatten<TSink>(PathBuilder builder, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
+  static void Flatten<TSink>(PathBuilder builder, in Matrix3x2F64 transform, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
+
+sealed class PathMeasure
+  PathMeasure(GeometryPath path)
+  double Length { get; }
+  GeometryPath Path { get; }
+  GeometryPath GetPart(double start, double end)
+  bool TryGetPoint(double distance, out PointF64 point, out SizeF64 direction)
+
+enum PathShape { General, Line, Rectangle, RoundedRectangle, Ellipse }
+
+static class PathStroker
+  static GeometryPath Stroke(GeometryPath path, in Stroke stroke, in Matrix3x2F64 transform, double tolerance)
+  static void Stroke<TSink>(GeometryPath path, in Stroke stroke, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
+  static void Stroke<TSink>(GeometryPath path, in Stroke stroke, in Matrix3x2F64 transform, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
+  static void Stroke<TSink>(PathBuilder builder, in Stroke stroke, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
+  static void Stroke<TSink>(PathBuilder builder, in Stroke stroke, in Matrix3x2F64 transform, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
+
+enum PathVerb : byte { Move, Line, Quadratic, Cubic, Close }
+
+readonly struct Point32 : IEquatable<Point32>, ISpanFormattable, ISpanParsable<Point32>
+  Point32(int x, int y)
+  int X { get; }
+  int Y { get; }
+  static Point32 Zero { get; }
+  void Deconstruct(out int x, out int y)
+  bool Equals(Point32 other)
+  static Point32 Max(Point32 left, Point32 right)
+  static Point32 Min(Point32 left, Point32 right)
+  static Point32 Parse(ReadOnlySpan<char> s)
+  static Point32 Parse(string s)
+  string ToString(string? format, IFormatProvider? formatProvider)
+  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+  static bool TryParse(ReadOnlySpan<char> s, out Point32 result)
+  static Point32 operator +(Point32 left, Size32 right)
+  static bool operator ==(Point32 left, Point32 right)
+  static explicit operator PointF32(Point32 value)
+  static explicit operator Size32(Point32 value)
+  static implicit operator PointF64(Point32 value)
+  static bool operator !=(Point32 left, Point32 right)
+  static Point32 operator *(Point32 left, int right)
+  static Size32 operator -(Point32 left, Point32 right)
+  static Point32 operator -(Point32 left, Size32 right)
+
+readonly struct PointF32 : IEquatable<PointF32>, ISpanFormattable, ISpanParsable<PointF32>
+  PointF32(float x, float y)
+  bool IsFinite { get; }
+  float X { get; }
+  float Y { get; }
+  static PointF32 Zero { get; }
+  void Deconstruct(out float x, out float y)
+  static float Distance(PointF32 left, PointF32 right)
+  bool Equals(PointF32 other)
+  static PointF32 Lerp(PointF32 from, PointF32 to, float amount)
+  static PointF32 Max(PointF32 left, PointF32 right)
+  static PointF32 Min(PointF32 left, PointF32 right)
+  static PointF32 Parse(ReadOnlySpan<char> s)
+  static PointF32 Parse(string s)
+  string ToString(string? format, IFormatProvider? formatProvider)
+  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+  static bool TryParse(ReadOnlySpan<char> s, out PointF32 result)
+  static PointF32 operator +(PointF32 left, SizeF32 right)
+  static PointF32 operator /(PointF32 left, float right)
+  static bool operator ==(PointF32 left, PointF32 right)
+  static explicit operator Point32(PointF32 value)
+  static explicit operator PointF32(Vector2 value)
+  static explicit operator SizeF32(PointF32 value)
+  static explicit operator Vector2(PointF32 value)
+  static implicit operator PointF64(PointF32 value)
+  static bool operator !=(PointF32 left, PointF32 right)
+  static PointF32 operator *(PointF32 left, float right)
+  static SizeF32 operator -(PointF32 left, PointF32 right)
+  static PointF32 operator -(PointF32 left, SizeF32 right)
+
+readonly struct PointF64 : IEquatable<PointF64>, ISpanFormattable, ISpanParsable<PointF64>
+  PointF64(double x, double y)
+  bool IsFinite { get; }
+  double X { get; }
+  double Y { get; }
+  static PointF64 Zero { get; }
+  void Deconstruct(out double x, out double y)
+  static double Distance(PointF64 left, PointF64 right)
+  bool Equals(PointF64 other)
+  static PointF64 Lerp(PointF64 from, PointF64 to, double amount)
+  static PointF64 Max(PointF64 left, PointF64 right)
+  static PointF64 Min(PointF64 left, PointF64 right)
+  static PointF64 Parse(ReadOnlySpan<char> s)
+  static PointF64 Parse(string s)
+  string ToString(string? format, IFormatProvider? formatProvider)
+  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+  static bool TryParse(ReadOnlySpan<char> s, out PointF64 result)
+  static PointF64 operator +(PointF64 left, SizeF64 right)
+  static PointF64 operator /(PointF64 left, double right)
+  static bool operator ==(PointF64 left, PointF64 right)
+  static explicit operator Point32(PointF64 value)
+  static explicit operator PointF32(PointF64 value)
+  static explicit operator SizeF64(PointF64 value)
+  static bool operator !=(PointF64 left, PointF64 right)
+  static PointF64 operator *(PointF64 left, double right)
+  static SizeF64 operator -(PointF64 left, PointF64 right)
+  static PointF64 operator -(PointF64 left, SizeF64 right)
+
+readonly struct Rect32 : IEquatable<Rect32>, ISpanFormattable, ISpanParsable<Rect32>
+  Rect32(Point32 topLeft, Point32 bottomRight)
+  Rect32(Point32 topLeft, Size32 size)
+  Rect32(int left, int top, int right, int bottom)
+  int Bottom { get; }
+  Point32 BottomLeft { get; }
+  Point32 BottomRight { get; }
+  static Rect32 Empty { get; }
+  int Height { get; }
+  bool IsEmpty { get; }
+  int Left { get; }
+  int Right { get; }
+  Size32 Size { get; }
+  int Top { get; }
+  Point32 TopLeft { get; }
+  Point32 TopRight { get; }
+  int Width { get; }
+  bool Contains(Point32 point)
+  bool Contains(Rect32 other)
+  Rect32 Deflate(int amount)
+  bool Equals(Rect32 other)
+  static Rect32 FromPoints(Point32 first, Point32 second)
+  static Rect32 FromSize(int left, int top, int width, int height)
+  Rect32 Inflate(int amount)
+  static Rect32 Intersect(Rect32 left, Rect32 right)
+  bool IntersectsWith(Rect32 other)
+  Rect32 Offset(Size32 offset)
+  static Rect32 Parse(ReadOnlySpan<char> s)
+  static Rect32 Parse(string s)
+  string ToString(string? format, IFormatProvider? formatProvider)
+  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+  static bool TryParse(ReadOnlySpan<char> s, out Rect32 result)
+  static Rect32 Union(Rect32 left, Rect32 right)
+  static bool operator ==(Rect32 left, Rect32 right)
+  static explicit operator RectF32(Rect32 value)
+  static implicit operator RectF64(Rect32 value)
+  static bool operator !=(Rect32 left, Rect32 right)
+
+readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanParsable<RectF32>
+  RectF32(PointF32 topLeft, PointF32 bottomRight)
+  RectF32(PointF32 topLeft, SizeF32 size)
+  RectF32(float left, float top, float right, float bottom)
+  float Bottom { get; }
+  PointF32 BottomLeft { get; }
+  PointF32 BottomRight { get; }
+  PointF32 Center { get; }
+  static RectF32 Empty { get; }
+  float Height { get; }
+  bool IsEmpty { get; }
+  bool IsFinite { get; }
+  float Left { get; }
+  float Right { get; }
+  SizeF32 Size { get; }
+  float Top { get; }
+  PointF32 TopLeft { get; }
+  PointF32 TopRight { get; }
+  float Width { get; }
+  bool Contains(PointF32 point)
+  bool Contains(RectF32 other)
+  RectF32 Deflate(float amount)
+  bool Equals(RectF32 other)
+  static RectF32 FromPoints(PointF32 first, PointF32 second)
+  static RectF32 FromSize(float left, float top, float width, float height)
+  RectF32 Inflate(float amount)
+  static RectF32 Intersect(RectF32 left, RectF32 right)
+  bool IntersectsWith(RectF32 other)
+  static RectF32 Lerp(RectF32 from, RectF32 to, float amount)
+  RectF32 Offset(SizeF32 offset)
+  static RectF32 Parse(ReadOnlySpan<char> s)
+  static RectF32 Parse(string s)
+  Rect32 RoundOut()
+  string ToString(string? format, IFormatProvider? formatProvider)
+  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+  static bool TryParse(ReadOnlySpan<char> s, out RectF32 result)
+  static RectF32 Union(RectF32 left, RectF32 right)
+  static RectF32 operator /(RectF32 left, float right)
+  static bool operator ==(RectF32 left, RectF32 right)
+  static explicit operator Rect32(RectF32 value)
+  static implicit operator RectF64(RectF32 value)
+  static bool operator !=(RectF32 left, RectF32 right)
+  static RectF32 operator *(RectF32 left, float right)
+
+readonly struct RectF64 : IEquatable<RectF64>, ISpanFormattable, ISpanParsable<RectF64>
+  RectF64(PointF64 topLeft, PointF64 bottomRight)
+  RectF64(PointF64 topLeft, SizeF64 size)
+  RectF64(double left, double top, double right, double bottom)
+  double Bottom { get; }
+  PointF64 BottomLeft { get; }
+  PointF64 BottomRight { get; }
+  PointF64 Center { get; }
+  static RectF64 Empty { get; }
+  double Height { get; }
+  bool IsEmpty { get; }
+  bool IsFinite { get; }
+  double Left { get; }
+  double Right { get; }
+  SizeF64 Size { get; }
+  double Top { get; }
+  PointF64 TopLeft { get; }
+  PointF64 TopRight { get; }
+  double Width { get; }
+  bool Contains(PointF64 point)
+  bool Contains(RectF64 other)
+  RectF64 Deflate(InsetsF64 insets)
+  RectF64 Deflate(double amount)
+  bool Equals(RectF64 other)
+  static RectF64 FromPoints(PointF64 first, PointF64 second)
+  static RectF64 FromPoints(ReadOnlySpan<PointF64> points)
+  static RectF64 FromSize(double left, double top, double width, double height)
+  RectF64 Inflate(InsetsF64 insets)
+  RectF64 Inflate(double amount)
+  static RectF64 Intersect(RectF64 left, RectF64 right)
+  bool IntersectsWith(RectF64 other)
+  static RectF64 Lerp(RectF64 from, RectF64 to, double amount)
+  RectF64 Offset(SizeF64 offset)
+  static RectF64 Parse(ReadOnlySpan<char> s)
+  static RectF64 Parse(string s)
+  Rect32 Round()
+  Rect32 RoundOut()
+  string ToString(string? format, IFormatProvider? formatProvider)
+  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+  static bool TryParse(ReadOnlySpan<char> s, out RectF64 result)
+  static RectF64 Union(RectF64 left, RectF64 right)
+  static RectF64 operator /(RectF64 left, double right)
+  static bool operator ==(RectF64 left, RectF64 right)
+  static explicit operator Rect32(RectF64 value)
+  static explicit operator RectF32(RectF64 value)
+  static bool operator !=(RectF64 left, RectF64 right)
+  static RectF64 operator *(RectF64 left, double right)
+
+readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormattable, ISpanParsable<RoundedRectF64>
+  RoundedRectF64(RectF64 rect, SizeF64 radius)
+  RoundedRectF64(RectF64 rect, SizeF64 topLeft, SizeF64 topRight, SizeF64 bottomRight, SizeF64 bottomLeft)
+  RoundedRectF64(RectF64 rect, double radius)
+  RoundedRectF64(RectF64 rect, double topLeft, double topRight, double bottomRight, double bottomLeft)
+  SizeF64 BottomLeftRadius { get; }
+  SizeF64 BottomRightRadius { get; }
+  bool HasUniformRadius { get; }
+  bool IsEmpty { get; }
+  bool IsFinite { get; }
+  bool IsRect { get; }
+  RectF64 Rect { get; }
+  SizeF64 TopLeftRadius { get; }
+  SizeF64 TopRightRadius { get; }
+  bool Contains(PointF64 point)
+  RoundedRectF64 Deflate(InsetsF64 insets)
+  RoundedRectF64 Deflate(double amount)
+  bool Equals(RoundedRectF64 other)
+  RoundedRectF64 Inflate(InsetsF64 insets)
+  RoundedRectF64 Inflate(double amount)
+  static RoundedRectF64 Lerp(in RoundedRectF64 from, in RoundedRectF64 to, double amount)
+  RoundedRectF64 Offset(SizeF64 offset)
+  static RoundedRectF64 Parse(ReadOnlySpan<char> s)
+  static RoundedRectF64 Parse(string s)
+  string ToString(string? format, IFormatProvider? formatProvider)
+  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+  static bool TryParse(ReadOnlySpan<char> s, out RoundedRectF64 result)
+  static bool operator ==(in RoundedRectF64 left, in RoundedRectF64 right)
+  static implicit operator RoundedRectF64(RectF64 rect)
+  static bool operator !=(in RoundedRectF64 left, in RoundedRectF64 right)
+
+readonly struct Size32 : IEquatable<Size32>, ISpanFormattable, ISpanParsable<Size32>
+  Size32(int width, int height)
+  int Height { get; }
+  bool IsEmpty { get; }
+  int Width { get; }
+  static Size32 Zero { get; }
+  void Deconstruct(out int width, out int height)
+  bool Equals(Size32 other)
+  static Size32 Max(Size32 left, Size32 right)
+  static Size32 Min(Size32 left, Size32 right)
+  static Size32 Parse(ReadOnlySpan<char> s)
+  static Size32 Parse(string s)
+  string ToString(string? format, IFormatProvider? formatProvider)
+  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+  static bool TryParse(ReadOnlySpan<char> s, out Size32 result)
+  static Size32 operator +(Size32 left, Size32 right)
+  static bool operator ==(Size32 left, Size32 right)
+  static explicit operator Point32(Size32 value)
+  static explicit operator SizeF32(Size32 value)
+  static implicit operator SizeF64(Size32 value)
+  static bool operator !=(Size32 left, Size32 right)
+  static Size32 operator *(Size32 left, int right)
+  static Size32 operator -(Size32 left, Size32 right)
+  static Size32 operator -(Size32 value)
+
+readonly struct SizeF32 : IEquatable<SizeF32>, ISpanFormattable, ISpanParsable<SizeF32>
+  SizeF32(float width, float height)
+  float Height { get; }
+  bool IsEmpty { get; }
+  bool IsFinite { get; }
+  float Length { get; }
+  float LengthSquared { get; }
+  float Width { get; }
+  static SizeF32 Zero { get; }
+  static float Cross(SizeF32 left, SizeF32 right)
+  void Deconstruct(out float width, out float height)
+  static float Dot(SizeF32 left, SizeF32 right)
+  bool Equals(SizeF32 other)
+  static SizeF32 Lerp(SizeF32 from, SizeF32 to, float amount)
+  static SizeF32 Max(SizeF32 left, SizeF32 right)
+  static SizeF32 Min(SizeF32 left, SizeF32 right)
+  static SizeF32 Parse(ReadOnlySpan<char> s)
+  static SizeF32 Parse(string s)
+  string ToString(string? format, IFormatProvider? formatProvider)
+  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+  static bool TryParse(ReadOnlySpan<char> s, out SizeF32 result)
+  static SizeF32 operator +(SizeF32 left, SizeF32 right)
+  static SizeF32 operator /(SizeF32 left, float right)
+  static bool operator ==(SizeF32 left, SizeF32 right)
+  static explicit operator PointF32(SizeF32 value)
+  static explicit operator Size32(SizeF32 value)
+  static explicit operator SizeF32(Vector2 value)
+  static explicit operator Vector2(SizeF32 value)
+  static implicit operator SizeF64(SizeF32 value)
+  static bool operator !=(SizeF32 left, SizeF32 right)
+  static SizeF32 operator *(SizeF32 left, float right)
+  static SizeF32 operator -(SizeF32 left, SizeF32 right)
+  static SizeF32 operator -(SizeF32 value)
+
+readonly struct SizeF64 : IEquatable<SizeF64>, ISpanFormattable, ISpanParsable<SizeF64>
+  SizeF64(double width, double height)
+  double Height { get; }
+  bool IsEmpty { get; }
+  bool IsFinite { get; }
+  double Length { get; }
+  double LengthSquared { get; }
+  double Width { get; }
+  static SizeF64 Zero { get; }
+  static double Cross(SizeF64 left, SizeF64 right)
+  void Deconstruct(out double width, out double height)
+  static double Dot(SizeF64 left, SizeF64 right)
+  bool Equals(SizeF64 other)
+  static SizeF64 Lerp(SizeF64 from, SizeF64 to, double amount)
+  static SizeF64 Max(SizeF64 left, SizeF64 right)
+  static SizeF64 Min(SizeF64 left, SizeF64 right)
+  static SizeF64 Parse(ReadOnlySpan<char> s)
+  static SizeF64 Parse(string s)
+  string ToString(string? format, IFormatProvider? formatProvider)
+  bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+  static bool TryParse(ReadOnlySpan<char> s, out SizeF64 result)
+  static SizeF64 operator +(SizeF64 left, SizeF64 right)
+  static SizeF64 operator /(SizeF64 left, double right)
+  static bool operator ==(SizeF64 left, SizeF64 right)
+  static explicit operator PointF64(SizeF64 value)
+  static explicit operator Size32(SizeF64 value)
+  static explicit operator SizeF32(SizeF64 value)
+  static bool operator !=(SizeF64 left, SizeF64 right)
+  static SizeF64 operator *(SizeF64 left, double right)
+  static SizeF64 operator -(SizeF64 left, SizeF64 right)
+  static SizeF64 operator -(SizeF64 value)
+
+readonly struct Stroke : IEquatable<Stroke>
+  Stroke(double width)
+  LineCap Cap { get; init; }
+  double DashOffset { get; init; }
+  ReadOnlySpan<double> Dashes { get; init; }
+  LineJoin Join { get; init; }
+  double MiterLimit { get; init; }
+  double Width { get; init; }
+  bool Equals(Stroke other)
+  static bool operator ==(in Stroke left, in Stroke right)
+  static bool operator !=(in Stroke left, in Stroke right)
+
+enum SweepDirection : byte { Counterclockwise, Clockwise }
+
+readonly record struct TextRange(int Start, int End)
+  int Length { get; }
+  bool Contains(int index)
+  TextRange Normalize()

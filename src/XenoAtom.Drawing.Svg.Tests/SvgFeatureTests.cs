@@ -76,7 +76,7 @@ public sealed class SvgFeatureTests
         {
             "underline" => (metrics.UnderlinePosition, metrics.UnderlineThickness),
             "overline" => (-metrics.Ascent, metrics.UnderlineThickness),
-            _ => (-metrics.StrikeoutPosition, metrics.StrikeoutThickness),
+            _ => (-metrics.StrikethroughPosition, metrics.StrikethroughThickness),
         };
 
         // The line has the paint of the element that asks for it, and goes through all elements in it

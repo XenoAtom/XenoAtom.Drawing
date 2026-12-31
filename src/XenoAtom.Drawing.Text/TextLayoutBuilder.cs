@@ -150,11 +150,20 @@ public sealed class TextLayoutBuilder : IDisposable
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">Nothing was added, so that there is no font.</exception>
     /// <exception cref="ObjectDisposedException">The builder is disposed.</exception>
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)] // So Build(new() { ... }) picks TextLayoutOptions
     public TextLayout Build(TextLayoutOptions options)
     {
         Analyze(options);
         return _composer.Compose(options);
     }
+
+    /// <summary>Fills a layout that already exists using <see cref="TextLayoutOptions.Default"/>. The text of the builder stays.</summary>
+    /// <inheritdoc cref="Build(TextLayoutOptions, ReusableTextLayout)" path="/remarks" />
+    /// <param name="layout">The layout to fill. What was in it is gone. Pictures and recorders in which it was drawn have a copy and do not change.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="layout"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">Nothing was added, so that there is no font.</exception>
+    /// <exception cref="ObjectDisposedException">The builder is disposed.</exception>
+    public void Build(ReusableTextLayout layout) => Build(TextLayoutOptions.Default, layout);
 
     /// <summary>Fills a layout that already exists, such as for a label whose text changes. The text of the builder stays.</summary>
     /// <remarks>

@@ -149,6 +149,14 @@ public sealed class SvgPicture
         return data.Length > options.MaxLength ? throw CreateTooLong(options) : Read(Decode(data), options);
     }
 
+    /// <summary>Reads the text of an SVG file with <see cref="SvgOptions.Default"/>, if it is one.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="picture">The picture, or <see langword="null"/>.</param>
+    /// <param name="error">What is wrong, for a person, or <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> if there is a picture.</returns>
+    public static bool TryParse(ReadOnlySpan<char> text, [NotNullWhen(true)] out SvgPicture? picture, [NotNullWhen(false)] out string? error)
+        => TryParse(text, SvgOptions.Default, out picture, out error);
+
     /// <summary>Reads the text of an SVG file, if it is one.</summary>
     /// <param name="text">The text.</param>
     /// <param name="options">The fonts, the color, the images of other files, and the limits.</param>
@@ -168,6 +176,14 @@ public sealed class SvgPicture
         }
         return picture is not null;
     }
+
+    /// <summary>Reads the bytes of an SVG file with <see cref="SvgOptions.Default"/>, if it is one.</summary>
+    /// <param name="data">The bytes, in UTF-8, UTF-16 or Latin 1. Bytes that are no character become <c>U+FFFD</c>.</param>
+    /// <param name="picture">The picture, or <see langword="null"/>.</param>
+    /// <param name="error">What is wrong, for a person, or <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> if there is a picture.</returns>
+    public static bool TryParse(ReadOnlySpan<byte> data, [NotNullWhen(true)] out SvgPicture? picture, [NotNullWhen(false)] out string? error)
+        => TryParse(data, SvgOptions.Default, out picture, out error);
 
     /// <summary>Reads the bytes of an SVG file, if it is one.</summary>
     /// <param name="data">The bytes, in UTF-8, UTF-16 or Latin 1. Bytes that are no character become <c>U+FFFD</c>.</param>

@@ -14,12 +14,13 @@ public sealed partial class VulkanRenderer
 
     /// <summary>Creates the pipelines that a picture needs, on another thread, so that the first frame with it does not wait for them.</summary>
     /// <param name="picture">The picture. All in it counts: layers with their filters and blend modes, planes, pictures, videos, and what its image slots show now.</param>
+    /// <param name="cancellationToken">Stops preparing remaining pipelines. A pipeline already being created finishes first.</param>
     /// <returns>A task that ends when all is there. It has the exception if something cannot be created.</returns>
     /// <remarks>
     /// <para>
     /// The next frame should have a target with the same format and the same options as the last one, because the pipelines are the ones for these. The last frame can
     /// also be one that a <see cref="DrawingSurface"/> has drawn. A program that draws into targets of several kinds gives the next one to
-    /// <see cref="PrepareAsync(Picture, OutputDescription, in RenderOptions)"/>.
+    /// <see cref="PrepareAsync(Picture, OutputDescription, in RenderOptions, CancellationToken)"/>.
     /// </para>
     /// <para>
     /// Before the first frame, nothing is known of the target. This method then only prepares the layers and the filters, in linear light, for a target with numbers
@@ -37,24 +38,28 @@ public sealed partial class VulkanRenderer
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
     /// <exception cref="ObjectDisposedException">The renderer is disposed.</exception>
-    public Task PrepareAsync(Picture picture)
-        => _lastTarget is { } last ? PrepareAsync(picture, last.Output, last.Options, last.Surface) : PrepareAsync(picture, null, default, surface: null);
+    /// <exception cref="OperationCanceledException">Cancellation was requested.</exception>
+    public Task PrepareAsync(Picture picture, CancellationToken cancellationToken = default)
+        => _lastTarget is { } last ? PrepareAsync(picture, last.Output, last.Options, last.Surface, cancellationToken) : PrepareAsync(picture, null, default, surface: null, cancellationToken);
 
     /// <summary>Creates the pipelines that a picture needs in a target, on another thread, so that the first frame does not wait for them.</summary>
-    /// <param name="picture">The picture, as for <see cref="PrepareAsync(Picture)"/>, whose remarks count here too.</param>
+    /// <param name="picture">The picture, as for <see cref="PrepareAsync(Picture, CancellationToken)"/>, whose remarks count here too.</param>
     /// <param name="target">The target of the frame: <see cref="Framebuffer.OutputDescription"/>, or that of a swapchain.</param>
     /// <param name="options">The options of the frame.</param>
+    /// <param name="cancellationToken">Stops preparing remaining pipelines. A pipeline already being created finishes first.</param>
     /// <returns>A task that ends when all is there. It has the exception if something cannot be created.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
     /// <exception cref="ArgumentException">A frame cannot have this target, or not with these options.</exception>
     /// <exception cref="ObjectDisposedException">The renderer is disposed.</exception>
-    public Task PrepareAsync(Picture picture, OutputDescription target, in RenderOptions options)
-        => PrepareAsync(picture, target, options, surface: null);
+    /// <exception cref="OperationCanceledException">Cancellation was requested.</exception>
+    public Task PrepareAsync(Picture picture, OutputDescription target, in RenderOptions options, CancellationToken cancellationToken = default)
+        => PrepareAsync(picture, target, options, surface: null, cancellationToken);
 
-    private Task PrepareAsync(Picture picture, OutputDescription? target, in RenderOptions options, SurfaceOptions? surface)
+    private Task PrepareAsync(Picture picture, OutputDescription? target, in RenderOptions options, SurfaceOptions? surface, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(picture);
         ObjectDisposedException.ThrowIf(_isDisposed, this);
+        cancellationToken.ThrowIfCancellationRequested();
         var hasModes = (picture.Content.Effects & PictureEffects.Blends) != 0;
         TargetPlan? knownPlan = target is { } wanted ? GetPlan(wanted, options, hasModes, surface, nameof(target)) : null;
         var finder = new PipelineFinder(_slots);
@@ -158,9 +163,10 @@ public sealed partial class VulkanRenderer
         {
             foreach (var create in missing)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 create();
             }
-        });
+        }, cancellationToken);
 
         void AddConversion(OutputDescription? target, bool hasBackground)
         {

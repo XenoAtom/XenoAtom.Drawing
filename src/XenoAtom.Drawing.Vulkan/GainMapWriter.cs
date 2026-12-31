@@ -102,7 +102,7 @@ internal struct GpuRollOffJob
     public uint Flags;
 }
 
-/// <summary>Compute pipeline for either <c>GainMap.comp</c> or <c>RollOff.comp</c>, created lazily or by <see cref="VulkanRenderer.PrepareAsync(Picture)"/>.</summary>
+/// <summary>Compute pipeline for either <c>GainMap.comp</c> or <c>RollOff.comp</c>, created lazily or by <see cref="VulkanRenderer.PrepareAsync(Picture, CancellationToken)"/>.</summary>
 internal sealed class GainMapPipelines : IDisposable
 {
     private readonly OwnedObjects _objects = new();

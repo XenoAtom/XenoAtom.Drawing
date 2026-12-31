@@ -1170,7 +1170,7 @@ internal sealed class LineComposer(ContentAnalysis analysis)
         }
         if ((style.Style.Decorations & TextDecorations.Strikethrough) != 0)
         {
-            Add(baseline - metrics.StrikeoutPosition, metrics.StrikeoutThickness);
+            Add(baseline - metrics.StrikethroughPosition, metrics.StrikethroughThickness);
         }
 
         void Add(double top, double thickness) => _decorations.Add(new TextDecorationLine(

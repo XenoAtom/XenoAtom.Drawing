@@ -1,0 +1,44 @@
+// What others can use of XenoAtom.Drawing.Svg
+//
+// doc/development.md, "The public API", says how this file is written. A test compares it with the code.
+//
+// record A(...)  The parameters are properties too, and the members that the compiler writes are there.
+// Not here:      what is public without the word "public", and an override that changes nothing for a caller.
+
+namespace XenoAtom.Drawing.Svg
+
+readonly record struct SvgOmission(string Feature, int Line)
+
+sealed class SvgOptions
+  SvgOptions()
+  Color CurrentColor { get; init; }
+  static SvgOptions Default { get; }
+  FontCollection Fonts { get; init; }
+  Func<string, ImageSource?>? LoadImage { get; init; }
+  int MaxElements { get; init; }
+  long MaxImageBytes { get; init; }
+  int MaxLength { get; init; }
+  double PatternScale { get; init; }
+
+sealed class SvgPicture // only the library creates one
+  ReadOnlySpan<SvgOmission> Omissions { get; }
+  Picture Picture { get; }
+  SizeF64 Size { get; }
+  RectF64? ViewBox { get; }
+  static SvgPicture Load(Stream stream)
+  static SvgPicture Load(Stream stream, SvgOptions options)
+  static SvgPicture Load(string path)
+  static SvgPicture Load(string path, SvgOptions options)
+  static SvgPicture Parse(ReadOnlySpan<byte> data)
+  static SvgPicture Parse(ReadOnlySpan<byte> data, SvgOptions options)
+  static SvgPicture Parse(ReadOnlySpan<char> text)
+  static SvgPicture Parse(ReadOnlySpan<char> text, SvgOptions options)
+  static bool TryParse(ReadOnlySpan<byte> data, SvgOptions options, [NotNullWhen(true)] out SvgPicture? picture, [NotNullWhen(false)] out string? error)
+  static bool TryParse(ReadOnlySpan<byte> data, [NotNullWhen(true)] out SvgPicture? picture, [NotNullWhen(false)] out string? error)
+  static bool TryParse(ReadOnlySpan<char> text, SvgOptions options, [NotNullWhen(true)] out SvgPicture? picture, [NotNullWhen(false)] out string? error)
+  static bool TryParse(ReadOnlySpan<char> text, [NotNullWhen(true)] out SvgPicture? picture, [NotNullWhen(false)] out string? error)
+
+// Types of other packages in this API
+//   XenoAtom.Drawing: ImageSource, Picture
+//   XenoAtom.Drawing.Primitives: Color, RectF64, SizeF64
+//   XenoAtom.Drawing.Text: FontCollection

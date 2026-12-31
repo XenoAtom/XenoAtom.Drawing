@@ -245,6 +245,17 @@ public sealed class GainMapImage : ImageSource
         return JpegGainMap.Decode(data, options, cancellationToken);
     }
 
+    /// <summary>Decodes an image with a gain map from memory as <see cref="BitmapFormat.Rgba8Srgb"/> without throwing on bad or oversized files.</summary>
+    /// <param name="data">The whole file.</param>
+    /// <param name="image">The decoded image when the method returns <see langword="true"/>, or <see langword="null"/> on failure.</param>
+    /// <param name="error">The reason decoding failed, or <see langword="null"/> when the method returns <see langword="true"/>.</param>
+    /// <param name="cancellationToken">Stops the work.</param>
+    /// <returns><see langword="true"/> if the image was decoded; <see langword="false"/> if the file has no gain map, is damaged, is not supported, or exceeds the limits.</returns>
+    /// <remarks>A file that cannot be decoded still costs an exception internally. Cancellation still throws.</remarks>
+    /// <exception cref="OperationCanceledException">The work was stopped.</exception>
+    public static bool TryDecode(ReadOnlySpan<byte> data, [NotNullWhen(true)] out GainMapImage? image, [NotNullWhen(false)] out BitmapDecodeError? error, CancellationToken cancellationToken = default)
+        => TryDecode(data, BitmapDecodeOptions.Default, out image, out error, cancellationToken);
+
     /// <summary>Decodes an image with a gain map from memory without throwing on bad or oversized files.</summary>
     /// <param name="data">The whole file.</param>
     /// <param name="options">The format of <see cref="Base"/>, orientation handling, and limits shared by both images.</param>

@@ -46,8 +46,8 @@ public sealed class FontTests
         Assert.AreEqual(714, metrics.CapHeight, 1e-9);
         Assert.AreEqual(100, metrics.UnderlinePosition, 1e-9);
         Assert.AreEqual(50, metrics.UnderlineThickness, 1e-9);
-        Assert.AreEqual(322, metrics.StrikeoutPosition, 1e-9);
-        Assert.AreEqual(50, metrics.StrikeoutThickness, 1e-9);
+        Assert.AreEqual(322, metrics.StrikethroughPosition, 1e-9);
+        Assert.AreEqual(50, metrics.StrikethroughThickness, 1e-9);
         Assert.AreEqual((600, 75, 600, 350), (metrics.SubscriptSize, metrics.SubscriptPosition, metrics.SuperscriptSize, metrics.SuperscriptPosition));
 
         Assert.AreEqual(5.36, new Font(s_latin, 10).Metrics.XHeight, 1e-9);

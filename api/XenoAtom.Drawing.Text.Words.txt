@@ -1,0 +1,15 @@
+// What others can use of XenoAtom.Drawing.Text.Words
+//
+// doc/development.md, "The public API", says how this file is written. A test compares it with the code.
+//
+// record A(...)  The parameters are properties too, and the members that the compiler writes are there.
+// Not here:      what is public without the word "public", and an override that changes nothing for a caller.
+
+namespace XenoAtom.Drawing.Text.Words
+
+sealed class DictionaryWordSegmenter : IWordSegmenter // only the library creates one
+  static DictionaryWordSegmenter Shared { get; }
+  bool TryFindWords(ReadOnlySpan<char> text, UnicodeScript script, string? language, Span<bool> isWordStart)
+
+// Types of other packages in this API
+//   XenoAtom.Drawing.Text: IWordSegmenter, UnicodeScript

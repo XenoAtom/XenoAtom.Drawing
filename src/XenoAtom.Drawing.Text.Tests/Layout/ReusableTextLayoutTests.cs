@@ -325,6 +325,22 @@ public sealed class ReusableTextLayoutTests
     }
 
     [TestMethod]
+    public void Build_DefaultOptionsOverload_MatchesDefaultBuild()
+    {
+        using var builder = new TextLayoutBuilder(s_fonts);
+        var layout = new ReusableTextLayout();
+        var expected = builder.Append("Hello world", s_latin).Build();
+        builder.Build(layout);
+        AssertSame(expected, layout, "Build(ReusableTextLayout)");
+
+        Assert.AreEqual(new OpenTypeTag("wght"), OpenTypeTag.Parse("wght".AsSpan()));
+        Assert.ThrowsExactly<ArgumentException>(() => OpenTypeTag.Parse("".AsSpan()));
+        Assert.IsFalse(FontFace.TryLoad(ReadOnlyMemory<byte>.Empty, out _));
+        Assert.IsFalse(FontFace.TryLoad(ReadOnlyMemory<byte>.Empty, 0, out _));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => FontFace.TryLoad(ReadOnlyMemory<byte>.Empty, -1, out _));
+    }
+
+    [TestMethod]
     public void ATargetThatOnlyKnowsRuns_GetsRunsOfItsOwn()
     {
         using var builder = new TextLayoutBuilder(s_fonts);

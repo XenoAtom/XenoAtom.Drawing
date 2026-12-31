@@ -29,6 +29,19 @@ public readonly struct OpenTypeTag : IEquatable<OpenTypeTag>
     /// <summary>Gets the tag as OpenType stores it: the first character is the highest byte.</summary>
     public uint Value { get; }
 
+    /// <summary>Reads a tag from a span of characters.</summary>
+    /// <param name="text">One to four printable characters of ASCII. A shorter text is filled with spaces. Upper and lower case differ.</param>
+    /// <returns>The tag.</returns>
+    /// <exception cref="ArgumentException"><paramref name="text"/> is empty, longer than four characters, or has other characters.</exception>
+    public static OpenTypeTag Parse(ReadOnlySpan<char> text)
+    {
+        if (!TryParse(text, out var tag))
+        {
+            throw new ArgumentException($"'{text}' is not a tag of OpenType: it needs one to four printable characters of ASCII.", nameof(text));
+        }
+        return tag;
+    }
+
     /// <summary>Reads a tag.</summary>
     /// <param name="text">One to four printable characters of ASCII. A shorter text is filled with spaces.</param>
     /// <param name="tag">The tag, or the default value when the text is none.</param>

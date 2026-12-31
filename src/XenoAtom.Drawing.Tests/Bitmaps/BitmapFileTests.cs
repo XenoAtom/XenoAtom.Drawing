@@ -259,6 +259,19 @@ public sealed class BitmapFileTests
         Assert.IsNull(BitmapCodecs.FindEncoder("png"));
         Assert.ThrowsExactly<NotSupportedException>(() => ((IBitmapCodec)codec).Encode(s_bitmap, null, new ArrayBufferWriter<byte>(), default));
         Assert.ThrowsExactly<ArgumentNullException>(() => BitmapCodecs.Register(null!));
+
+        // Default-options TryDecode overloads
+        var encodedPng = s_bitmap.Encode(PngEncodeOptions.Default);
+        Assert.IsTrue(Bitmap.TryDecode(encodedPng, out var decodedBitmap, out var decodeError));
+        Assert.IsNull(decodeError);
+        Assert.AreEqual(s_bitmap.Size, decodedBitmap.Size);
+        Assert.IsFalse(Bitmap.TryDecode("not an image"u8, out var missingBitmap, out var missingError));
+        Assert.IsNull(missingBitmap);
+        Assert.AreEqual(BitmapDecodeError.UnknownFormat, missingError);
+
+        Assert.IsFalse(GainMapImage.TryDecode(encodedPng, out var missingGainMap, out var gainMapError));
+        Assert.IsNull(missingGainMap);
+        Assert.AreEqual(BitmapDecodeError.Unsupported, gainMapError);
     }
 
     /// <summary>A format with a width, a height and gray pixels.</summary>
