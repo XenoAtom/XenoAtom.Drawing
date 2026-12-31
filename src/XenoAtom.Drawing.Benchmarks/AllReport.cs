@@ -40,7 +40,7 @@ internal sealed partial class AllReport
         [
             .. environment,
             $"{RuntimeInformation.FrameworkDescription}, SkiaSharp {GetVersion(typeof(SKCanvas)).Version}, XenoAtom.Graphics {GetVersion(typeof(GraphicsDevice)).Version}",
-            OperatingSystem.IsMacOS() ? "Skia: on Metal, without the driver for Vulkan that ours needs" : "Skia: on Vulkan, with the device and the queue of ours",
+            OperatingSystem.IsMacOS() ? "Skia: on Metal, as the rows of ours with this word. The others of ours go through the driver for Vulkan" : "Skia: on Vulkan, with the device and the queue of ours",
             $"Commit: {GetVersion(typeof(AllReport)).Commit}",
         ];
     }

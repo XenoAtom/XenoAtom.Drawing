@@ -7,7 +7,7 @@ internal abstract class SceneRenderer : IDisposable
 {
     /// <summary>Gets all renderers, ours first. Everything that compares renderers takes them from here.</summary>
     public static IReadOnlyList<(string Name, Func<GraphicsDevice, SceneRenderer> Create)> All { get; } =
-        [CreateOurs(hasDepth: true), CreateOurs(hasDepth: false), CreateOurs(hasDepth: true, BlendSpace.EncodedSrgb), CreateSkia(samples: 0), CreateSkia(samples: 4), CreateSkia(samples: 1)];
+        [CreateOurs(hasDepth: true), CreateOurs(hasDepth: false), CreateOurs(hasDepth: true, BlendSpace.EncodedSrgb), .. CreateOursForMetal(), CreateSkia(samples: 0), CreateSkia(samples: 4), CreateSkia(samples: 1)];
 
     public abstract string Name { get; }
 
@@ -88,6 +88,20 @@ internal abstract class SceneRenderer : IDisposable
 
     private static (string, Func<GraphicsDevice, SceneRenderer>) CreateOurs(bool hasDepth, BlendSpace blendSpace = BlendSpace.Linear)
         => (VulkanSceneRenderer.GetName(hasDepth, blendSpace), device => new VulkanSceneRenderer(device, hasDepth, blendSpace));
+
+    private static IEnumerable<(string, Func<GraphicsDevice, SceneRenderer>)> CreateOursForMetal()
+    {
+        if (MetalSceneRenderer.IsSupported)
+        {
+            foreach (var blendSpace in new[] { BlendSpace.Linear, BlendSpace.EncodedSrgb })
+            {
+                yield return (MetalSceneRenderer.GetName(blendSpace), device => CreateMetal(device, blendSpace));
+            }
+        }
+    }
+
+    private static SceneRenderer CreateMetal(GraphicsDevice device, BlendSpace blendSpace)
+        => MetalSceneRenderer.IsSupported ? new MetalSceneRenderer(device, blendSpace) : throw new PlatformNotSupportedException();
 
     private static (string, Func<GraphicsDevice, SceneRenderer>) CreateSkia(int samples) => (SkiaSceneRenderer.GetName(samples), device => new SkiaSceneRenderer(device, samples));
 }

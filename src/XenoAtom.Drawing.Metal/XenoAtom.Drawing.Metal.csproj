@@ -30,7 +30,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="XenoAtom.Drawing.Metal.Tests" />
-    <InternalsVisibleTo Include="XenoAtom.Drawing.Benchmarks" />
   </ItemGroup>
 
   <ItemGroup>

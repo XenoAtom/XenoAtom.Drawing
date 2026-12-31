@@ -16,5 +16,9 @@ internal abstract class SkiaGpu : IDisposable
     public abstract void Dispose();
 
     /// <summary>Gets the only one that SkiaSharp has on a system: Metal on a Mac, and otherwise Vulkan with the device of our renderer.</summary>
-    public static SkiaGpu Create(GraphicsDevice device) => OperatingSystem.IsMacOS() ? new SkiaMetal(device) : new SkiaVulkan(device);
+    /// <exception cref="PlatformNotSupportedException">This is a Mac where the bindings for Metal do not run.</exception>
+    public static SkiaGpu Create(GraphicsDevice device)
+        => MetalSceneRenderer.IsSupported ? new SkiaMetal(device)
+            : !OperatingSystem.IsMacOS() ? new SkiaVulkan(device)
+            : throw new PlatformNotSupportedException("Skia is measured on a Mac with Apple silicon and macOS 26 or later.");
 }

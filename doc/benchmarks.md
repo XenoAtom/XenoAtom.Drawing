@@ -54,7 +54,7 @@ Keep validation runs separate from timings. Run the [renderer tests](development
 
 ## Read the report
 
-Start with **The computer**, the warnings and **What did not run**. Check the commit, runtime, driver and adapter. On Windows and Linux, Drawing and Skia use the same Vulkan device. On macOS, Skia uses Metal directly and Drawing goes through the Vulkan driver.
+Start with **The computer**, the warnings and **What did not run**. Check the commit, runtime, driver and adapter. On Windows and Linux, Drawing and Skia use the same Vulkan device. On macOS, Skia uses Metal. **XenoAtom, Metal** does too, and the other rows of Drawing go through the driver for Vulkan.
 
 **Check the pictures before comparing times.** The table reports the mean difference (out of 255) and the share of pixels differing by over 64. Some differences come from blending or fitting small text. Look at the images if the gap grows. A renderer that left out a layer can look fast.
 
