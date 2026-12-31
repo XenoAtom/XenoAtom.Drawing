@@ -33,6 +33,14 @@ switch (args)
     case ["frames", "--texture"]:
         return FrameCheck.RunWithTexture(pages) ? 0 : 1;
 
+    case ["frames", "--metal"]:
+        if (!MetalPresenter.IsSupported)
+        {
+            Console.Error.WriteLine("Metal needs a Mac with Apple silicon and macOS 26.");
+            return 1;
+        }
+        return FrameCheck.RunWithMetal(pages) ? 0 : 1;
+
     case ["window", .. var windowOptions]:
         if (!TryParseWindowMode(windowOptions, out var windowMode, out var usesVulkan))
         {
@@ -59,7 +67,7 @@ switch (args)
                                                                               have changed, or the pages that you name
             Gallery check [--gpu|--metal]                                     Fails if a page has no picture in the docs, or if it or the banner looks
                                                                               different there
-            Gallery frames [--texture]                                        Checks that the frames of a window allocate no memory. It needs
+            Gallery frames [--texture|--metal]                                Checks that the frames of a window allocate no memory. It needs
                                                                               VK_EXT_headless_surface, which Lavapipe has
 
             --cpu      Draws without a GPU

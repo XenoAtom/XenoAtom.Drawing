@@ -1,4 +1,7 @@
+using System.Runtime.Versioning;
+using Pomme;
 using XenoAtom.Graphics;
+using static Pomme.ObjCRuntime;
 
 namespace Gallery;
 
@@ -27,7 +30,29 @@ internal static class FrameCheck
 
         using var device = manager.GetBestAdapter().CreateDevice();
         using var presenter = new PagePresenter(device, SwapchainSource.CreateHeadless());
-        return Run(pages, (page, seconds, isComplete) =>
+        return RunWithPresenter(pages, presenter);
+    }
+
+    /// <summary>Checks the frames of a window with Metal, with a layer that nothing shows.</summary>
+    /// <returns>Whether each page has a round without an allocation.</returns>
+    [SupportedOSPlatform("macos26.0")]
+    public static bool RunWithMetal((string Name, Func<Page> Create)[] pages)
+    {
+        var layer = QuartzCore.CAMetalLayer.New();
+        layer.SetDisplaySyncEnabled(false); // No display shows the frames, so they do not wait for one
+        try
+        {
+            using var presenter = new MetalPresenter(layer.Handle, WindowColorMode.Srgb);
+            return RunWithPresenter(pages, presenter);
+        }
+        finally
+        {
+            objc_release(new(layer.Handle));
+        }
+    }
+
+    private static bool RunWithPresenter((string Name, Func<Page> Create)[] pages, IPagePresenter presenter)
+        => Run(pages, (page, seconds, isComplete) =>
         {
             var (width, height) = GetSize(page);
             if (seconds == 0)
@@ -42,7 +67,6 @@ internal static class FrameCheck
             // After a change of the window, the second try must show the page
             return presenter.Show(page, seconds, width, height) == PageStatus.Shown || presenter.Show(page, seconds, width, height) == PageStatus.Shown;
         });
-    }
 
     /// <summary>Checks the same without a window, on each system.</summary>
     /// <returns>Whether each page has a round without an allocation.</returns>
