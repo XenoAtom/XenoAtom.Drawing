@@ -6,6 +6,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Tests text whose red, green and blue have a coverage of their own, for the places where a screen shows them.</summary>
 [TestClass]
+[TestCategory("Part4")]
 public sealed class SubpixelTextTests
 {
     private const int Width = 200;

@@ -7,6 +7,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Tests that <see cref="VulkanRenderer.Trim"/> frees memory, and changes no pixel.</summary>
 [TestClass]
+[TestCategory("Part4")]
 public sealed class TrimTests
 {
     private const int Width = 200;

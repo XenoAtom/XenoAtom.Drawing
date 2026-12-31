@@ -7,6 +7,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>How many draw calls the GPU gets can depend on the device, but not what is in the picture.</summary>
 [TestClass]
+[TestCategory("Part2")]
 public sealed class RenderStatisticsTests
 {
     private static readonly RenderOptions s_options = new() { Background = Colors.White };

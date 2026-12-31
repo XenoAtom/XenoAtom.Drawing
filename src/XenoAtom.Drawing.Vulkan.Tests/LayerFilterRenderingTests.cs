@@ -7,6 +7,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Layers with a blur, a matrix for their colors, or one color, against a convolution with <see cref="double"/>.</summary>
 [TestClass]
+[TestCategory("Part1")]
 public sealed class LayerFilterRenderingTests
 {
     private const int Width = 160;

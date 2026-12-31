@@ -8,6 +8,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Layers with a <see cref="LayerOptions.Filter"/>, against the formulas of the specification with <see cref="double"/>.</summary>
 [TestClass]
+[TestCategory("Part6")]
 public sealed class FilterGraphRenderingTests
 {
     private const int Width = 120;

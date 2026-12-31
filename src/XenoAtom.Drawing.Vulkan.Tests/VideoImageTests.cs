@@ -10,6 +10,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Draws the frames of a video.</summary>
 [TestClass]
+[TestCategory("Part6")]
 public sealed class VideoImageTests
 {
     private const int Width = 64;

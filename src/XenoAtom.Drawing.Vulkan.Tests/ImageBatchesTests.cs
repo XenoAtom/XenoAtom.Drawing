@@ -1,6 +1,7 @@
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
 [TestClass]
+[TestCategory("Part6")]
 public sealed class ImageBatchesTests
 {
     private static readonly DrawRange s_all = new(0, int.MaxValue);

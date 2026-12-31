@@ -11,6 +11,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>End-to-end GPU and CPU rendering tests for <see cref="PictureRecorder.Space"/> (depth sorting, cuts, history, clips, limits, and allocations).</summary>
 [TestClass]
+[TestCategory("Part1")]
 public sealed class SpaceRenderingTests
 {
     [TestMethod]

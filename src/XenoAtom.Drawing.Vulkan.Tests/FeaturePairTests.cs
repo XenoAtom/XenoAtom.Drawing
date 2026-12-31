@@ -34,18 +34,23 @@ public sealed class FeaturePairTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    [TestCategory("Part1")]
     public void Pairs1() => CheckPairs(0);
 
     [TestMethod]
+    [TestCategory("Part2")]
     public void Pairs2() => CheckPairs(1);
 
     [TestMethod]
+    [TestCategory("Part3")]
     public void Pairs3() => CheckPairs(2);
 
     [TestMethod]
+    [TestCategory("Part4")]
     public void Pairs4() => CheckPairs(3);
 
     [TestMethod]
+    [TestCategory("Part5")]
     public void Pairs5() => CheckPairs(4);
 
     private void CheckPairs(int test)

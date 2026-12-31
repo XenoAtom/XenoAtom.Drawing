@@ -4,6 +4,7 @@ namespace XenoAtom.Drawing.Testing;
 
 /// <summary>What the tests that count the allocated bytes of a thread rely on. This file is a part of each test project.</summary>
 [TestClass]
+[TestCategory("Part1")]
 public class AllocationCounterTests
 {
     [TestMethod]

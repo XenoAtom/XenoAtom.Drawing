@@ -6,6 +6,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>A recording continues the last one. Only the rounding of the target may give away where it ended.</summary>
 [TestClass]
+[TestCategory("Part4")]
 public sealed class ContinuedRenderingTests
 {
     private const int Width = 37;

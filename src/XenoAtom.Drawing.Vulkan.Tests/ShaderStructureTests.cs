@@ -7,6 +7,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Compares the structures in C# with the ones in the compiled shaders.</summary>
 [TestClass]
+[TestCategory("Part6")]
 public sealed class ShaderStructureTests
 {
     [TestMethod]

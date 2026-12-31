@@ -10,6 +10,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 /// first frame, and looks the same in all of them.
 /// </summary>
 [TestClass]
+[TestCategory("Part6")]
 public sealed class RarePaintTests
 {
     private const int Width = 96;

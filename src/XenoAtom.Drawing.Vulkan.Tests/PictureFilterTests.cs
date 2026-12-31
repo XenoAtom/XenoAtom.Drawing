@@ -8,6 +8,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>A picture that a step of a filter draws, against the same picture in the layer.</summary>
 [TestClass]
+[TestCategory("Part5")]
 public sealed class PictureFilterTests
 {
     private const int Width = 128;

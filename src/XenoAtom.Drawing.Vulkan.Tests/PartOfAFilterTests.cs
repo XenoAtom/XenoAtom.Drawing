@@ -8,6 +8,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>A part of a frame with blurs and backdrops has the pixels of the whole one: a program can draw only what has changed.</summary>
 [TestClass]
+[TestCategory("Part3")]
 public sealed class PartOfAFilterTests
 {
     private const int Width = 240;

@@ -7,6 +7,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Tests the lists for the shaders. No GPU is needed.</summary>
 [TestClass]
+[TestCategory("Part1")]
 public sealed class FrameBuilderTests
 {
     private static readonly Rect32 s_view = new(0, 0, 500, 400);

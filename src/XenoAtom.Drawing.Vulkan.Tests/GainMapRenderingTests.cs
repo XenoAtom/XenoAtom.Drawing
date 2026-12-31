@@ -13,6 +13,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Tests rendering <see cref="GainMapImage"/> on <see cref="VulkanRenderer"/> against <see cref="GainMapReference"/> and <see cref="BitmapRenderer"/>.</summary>
 [TestClass]
+[TestCategory("Part3")]
 public sealed class GainMapRenderingTests
 {
     [TestMethod]

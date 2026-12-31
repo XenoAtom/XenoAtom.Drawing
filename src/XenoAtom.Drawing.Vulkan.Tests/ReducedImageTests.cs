@@ -9,6 +9,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Images that are drawn smaller: how close they are to exact ones, and when they get their smaller levels.</summary>
 [TestClass]
+[TestCategory("Part4")]
 public sealed class ReducedImageTests
 {
     private const int Width = 200;

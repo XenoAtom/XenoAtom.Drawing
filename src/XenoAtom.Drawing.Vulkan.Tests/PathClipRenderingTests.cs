@@ -5,6 +5,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>What clips by a path do to a picture, and clips that hide what is inside of them.</summary>
 [TestClass]
+[TestCategory("Part6")]
 public sealed class PathClipRenderingTests
 {
     private const int Width = 160;

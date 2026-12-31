@@ -11,6 +11,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Tests <see cref="OutputColor"/> on <see cref="VulkanRenderer"/> against the exact <see cref="double"/> reference and <see cref="BitmapRenderer"/>.</summary>
 [TestClass]
+[TestCategory("Part1")]
 public sealed class OutputColorRenderingTests
 {
     private static readonly Color[] s_testColors =

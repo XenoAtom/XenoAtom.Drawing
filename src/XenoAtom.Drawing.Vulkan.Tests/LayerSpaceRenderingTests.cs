@@ -12,6 +12,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 /// frame around it. <see cref="FeaturePairTests"/> has them together with everything else.
 /// </summary>
 [TestClass]
+[TestCategory("Part6")]
 public sealed class LayerSpaceRenderingTests
 {
     private const int Width = 128;

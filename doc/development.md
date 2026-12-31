@@ -30,6 +30,12 @@ cd src
 XENOATOM_DRAWING_REQUIRE_GPU=1 dotnet test XenoAtom.Drawing.Vulkan.Tests -c Release
 ```
 
+The Vulkan test suite is partitioned into six balanced parts (`Part1` through `Part6`) via `[TestCategory]`, verified by [TestPartitionTests](../src/XenoAtom.Drawing.Vulkan.Tests/TestPartitionTests.cs) to cover every test exactly once. Run any part on its own or several in parallel:
+
+```sh
+XENOATOM_DRAWING_REQUIRE_GPU=1 dotnet test XenoAtom.Drawing.Vulkan.Tests -c Release --filter TestCategory=Part1
+```
+
 Without a device, tests that need one normally skip. Without the layer, they can run without validation. Set `XENOATOM_DRAWING_REQUIRE_GPU` to make either a failure. Unset the variable to go back to the default.
 
 To test a particular adapter, set `XENOATOM_DRAWING_GPU` to its number or part of its name. The [quick benchmark run](benchmarks.md) lists the adapters. For example, in PowerShell from `src` you can run:

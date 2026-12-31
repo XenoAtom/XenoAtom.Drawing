@@ -4,6 +4,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Compares the pixels that change from one frame to the next with the ones that <see cref="RedrawHistory"/> finds.</summary>
 [TestClass]
+[TestCategory("Part2")]
 public sealed class RedrawRenderingTests
 {
     private const int Width = 256;

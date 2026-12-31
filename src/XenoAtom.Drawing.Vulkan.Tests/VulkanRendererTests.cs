@@ -6,6 +6,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>The public methods of the renderer. What they draw is tested in the other classes.</summary>
 [TestClass]
+[TestCategory("Part5")]
 public sealed class VulkanRendererTests
 {
     [TestMethod]

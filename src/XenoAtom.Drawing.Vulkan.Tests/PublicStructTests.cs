@@ -13,6 +13,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 /// .NET, which throws for a field that is an inline array. A record, a dictionary or a property of a GUI would then throw too.
 /// </summary>
 [TestClass]
+[TestCategory("Part3")]
 public sealed class PublicStructTests
 {
     // One value of each struct, where each property that can be set differs from the default. Only a ref struct cannot be compared.

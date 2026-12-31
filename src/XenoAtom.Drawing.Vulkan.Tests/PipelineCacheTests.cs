@@ -6,6 +6,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Tests that a device can get the pipelines of an earlier run, and that a damaged file with them does no harm.</summary>
 [TestClass]
+[TestCategory("Part5")]
 public sealed class PipelineCacheTests
 {
     private const int Width = 96;

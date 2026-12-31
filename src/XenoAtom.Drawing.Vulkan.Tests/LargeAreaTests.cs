@@ -6,6 +6,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Large rectangles that are blended have another shader. Nobody may see which one it was.</summary>
 [TestClass]
+[TestCategory("Part1")]
 public sealed class LargeAreaTests
 {
     private const int Width = 128;

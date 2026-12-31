@@ -3,6 +3,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Tests which tiles are kept, and that they are the right ones. No GPU is needed.</summary>
 [TestClass]
+[TestCategory("Part4")]
 public sealed class TileCacheTests
 {
     private static readonly Rect32 s_view = new(0, 0, 1000, 800);

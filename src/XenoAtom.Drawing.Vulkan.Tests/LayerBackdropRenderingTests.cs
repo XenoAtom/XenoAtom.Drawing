@@ -8,6 +8,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Layers with a <see cref="LayerOptions.BackdropFilter"/>, against the formulas of the specification with <see cref="double"/>.</summary>
 [TestClass]
+[TestCategory("Part2")]
 public sealed class LayerBackdropRenderingTests
 {
     private const int Width = 160;

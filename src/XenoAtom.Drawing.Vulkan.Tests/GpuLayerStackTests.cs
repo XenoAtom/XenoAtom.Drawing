@@ -8,6 +8,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>How much stack a level of layers needs in the renderer for Vulkan. LayerStackTests has the same for the renderer without a GPU.</summary>
 [TestClass]
+[TestCategory("Part5")]
 public sealed class GpuLayerStackTests
 {
     // The levels need up to 2.4 KB. Before the methods that call themselves were made small, they needed 3.9 to 13 KB.

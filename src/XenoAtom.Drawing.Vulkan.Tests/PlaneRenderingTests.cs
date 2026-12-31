@@ -10,6 +10,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>End-to-end GPU and CPU rendering tests for single planes with perspective.</summary>
 [TestClass]
+[TestCategory("Part2")]
 public sealed class PlaneRenderingTests
 {
     [TestMethod]

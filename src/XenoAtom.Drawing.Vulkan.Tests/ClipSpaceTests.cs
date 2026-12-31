@@ -7,6 +7,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Tests a device with <see cref="GraphicsDeviceOptions.PreferStandardClipSpaceYDirection"/>, whose vertical axis goes up and not down.</summary>
 [TestClass]
+[TestCategory("Part3")]
 public sealed class ClipSpaceTests
 {
     private const int Width = 160;

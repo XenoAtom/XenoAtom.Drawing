@@ -4,6 +4,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>The clip and the target decide which dashes count, even when only some tiles are made.</summary>
 [TestClass]
+[TestCategory("Part3")]
 public sealed class DashLimitTests
 {
     [TestMethod]

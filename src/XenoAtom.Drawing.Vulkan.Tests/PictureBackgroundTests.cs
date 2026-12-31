@@ -7,6 +7,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Tests the first shape that hides the whole target: the clear of the pass draws it.</summary>
 [TestClass]
+[TestCategory("Part6")]
 public sealed class PictureBackgroundTests
 {
     private const int Width = 128;

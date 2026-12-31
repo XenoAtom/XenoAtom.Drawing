@@ -5,6 +5,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Turned and slanted shapes: where they are cut must not depend on what is around them.</summary>
 [TestClass]
+[TestCategory("Part3")]
 public sealed class SlantedShapeTests
 {
     private const int Width = 96;

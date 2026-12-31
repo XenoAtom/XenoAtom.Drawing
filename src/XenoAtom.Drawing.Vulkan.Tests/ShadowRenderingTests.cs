@@ -7,6 +7,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Compares shadows with a numeric integral.</summary>
 [TestClass]
+[TestCategory("Part3")]
 public sealed class ShadowRenderingTests
 {
     private const int Width = 160;

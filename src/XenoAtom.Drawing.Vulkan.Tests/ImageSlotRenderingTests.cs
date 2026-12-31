@@ -9,6 +9,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Draws slots with the GPU, and textures of the application that say when they change.</summary>
 [TestClass]
+[TestCategory("Part4")]
 public sealed class ImageSlotRenderingTests
 {
     private const int Width = 128;

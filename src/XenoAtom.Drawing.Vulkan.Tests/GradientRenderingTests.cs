@@ -8,6 +8,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Compares gradients with their colors, computed with <see cref="double"/> for the middle of each pixel.</summary>
 [TestClass]
+[TestCategory("Part4")]
 public sealed class GradientRenderingTests
 {
     private const int Width = 160;

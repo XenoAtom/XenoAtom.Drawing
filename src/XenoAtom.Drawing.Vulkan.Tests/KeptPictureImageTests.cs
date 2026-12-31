@@ -6,6 +6,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Tests when the pixels that a renderer keeps of a <see cref="PictureImage"/> are old. A new renderer says how each frame has to look.</summary>
 [TestClass]
+[TestCategory("Part5")]
 public sealed class KeptPictureImageTests
 {
     private const int Length = 16;

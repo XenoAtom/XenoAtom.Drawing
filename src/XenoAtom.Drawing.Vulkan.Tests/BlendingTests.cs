@@ -8,6 +8,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Tests what is mixed, in each format that a target can have.</summary>
 [TestClass]
+[TestCategory("Part2")]
 public sealed class BlendingTests
 {
     private const int Width = 96;

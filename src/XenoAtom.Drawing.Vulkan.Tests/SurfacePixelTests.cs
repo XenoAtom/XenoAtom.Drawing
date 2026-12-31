@@ -6,6 +6,7 @@ using XenoAtom.Collections;
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
 [TestClass]
+[TestCategory("Part5")]
 public sealed class SurfacePixelTests
 {
     private static readonly Size32 s_size = new(23, 12);

@@ -8,6 +8,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Draws the same pictures with the CPU and with the GPU, and compares the pixels.</summary>
 [TestClass]
+[TestCategory("Part4")]
 public sealed class BitmapRendererTests
 {
     private const int Width = 320;

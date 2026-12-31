@@ -6,6 +6,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>What clips and the depth do to a picture.</summary>
 [TestClass]
+[TestCategory("Part6")]
 public sealed class ClipRenderingTests
 {
     private const int Width = 160;

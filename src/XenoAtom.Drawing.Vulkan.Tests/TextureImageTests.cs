@@ -8,6 +8,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Draws textures of the application.</summary>
 [TestClass]
+[TestCategory("Part2")]
 public sealed class TextureImageTests
 {
     private const int Width = 64;

@@ -13,6 +13,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 /// It takes about 20 seconds, or as many as the variable XENOATOM_DRAWING_LONG_RUN says.
 /// </summary>
 [TestClass]
+[TestCategory("Part3")]
 public sealed partial class LongRunTests
 {
     private const int FramesOfAWindow = 40;

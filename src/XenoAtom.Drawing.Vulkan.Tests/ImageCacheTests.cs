@@ -4,6 +4,7 @@ using XenoAtom.Drawing.Testing;
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
 [TestClass]
+[TestCategory("Part3")]
 public sealed class ImageCacheTests
 {
     private const int MaxTextureSize = 4096;

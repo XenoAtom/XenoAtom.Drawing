@@ -5,6 +5,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Tests <see cref="RenderOptions.Background"/>.</summary>
 [TestClass]
+[TestCategory("Part2")]
 public sealed class BackgroundRenderingTests
 {
     private const int Width = 96;

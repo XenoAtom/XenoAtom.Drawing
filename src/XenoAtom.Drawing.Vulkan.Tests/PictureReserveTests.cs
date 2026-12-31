@@ -9,6 +9,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 /// toolbar of the browser with it.
 /// </summary>
 [TestClass]
+[TestCategory("Part5")]
 public sealed class PictureReserveTests
 {
     private const int Width = 160, Height = 120;

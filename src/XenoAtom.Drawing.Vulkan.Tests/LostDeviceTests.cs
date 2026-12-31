@@ -6,6 +6,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Tests a GPU that is reset or removed. No driver can do this for a test, so the device only believes it, as after such an answer of the driver.</summary>
 [TestClass]
+[TestCategory("Part2")]
 public sealed class LostDeviceTests
 {
     private const int Width = 160;

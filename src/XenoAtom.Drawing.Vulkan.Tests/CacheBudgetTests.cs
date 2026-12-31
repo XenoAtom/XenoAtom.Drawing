@@ -7,6 +7,7 @@ using XenoAtom.Graphics;
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
 [TestClass]
+[TestCategory("Part3")]
 public sealed class CacheBudgetTests
 {
     private static readonly Rect32 s_view = new(0, 0, 160, 112);

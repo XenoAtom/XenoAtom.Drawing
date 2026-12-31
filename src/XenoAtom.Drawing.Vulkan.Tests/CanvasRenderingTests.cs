@@ -4,6 +4,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>What a page records between two frames, and what it expects to find on its canvas afterwards.</summary>
 [TestClass]
+[TestCategory("Part1")]
 public sealed class CanvasRenderingTests
 {
     private static readonly Rect32 s_all = new(0, 0, 100, 50);

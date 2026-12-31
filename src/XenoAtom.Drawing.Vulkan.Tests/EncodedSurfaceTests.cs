@@ -4,6 +4,7 @@ using XenoAtom.Graphics;
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
 [TestClass]
+[TestCategory("Part5")]
 public sealed class EncodedSurfaceTests
 {
     private const BitmapFormat Rgba = BitmapFormat.Rgba8Srgb;

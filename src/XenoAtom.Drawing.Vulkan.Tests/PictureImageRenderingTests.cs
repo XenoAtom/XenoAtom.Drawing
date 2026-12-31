@@ -10,6 +10,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Draws pictures as images with the GPU: which ones are drawn, when, and with which commands.</summary>
 [TestClass]
+[TestCategory("Part2")]
 public sealed class PictureImageRenderingTests
 {
     private const int Width = 160;

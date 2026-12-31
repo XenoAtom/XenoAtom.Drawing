@@ -7,6 +7,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Compares the glyphs that the GPU draws with the exact coverage of their outlines.</summary>
 [TestClass]
+[TestCategory("Part6")]
 public sealed class GlyphRenderingTests
 {
     private const int Width = 200;

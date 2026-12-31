@@ -8,6 +8,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 /// values differ at random, and the lists of a frame in which nothing changed are made again.
 /// </summary>
 [TestClass]
+[TestCategory("Part1")]
 public sealed class ComparedStructTests
 {
     // Those of AreSame in FrameBuilder.Seamless.cs, and the points that GeometryPath compares. Who compares another one by its bytes adds it here.

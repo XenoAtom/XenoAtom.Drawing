@@ -9,6 +9,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>The sample records a picture again using only public calls. Compare the two recordings on each renderer separately.</summary>
 [TestClass]
+[TestCategory("Part5")]
 public sealed class PictureReplayTests
 {
     [TestMethod]

@@ -6,6 +6,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Checks what the renderers say about a frame that lacks something. The limits have tests of their own, which look at the result too.</summary>
 [TestClass]
+[TestCategory("Part1")]
 public sealed class RenderResultTests
 {
     private const int Width = 128, Height = 64;

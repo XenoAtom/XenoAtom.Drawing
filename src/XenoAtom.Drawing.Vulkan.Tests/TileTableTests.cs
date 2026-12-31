@@ -5,6 +5,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Tests the table of <see cref="TileCache"/>, also with keys whose hash codes are the same, and what makes these codes. No GPU is needed.</summary>
 [TestClass]
+[TestCategory("Part1")]
 public sealed class TileTableTests
 {
     [TestMethod]

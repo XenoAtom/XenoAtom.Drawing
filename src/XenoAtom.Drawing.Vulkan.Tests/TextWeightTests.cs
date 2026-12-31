@@ -6,6 +6,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Tests the correction that gives text the weight that it has when the numbers of sRGB are mixed.</summary>
 [TestClass]
+[TestCategory("Part3")]
 public sealed class TextWeightTests
 {
     private const int Width = 220;

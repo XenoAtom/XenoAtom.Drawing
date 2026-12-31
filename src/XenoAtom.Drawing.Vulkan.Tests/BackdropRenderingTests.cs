@@ -7,6 +7,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Backdrops: what is below them, with a blur and other colors, against a convolution with <see cref="double"/>.</summary>
 [TestClass]
+[TestCategory("Part5")]
 public sealed class BackdropRenderingTests
 {
     private const int Width = 160;

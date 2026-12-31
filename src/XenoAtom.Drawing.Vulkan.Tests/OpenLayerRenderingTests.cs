@@ -7,6 +7,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Layers with <see cref="LayerOptions.IsOpenToBackdrops"/>.</summary>
 [TestClass]
+[TestCategory("Part4")]
 public sealed class OpenLayerRenderingTests
 {
     private const int Width = 160;

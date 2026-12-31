@@ -3,6 +3,7 @@ using XenoAtom.Drawing.Testing;
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
 [TestClass]
+[TestCategory("Part6")]
 public sealed class GlyphShelvesTests
 {
     [TestMethod]

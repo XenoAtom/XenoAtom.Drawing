@@ -11,6 +11,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Tests that the data that stays on the GPU is right, whatever happens to the recordings that read it.</summary>
 [TestClass]
+[TestCategory("Part3")]
 public sealed class ReuseTests
 {
     private const int Width = 160;

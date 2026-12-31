@@ -6,6 +6,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Compares what both renderers draw with the exact coverage, and with the version of the shader in C#.</summary>
 [TestClass]
+[TestCategory("Part5")]
 public sealed class PathRenderingTests
 {
     private const int Width = 200;

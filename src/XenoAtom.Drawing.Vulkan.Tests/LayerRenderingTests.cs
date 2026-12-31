@@ -7,6 +7,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>What layers do to the pixels of a picture.</summary>
 [TestClass]
+[TestCategory("Part3")]
 public sealed class LayerRenderingTests
 {
     private const int Width = 160;

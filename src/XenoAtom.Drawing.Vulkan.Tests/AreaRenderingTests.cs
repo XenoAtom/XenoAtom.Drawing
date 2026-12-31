@@ -6,6 +6,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>Tests <see cref="RenderOptions.Area"/>: what is in it has the pixels of a complete frame, and all others stay.</summary>
 [TestClass]
+[TestCategory("Part6")]
 public sealed class AreaRenderingTests
 {
     private const int Width = 256;

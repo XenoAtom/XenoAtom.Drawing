@@ -26,6 +26,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>3D transforms, perspective, backface visibility and preserve-3d spaces, as the files of web-platform-tests for CSS Transforms Level 2 use them. The page is white, and the pictures are compared with 8 bits.</summary>
 [TestClass]
+[TestCategory("Part2")]
 public sealed class WebTransformTests
 {
     private const int DefaultPageSize = 400;

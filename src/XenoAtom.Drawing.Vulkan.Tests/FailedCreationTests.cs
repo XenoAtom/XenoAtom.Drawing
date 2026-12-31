@@ -8,6 +8,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 /// what was created before it, and the next frame has to be right.
 /// </summary>
 [TestClass]
+[TestCategory("Part1")]
 public sealed class FailedCreationTests
 {
     private const int Width = 64;
