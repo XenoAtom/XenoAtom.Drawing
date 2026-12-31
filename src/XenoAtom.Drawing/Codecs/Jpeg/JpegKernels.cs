@@ -99,7 +99,7 @@ internal static class JpegKernels
             ref var fromFar = ref MemoryMarshal.GetReference(far);
             ref var to = ref MemoryMarshal.GetReference(target);
             var rounds = Vector512.Create((ushort)round);
-            for (; x + 32 <= width; x += 32)
+            for (; x <= width - 32; x += 32)
             {
                 var a = Avx512BW.ConvertToVector512UInt16(Vector256.LoadUnsafe(ref fromNear, (nuint)x + 1));
                 var b = Avx512BW.ConvertToVector512UInt16(Vector256.LoadUnsafe(ref fromFar, (nuint)x + 1));
@@ -113,7 +113,7 @@ internal static class JpegKernels
             ref var fromFar = ref MemoryMarshal.GetReference(far);
             ref var to = ref MemoryMarshal.GetReference(target);
             var rounds = Vector256.Create((ushort)round);
-            for (; x + 32 <= width; x += 32)
+            for (; x <= width - 32; x += 32)
             {
                 var a0 = Avx2.ConvertToVector256Int16(Vector128.LoadUnsafe(ref fromNear, (nuint)x + 1)).AsUInt16();
                 var b0 = Avx2.ConvertToVector256Int16(Vector128.LoadUnsafe(ref fromFar, (nuint)x + 1)).AsUInt16();
@@ -127,7 +127,7 @@ internal static class JpegKernels
         if (Vector128.IsHardwareAccelerated)
         {
             var rounds = Vector128.Create((ushort)round);
-            for (; x + 16 <= width; x += 16)
+            for (; x <= width - 16; x += 16)
             {
                 var a = Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(near), (nuint)x + 1);
                 var b = Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(far), (nuint)x + 1);
@@ -365,7 +365,7 @@ internal static class JpegKernels
         var width = y.Length;
         cb = cb[..width];
         cr = cr[..width];
-        target = target[..(4 * width)];
+        target = target[..checked(4 * width)];
         var x = 0;
         if (AdvSimd.Arm64.IsSupported || Sse2.IsSupported)
         {
@@ -732,7 +732,7 @@ internal static class JpegKernels
         var width = red.Length;
         green = green[..width];
         blue = blue[..width];
-        target = target[..(4 * width)];
+        target = target[..checked(4 * width)];
         var x = 0;
         if (Vector128.IsHardwareAccelerated)
         {

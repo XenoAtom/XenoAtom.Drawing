@@ -22,13 +22,7 @@ public sealed class JpegTests
                     // Permute the two chroma ranges for each Y. Swapping lanes must change the result.
                     cb[i] = (byte)(blue ^ i);
                     cr[i] = (byte)(red ^ (255 - i));
-                    var r = (91881 * (cr[i] - 128) + 32768) >> 16;
-                    var g = (-22554 * (cb[i] - 128) - 46802 * (cr[i] - 128) + 32768) >> 16;
-                    var b = (116130 * (cb[i] - 128) + 32768) >> 16;
-                    expected[i * 4] = (byte)Math.Clamp(i + r, 0, 255);
-                    expected[i * 4 + 1] = (byte)Math.Clamp(i + g, 0, 255);
-                    expected[i * 4 + 2] = (byte)Math.Clamp(i + b, 0, 255);
-                    expected[i * 4 + 3] = 255;
+                    WriteExpectedColor(y[i], cb[i], cr[i], expected.AsSpan(i * 4));
                 }
                 JpegKernels.YCbCrToRgbx(y, cb, cr, actual);
                 if (!expected.AsSpan().SequenceEqual(actual))
@@ -40,41 +34,124 @@ public sealed class JpegTests
         }
     }
 
+    private static void WriteExpectedColor(byte y, byte cb, byte cr, Span<byte> pixel)
+    {
+        var r = (91881 * (cr - 128) + 32768) >> 16;
+        var g = (-22554 * (cb - 128) - 46802 * (cr - 128) + 32768) >> 16;
+        var b = (116130 * (cb - 128) + 32768) >> 16;
+        pixel[0] = (byte)Math.Clamp(y + r, 0, 255);
+        pixel[1] = (byte)Math.Clamp(y + g, 0, 255);
+        pixel[2] = (byte)Math.Clamp(y + b, 0, 255);
+        pixel[3] = 255;
+    }
+
     [TestMethod]
-    public void Rows_AreMixedByTheirFormulas()
+    public void Colors_UnalignedRowsAndTails()
+    {
+        var random = new Random(2);
+        for (var width = 0; width <= 135; width++)
+        {
+            var y = new byte[width + 1].AsSpan(1);
+            var cb = new byte[width + 3].AsSpan(3);
+            var cr = new byte[width + 5].AsSpan(5);
+            random.NextBytes(y);
+            random.NextBytes(cb);
+            random.NextBytes(cr);
+            var actual = new byte[65 + 4 * width + 64];
+            Array.Fill(actual, (byte)77);
+            var expected = actual.ToArray();
+            for (var x = 0; x < width; x++)
+            {
+                WriteExpectedColor(y[x], cb[x], cr[x], expected.AsSpan(65 + x * 4));
+            }
+            JpegKernels.YCbCrToRgbx(y, cb, cr, actual.AsSpan(65, 4 * width));
+            CollectionAssert.AreEqual(expected, actual, $"width {width}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Rows_AreMixedByTheirFormulas(bool repeatEdges)
     {
         var random = new Random(1);
-        for (var width = 1; width <= 135; width++)
+        for (var width = 0; width <= 135; width++)
         {
-            // One more sample at each end. The target has some bytes more, which have to stay.
-            var (near, far) = (new byte[width + 2], new byte[width + 2]);
-            random.NextBytes(near);
-            random.NextBytes(far);
-            int Near(int x) => near[x + 1];
-            int Sum(int x) => 3 * near[x + 1] + far[x + 1];
+            // Unaligned rows with one extra sample at each end, either independent or copied as in JpegPlane.
+            var near = new byte[width + 3].AsMemory(1);
+            var far = new byte[width + 5].AsMemory(3);
+            random.NextBytes(near.Span);
+            random.NextBytes(far.Span);
+            if (repeatEdges && width != 0)
+            {
+                near.Span[1] = far.Span[1] = 0;
+                near.Span[^2] = far.Span[^2] = 255;
+                near.Span[0] = far.Span[0] = near.Span[1];
+                near.Span[^1] = far.Span[^1] = near.Span[^2];
+            }
+            int Near(int x) => near.Span[x + 1];
+            int Sum(int x) => 3 * Near(x) + far.Span[x + 1];
 
-            Check(2, target => JpegKernels.DoubleWidth(near, target), x => x % 2 == 0 ? (3 * Near(x / 2) + Near(x / 2 - 1) + 1) >> 2 : (3 * Near(x / 2) + Near(x / 2 + 1) + 2) >> 2);
-            Check(2, target => JpegKernels.DoubleBoth(near, far, target), x => x % 2 == 0 ? (3 * Sum(x / 2) + Sum(x / 2 - 1) + 8) >> 4 : (3 * Sum(x / 2) + Sum(x / 2 + 1) + 7) >> 4);
-            Check(1, target => JpegKernels.DoubleHeight(near, far, true, target), x => (Sum(x) + 1) >> 2);
-            Check(1, target => JpegKernels.DoubleHeight(near, far, false, target), x => (Sum(x) + 2) >> 2);
-            Check(4, target => JpegKernels.Repeat(near, 4, target), x => Near(x / 4));
-            Check(4, target => JpegKernels.RgbToRgbx(near.AsSpan(0, width), far.AsSpan(0, width), near.AsSpan(1, width), target[..(4 * width)]),
-                x => (x % 4) switch { 0 => near[x / 4], 1 => far[x / 4], 2 => near[x / 4 + 1], _ => 255 });
+            Check(2, target => JpegKernels.DoubleWidth(near.Span, target), x => x % 2 == 0 ? (3 * Near(x / 2) + Near(x / 2 - 1) + 1) >> 2 : (3 * Near(x / 2) + Near(x / 2 + 1) + 2) >> 2);
+            Check(2, target => JpegKernels.DoubleBoth(near.Span, far.Span, target), x => x % 2 == 0 ? (3 * Sum(x / 2) + Sum(x / 2 - 1) + 8) >> 4 : (3 * Sum(x / 2) + Sum(x / 2 + 1) + 7) >> 4);
+            Check(1, target => JpegKernels.DoubleHeight(near.Span, far.Span, true, target), x => (Sum(x) + 1) >> 2);
+            Check(1, target => JpegKernels.DoubleHeight(near.Span, far.Span, false, target), x => (Sum(x) + 2) >> 2);
+            Check(4, target => JpegKernels.Repeat(near.Span, 4, target), x => Near(x / 4));
+            Check(4, target => JpegKernels.RgbToRgbx(near.Span[..width], far.Span[..width], near.Span.Slice(1, width), target[..(4 * width)]),
+                x => (x % 4) switch { 0 => near.Span[x / 4], 1 => far.Span[x / 4], 2 => Near(x / 4), _ => 255 });
 
             void Check(int factor, Kernel kernel, Func<int, int> expected)
             {
-                var target = new byte[factor * width + 40];
+                var length = factor * width;
+                var target = new byte[65 + length + 64];
                 Array.Fill(target, (byte)77);
-                kernel(target);
-                for (var x = 0; x < target.Length; x++)
+                kernel(repeatEdges ? target.AsSpan(65, length) : target.AsSpan(65));
+                Assert.IsFalse(target.AsSpan(0, 65).ContainsAnyExcept((byte)77), $"before width {width}");
+                Assert.IsFalse(target.AsSpan(65 + length).ContainsAnyExcept((byte)77), $"after width {width}");
+                for (var x = 0; x < length; x++)
                 {
-                    Assert.AreEqual(x < factor * width ? expected(x) : 77, target[x], $"width {width}, sample {x}");
+                    Assert.AreEqual(expected(x), target[65 + x], $"width {width}, sample {x}");
                 }
             }
         }
     }
 
     private delegate void Kernel(Span<byte> target);
+
+    [TestMethod]
+    public void Rows_RejectShortTargetsBeforeWriting()
+    {
+        const int Width = 65;
+        var row = new byte[Width + 2];
+        var target = new byte[4 * Width];
+        Array.Fill(target, (byte)77);
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => JpegKernels.DoubleWidth(row, target.AsSpan(0, 2 * Width - 1)));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => JpegKernels.DoubleBoth(row, row, target.AsSpan(0, 2 * Width - 1)));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => JpegKernels.DoubleHeight(row, row, true, target.AsSpan(0, Width - 1)));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => JpegKernels.YCbCrToRgbx(row.AsSpan(1, Width), row, row, target.AsSpan(1)));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => JpegKernels.RgbToRgbx(row.AsSpan(1, Width), row, row, target.AsSpan(1)));
+        Assert.IsFalse(target.AsSpan().ContainsAnyExcept((byte)77));
+    }
+
+    [TestMethod]
+    public void Rows_AllocateNothing()
+    {
+        const int Width = 127; // Full vectors of each size and a scalar tail.
+        var row = new byte[Width + 2];
+        var target = new byte[4 * Width];
+        Run();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Run();
+        Assert.AreEqual(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        void Run()
+        {
+            JpegKernels.DoubleWidth(row, target);
+            JpegKernels.DoubleBoth(row, row, target);
+            JpegKernels.DoubleHeight(row, row, true, target);
+            JpegKernels.YCbCrToRgbx(row.AsSpan(1, Width), row, row, target);
+        }
+    }
 
     [TestMethod]
     public void Ink_IsMultipliedExactly()
