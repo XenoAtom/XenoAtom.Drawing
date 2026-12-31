@@ -210,6 +210,43 @@ internal sealed unsafe class MetalRendererTests
         }
     }
 
+    // The device has several command buffers of its own that the GPU still executes.
+    [TestMethod]
+    public void ADeviceThatIsDisposedEarly_KeepsNoCommandBuffer()
+    {
+        const int Count = 8;
+        var weak = stackalloc ObjCObject[Count];
+        new Span<ObjCObject>(weak, Count).Clear();
+        using (new AutoreleasePool())
+        {
+            var device = GraphicsAdapter.Get(GpuDevice.Instance.Native).CreateDevice();
+            using (var texture = device.CreateTexture(TextureDescription.Texture2D(4096, 4096, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.RenderTarget)))
+            {
+                for (var i = 0; i < Count; i++)
+                {
+                    using var commands = device.CreateCommandBuffer();
+                    commands.Begin();
+                    commands.ClearTexture(texture);
+                    commands.End();
+                    objc_storeWeak(weak + i, new(commands.CurrentRecording.Recording!.Native.Handle));
+                    device.Submit(commands);
+                }
+            }
+            device.Dispose();
+        }
+        for (var i = 0; i < Count; i++)
+        {
+            // Metal can destroy them a little later, on a thread of its own.
+            Assert.IsTrue(SpinWait.SpinUntil(() => IsEmpty(weak + i), 1000), $"The command buffer {i} is still there");
+        }
+
+        static bool IsEmpty(ObjCObject* weak)
+        {
+            using var pool = new AutoreleasePool();
+            return objc_loadWeak(weak).Handle == 0;
+        }
+    }
+
     // The command buffer has its own times, which come from another part of Metal.
     [TestMethod]
     [DataRow(true)]

@@ -566,8 +566,12 @@ internal sealed unsafe class GraphicsDevice : IDisposable
                 {
                     if (!recording.IsExternal)
                     {
-                        native = objc_retain(new(recording.Native.Handle)).Handle;
+                        native = recording.Native.Handle;
                     }
+                }
+                if (native != 0)
+                {
+                    objc_retain(new(native)); // Another thread can release the recording
                 }
             }
             if (native == 0)
