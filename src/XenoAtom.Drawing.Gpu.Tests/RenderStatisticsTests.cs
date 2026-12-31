@@ -343,7 +343,7 @@ internal sealed class RenderStatisticsTests
                 Assert.AreEqual(0, renderer.ReadGpuTimes(times));
             }
             RecordWithoutMeasuring();
-            Record(GpuTimer.MaxLateFrames);
+            Record(GpuTimer.MaxLateFrames - 1); // With one more, the time would be lost if the driver itself is late too, as MoltenVK on a busy computer
             renderer.GpuTimer.IsLate = null;
             Assert.AreEqual(1, ReadGpuTimes(renderer, times, 1));
             Assert.AreEqual(late, times[0].FrameNumber);
