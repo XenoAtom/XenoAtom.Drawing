@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 
 namespace XenoAtom.Drawing.Helpers;
 
@@ -56,6 +57,22 @@ internal static class PixelKernels
     {
         ref var start = ref MemoryMarshal.GetReference(values);
         nuint i = 0, length = (nuint)values.Length;
+        if (Vector512.IsHardwareAccelerated)
+        {
+            var mask = Vector512.Create(bits);
+            for (; i + 16 <= length; i += 16)
+            {
+                (Vector512.LoadUnsafe(ref start, i) | mask).StoreUnsafe(ref start, i);
+            }
+        }
+        if (Vector256.IsHardwareAccelerated)
+        {
+            var mask = Vector256.Create(bits);
+            for (; i + 8 <= length; i += 8)
+            {
+                (Vector256.LoadUnsafe(ref start, i) | mask).StoreUnsafe(ref start, i);
+            }
+        }
         if (Vector128.IsHardwareAccelerated)
         {
             for (; i + 4 <= length; i += 4)
@@ -74,13 +91,35 @@ internal static class PixelKernels
     {
         ref var start = ref MemoryMarshal.GetReference(pixels);
         nuint i = 0, length = (nuint)pixels.Length;
+        if (Vector512.IsHardwareAccelerated)
+        {
+            var color = Vector512.Create(BitConverter.IsLittleEndian ? 0x00FFFFFFu : 0xFFFFFF00u).AsByte();
+            for (; i + 256 <= length; i += 256)
+            {
+                var all = Vector512.LoadUnsafe(ref start, i) & Vector512.LoadUnsafe(ref start, i + 64)
+                    & Vector512.LoadUnsafe(ref start, i + 128) & Vector512.LoadUnsafe(ref start, i + 192);
+                if ((all | color) != Vector512<byte>.AllBitsSet)
+                {
+                    return false;
+                }
+            }
+        }
+        if (Vector256.IsHardwareAccelerated)
+        {
+            var color = Vector256.Create(BitConverter.IsLittleEndian ? 0x00FFFFFFu : 0xFFFFFF00u).AsByte();
+            for (; i + 128 <= length; i += 128)
+            {
+                var all = Vector256.LoadUnsafe(ref start, i) & Vector256.LoadUnsafe(ref start, i + 32)
+                    & Vector256.LoadUnsafe(ref start, i + 64) & Vector256.LoadUnsafe(ref start, i + 96);
+                if ((all | color) != Vector256<byte>.AllBitsSet)
+                {
+                    return false;
+                }
+            }
+        }
         if (Vector128.IsHardwareAccelerated)
         {
-            var color = Vector128.Create(0x00FFFFFFu).AsByte();
-            if (!BitConverter.IsLittleEndian)
-            {
-                color = Vector128.Create(0xFFFFFF00u).AsByte();
-            }
+            var color = Vector128.Create(BitConverter.IsLittleEndian ? 0x00FFFFFFu : 0xFFFFFF00u).AsByte();
             for (; i + 64 <= length; i += 64)
             {
                 var all = Vector128.LoadUnsafe(ref start, i) & Vector128.LoadUnsafe(ref start, i + 16)
@@ -171,6 +210,25 @@ internal static class PixelKernels
         ref var from = ref MemoryMarshal.GetReference(source);
         ref var to = ref MemoryMarshal.GetReference(destination[..source.Length]);
         nuint i = 0, length = (nuint)source.Length;
+        if (Avx512BW.IsSupported)
+        {
+            var order128 = Vector128.Create((byte)2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15);
+            var order256 = Vector256.Create(order128, order128);
+            var order512 = Vector512.Create(order256, order256);
+            for (; i + 64 <= length; i += 64)
+            {
+                Avx512BW.Shuffle(Vector512.LoadUnsafe(ref from, i), order512).StoreUnsafe(ref to, i);
+            }
+        }
+        if (Avx2.IsSupported)
+        {
+            var order128 = Vector128.Create((byte)2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15);
+            var order256 = Vector256.Create(order128, order128);
+            for (; i + 32 <= length; i += 32)
+            {
+                Avx2.Shuffle(Vector256.LoadUnsafe(ref from, i), order256).StoreUnsafe(ref to, i);
+            }
+        }
         if (Vector128.IsHardwareAccelerated)
         {
             var order = Vector128.Create((byte)2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15);
@@ -241,14 +299,48 @@ internal static class PixelKernels
         ref var from = ref MemoryMarshal.GetReference(source);
         ref var to = ref MemoryMarshal.GetReference(destination[..checked(count * 4)]);
         nuint i = 0, length = (nuint)count;
+        if (Avx512Vbmi.IsSupported)
+        {
+            // 16 pixels are 48 bytes read (64 loaded) and 64 bytes written.
+            var alpha = Vector512.Create(BitConverter.IsLittleEndian ? 0xFF000000u : 0x000000FFu).AsByte();
+            var order = Vector512.Create(
+                (byte)0, 1, 2, 0, 3, 4, 5, 0, 6, 7, 8, 0, 9, 10, 11, 0,
+                12, 13, 14, 0, 15, 16, 17, 0, 18, 19, 20, 0, 21, 22, 23, 0,
+                24, 25, 26, 0, 27, 28, 29, 0, 30, 31, 32, 0, 33, 34, 35, 0,
+                36, 37, 38, 0, 39, 40, 41, 0, 42, 43, 44, 0, 45, 46, 47, 0);
+            for (; i * 3 + 64 <= length * 3; i += 16)
+            {
+                (Avx512Vbmi.PermuteVar64x8(Vector512.LoadUnsafe(ref from, i * 3), order) | alpha).StoreUnsafe(ref to, i * 4);
+            }
+        }
+        if (Avx2.IsSupported)
+        {
+            // 8 pixels are 24 bytes read (two 16-byte loads at +0 and +12, reaching +28) and 32 bytes written.
+            var alpha = Vector256.Create(BitConverter.IsLittleEndian ? 0xFF000000u : 0x000000FFu).AsByte();
+            var order128 = Vector128.Create((byte)0, 1, 2, 255, 3, 4, 5, 255, 6, 7, 8, 255, 9, 10, 11, 255);
+            var order = Vector256.Create(order128, order128);
+            for (; i * 3 + 28 <= length * 3; i += 8)
+            {
+                var pixels = Vector256.Create(Vector128.LoadUnsafe(ref from, i * 3), Vector128.LoadUnsafe(ref from, i * 3 + 12));
+                (Avx2.Shuffle(pixels, order) | alpha).StoreUnsafe(ref to, i * 4);
+            }
+        }
         if (Vector128.IsHardwareAccelerated)
         {
-            // Four pixels are 12 bytes, but 16 are read.
+            // Four pixels are 12 bytes, but 16 are read. Unroll 4x (16 pixels = 48 bytes -> 64 bytes) when enough bytes remain.
             var alpha = Vector128.Create(0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255);
+            var order = Vector128.Create((byte)0, 1, 2, 255, 3, 4, 5, 255, 6, 7, 8, 255, 9, 10, 11, 255);
+            for (; i * 3 + 52 <= length * 3; i += 16)
+            {
+                (Vector128.Shuffle(Vector128.LoadUnsafe(ref from, i * 3), order) | alpha).StoreUnsafe(ref to, i * 4);
+                (Vector128.Shuffle(Vector128.LoadUnsafe(ref from, i * 3 + 12), order) | alpha).StoreUnsafe(ref to, i * 4 + 16);
+                (Vector128.Shuffle(Vector128.LoadUnsafe(ref from, i * 3 + 24), order) | alpha).StoreUnsafe(ref to, i * 4 + 32);
+                (Vector128.Shuffle(Vector128.LoadUnsafe(ref from, i * 3 + 36), order) | alpha).StoreUnsafe(ref to, i * 4 + 48);
+            }
             for (; i * 3 + 16 <= length * 3; i += 4)
             {
                 var pixels = Vector128.LoadUnsafe(ref from, i * 3);
-                (Vector128.Shuffle(pixels, Vector128.Create((byte)0, 1, 2, 255, 3, 4, 5, 255, 6, 7, 8, 255, 9, 10, 11, 255)) | alpha).StoreUnsafe(ref to, i * 4);
+                (Vector128.Shuffle(pixels, order) | alpha).StoreUnsafe(ref to, i * 4);
             }
         }
         for (; i < length; i++)

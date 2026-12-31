@@ -7,8 +7,8 @@ namespace XenoAtom.Drawing.Tests.Bitmaps;
 [TestClass]
 public sealed class PixelKernelTests
 {
-    // Every loop meets each number of pixels that it leaves to the next one.
-    private const int MaxCount = 70;
+    // Every loop (including Vector512 paths up to 64 pixels per step) meets multiple iterations and every tail length.
+    private const int MaxCount = 135;
 
     private delegate void Kernel(ReadOnlySpan<byte> source, Span<byte> destination);
 
