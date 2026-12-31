@@ -34,7 +34,7 @@ internal sealed unsafe partial class SurfaceTests
     {
         using var application = new TestApplication();
         using var renderer = new MetalRenderer(application.Queue);
-        using var surface = new SurfaceTexture(Native, new(Width, Height), format);
+        using var surface = new SurfaceTexture(Native, new Size32(Width, Height), format);
         Assert.AreEqual(new Size32(Width, Height), surface.Size);
         var options = new RenderOptions { Background = Colors.Black };
         application.Submit(commands => renderer.Render(commands, surface.Texture, CreatePatches(), options));
@@ -57,6 +57,46 @@ internal sealed unsafe partial class SurfaceTests
             IOSurfaceUnlock(surface.Surface, IOSurfaceLockOptions.kIOSurfaceLockReadOnly, null);
             CollectionAssert.AreEqual(new byte[] { 200, 60, 120, 255 }, color);
         }
+    }
+
+    // Another library can want the numbers without a conversion, or give a surface that does not say what its pixels are.
+    [TestMethod]
+    public void AFormatOfTheCaller_ReplacesTheOneOfTheSurface()
+    {
+        using var buffer = new PixelBuffer(kCVPixelFormatType_32BGRA);
+        using var ofBuffer = new SurfaceTexture(Native, buffer.Native, MTLPixelFormat.MTLPixelFormatBGRA8Unorm);
+        using var ofSurface = new SurfaceTexture(Native, ofBuffer.Surface, MTLPixelFormat.MTLPixelFormatBGRA8Unorm);
+        Assert.AreEqual(MTLPixelFormat.MTLPixelFormatBGRA8Unorm, ofBuffer.Texture.PixelFormat());
+        Assert.AreEqual(MTLPixelFormat.MTLPixelFormatBGRA8Unorm, ofSurface.Texture.PixelFormat());
+        Assert.ThrowsExactly<ArgumentException>(() => new SurfaceTexture(Native, buffer.Native, MTLPixelFormat.MTLPixelFormatRGBA16Float)); // More bytes for a pixel
+        Assert.ThrowsExactly<ArgumentException>(() => new SurfaceTexture(Native, ofBuffer.Surface, MTLPixelFormat.MTLPixelFormatR32Uint));
+    }
+
+    // Each search for a surface gives another object.
+    [TestMethod]
+    public void ASurfaceThatIsFoundAgain_IsNotReadAndWrittenAtOnce()
+    {
+        using var application = new TestApplication();
+        using var renderer = new MetalRenderer(application.Queue);
+        using var target = new SurfaceTexture(Native, new Size32(Width, Height));
+        var found = IOSurfaceLookup(IOSurfaceGetID(target.Surface));
+        Assert.AreNotEqual(0, found.Handle);
+        using var same = new SurfaceTexture(Native, found);
+        CFRelease((void*)found.Handle);
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(new TextureImage(same.Texture, BitmapAlpha.Opaque), new(0, 0, Width, Height));
+        application.Submit(commands => Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(commands, target.Texture, recorder)));
+    }
+
+    [TestMethod]
+    public void APixelBufferWithoutASurface_CannotBeShown()
+    {
+        using var first = new PixelBuffer(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
+        var video = VideoImage.FromPixelBuffer(Native, first.Native);
+        using var other = new PixelBuffer(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, hasSurface: false);
+        Assert.IsTrue(video.CanShow(first.Native));
+        Assert.IsFalse(video.CanShow(other.Native));
+        Assert.ThrowsExactly<ArgumentException>(() => video.SetPixelBuffer(Native, other.Native));
     }
 
     // What a window does, for each of its color modes. A layer also has drawables if no window shows it.

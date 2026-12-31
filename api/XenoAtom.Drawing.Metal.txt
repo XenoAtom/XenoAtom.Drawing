@@ -55,6 +55,8 @@ namespace XenoAtom.Drawing.Metal
         public SurfaceTexture(Pomme.Metal.MTLDeviceProtocol device, Pomme.CoreGraphics.IOSurfaceRef surface) { }
         public SurfaceTexture(Pomme.Metal.MTLDeviceProtocol device, Pomme.CoreVideo.CVBufferRef pixelBuffer) { }
         public SurfaceTexture(Pomme.Metal.MTLDeviceProtocol device, XenoAtom.Drawing.Size32 size) { }
+        public SurfaceTexture(Pomme.Metal.MTLDeviceProtocol device, Pomme.CoreGraphics.IOSurfaceRef surface, Pomme.Metal.MTLPixelFormat format) { }
+        public SurfaceTexture(Pomme.Metal.MTLDeviceProtocol device, Pomme.CoreVideo.CVBufferRef pixelBuffer, Pomme.Metal.MTLPixelFormat format) { }
         public SurfaceTexture(Pomme.Metal.MTLDeviceProtocol device, XenoAtom.Drawing.Size32 size, Pomme.Metal.MTLPixelFormat format) { }
         public XenoAtom.Drawing.Size32 Size { get; }
         public Pomme.CoreGraphics.IOSurfaceRef Surface { get; }

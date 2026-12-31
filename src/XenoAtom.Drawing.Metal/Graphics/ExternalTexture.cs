@@ -13,7 +13,7 @@ internal static class ExternalTexture
 {
     /// <summary>Creates an object that keeps a texture until it is disposed or collected.</summary>
     /// <exception cref="ArgumentNullException">The texture is null.</exception>
-    /// <exception cref="ArgumentException">The renderer does not know the format.</exception>
+    /// <exception cref="ArgumentException">The texture is not a 2D texture, or the renderer does not know the format.</exception>
     public static Texture Create(MTLTextureProtocol texture, string name) => new(texture, GetDescription(texture, name));
 
     /// <summary>Gets the description of a texture.</summary>
@@ -30,6 +30,10 @@ internal static class ExternalTexture
             throw new ArgumentException($"A renderer has no use for a texture with the format {format}.", name);
         }
         var type = texture.TextureType();
+        if (type is not (MTLTextureType.MTLTextureType2D or MTLTextureType.MTLTextureType2DMultisample))
+        {
+            throw new ArgumentException($"A renderer needs a texture with the type {MTLTextureType.MTLTextureType2D}, and not {type}. Give a 2D view of one layer.", name);
+        }
         var usage = texture.Usage();
         return new()
         {
@@ -39,11 +43,10 @@ internal static class ExternalTexture
             MipLevels = (uint)texture.MipmapLevelCount(),
             ArrayLayers = (uint)texture.ArrayLength(),
             Format = known,
-            Kind = type == MTLTextureType.MTLTextureType3D ? TextureKind.Texture3D : TextureKind.Texture2D,
+            Kind = TextureKind.Texture2D,
             SampleCount = texture.SampleCount() == 1 ? TextureSampleCount.Count1 : TextureSampleCount.Count4,
             Usage = (Has(MTLTextureUsage.MTLTextureUsageShaderRead) ? TextureUsage.Sampled : 0)
-                | (Has(MTLTextureUsage.MTLTextureUsageRenderTarget) ? TextureUsage.RenderTarget : 0)
-                | (type is MTLTextureType.MTLTextureTypeCube or MTLTextureType.MTLTextureTypeCubeArray ? TextureUsage.Cubemap : 0),
+                | (Has(MTLTextureUsage.MTLTextureUsageRenderTarget) ? TextureUsage.RenderTarget : 0),
         };
 
         // A texture of unknown usage can have all.

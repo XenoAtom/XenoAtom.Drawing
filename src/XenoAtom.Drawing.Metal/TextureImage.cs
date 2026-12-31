@@ -50,10 +50,11 @@ public sealed partial class TextureImage : IDisposable
     /// <exception cref="ArgumentException">A renderer cannot draw such a texture, or the alpha is <see cref="BitmapAlpha.Straight"/>.</exception>
     public TextureImage(MTLTextureProtocol texture, BitmapAlpha alpha) : this(ExternalTexture.Create(texture, nameof(texture)), null, alpha)
     {
-        if (Texture.ArrayLayers != 1)
-        {
-            throw new ArgumentException("The texture has several layers. Give a view of one of them.", nameof(texture));
-        }
+        var swizzle = texture.Swizzle();
+        CheckSwizzle(IsColor(swizzle.red) && IsColor(swizzle.green) && IsColor(swizzle.blue) && !GivesColor(swizzle.alpha), nameof(texture));
+
+        static bool IsColor(MTLTextureSwizzle channel) => channel != MTLTextureSwizzle.MTLTextureSwizzleAlpha;
+        static bool GivesColor(MTLTextureSwizzle channel) => channel is MTLTextureSwizzle.MTLTextureSwizzleRed or MTLTextureSwizzle.MTLTextureSwizzleGreen or MTLTextureSwizzle.MTLTextureSwizzleBlue;
     }
 
     /// <summary>Creates an image with a texture of a renderer.</summary>
@@ -72,13 +73,9 @@ public sealed partial class TextureImage : IDisposable
         {
             throw new ArgumentException("The view has several layers.", nameof(view));
         }
-        // The texture unit decodes RGB before it exchanges channels. The shader must be able to undo that step on RGB alone.
         var swizzle = view.Swizzle;
-        if (Colors == ImageColors.DecodedAlpha && (swizzle.Red == TextureComponent.Alpha || swizzle.Green == TextureComponent.Alpha
-            || swizzle.Blue == TextureComponent.Alpha || swizzle.Alpha is TextureComponent.Red or TextureComponent.Green or TextureComponent.Blue))
-        {
-            throw new ArgumentException("Use a view without sRGB to exchange alpha and color channels of encoded products.", nameof(view));
-        }
+        CheckSwizzle(swizzle.Red != TextureComponent.Alpha && swizzle.Green != TextureComponent.Alpha && swizzle.Blue != TextureComponent.Alpha
+            && swizzle.Alpha is not (TextureComponent.Red or TextureComponent.Green or TextureComponent.Blue), nameof(view));
     }
 
     /// <summary>Gets the texture of Metal. It belongs to the image: retain it to use it for longer.</summary>
@@ -106,6 +103,15 @@ public sealed partial class TextureImage : IDisposable
 
     /// <summary>Gets the view of a test, or null if the image has the whole texture.</summary>
     internal TextureView? View => _view;
+
+    // The texture unit decodes RGB before it exchanges channels. The shader must be able to undo that step on RGB alone.
+    private void CheckSwizzle(bool keepsAlphaApart, string name)
+    {
+        if (Colors == ImageColors.DecodedAlpha && !keepsAlphaApart)
+        {
+            throw new ArgumentException("Use a view without sRGB to exchange alpha and color channels of encoded products.", name);
+        }
+    }
 
     private static Texture GetTexture(TextureView view)
     {

@@ -582,10 +582,9 @@ public sealed class MetalRenderer : IDisposable
             throw new ArgumentNullException(nameof(commands));
         }
         var description = ExternalTexture.GetDescription(target, nameof(target));
-        if ((description.Usage & TextureUsage.RenderTarget) == 0 || (description.Usage & TextureUsage.Cubemap) != 0 || description.Kind != TextureKind.Texture2D
-            || description.ArrayLayers != 1 || description.MipLevels != 1)
+        if ((description.Usage & TextureUsage.RenderTarget) == 0 || description.MipLevels != 1)
         {
-            throw new ArgumentException("The target has to be a 2D texture with one level, one layer and MTLTextureUsageRenderTarget.", nameof(target));
+            throw new ArgumentException("The target has to be a 2D texture with one level and MTLTextureUsageRenderTarget.", nameof(target));
         }
         if (commands.Status() != MTLCommandBufferStatus.MTLCommandBufferStatusNotEnqueued)
         {
@@ -598,6 +597,7 @@ public sealed class MetalRenderer : IDisposable
                 throw new ArgumentException("The command buffer belongs to another queue than the renderer.", nameof(commands));
             }
         }
+        _device.Refresh(); // It counts the failures
         if (_device.FailureCount is var count && count != _failureCount)
         {
             // The caches can have pixels that the GPU never wrote.
@@ -620,8 +620,19 @@ public sealed class MetalRenderer : IDisposable
 
     private void End()
     {
-        _commands.End();
-        Forget();
+        try
+        {
+            _commands.End();
+        }
+        catch
+        {
+            _commands.Reset(); // So that the next frame can begin
+            throw;
+        }
+        finally
+        {
+            Forget();
+        }
     }
 
     private void Forget() => _target.Show(default, _target.Description);

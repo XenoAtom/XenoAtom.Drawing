@@ -425,7 +425,7 @@ internal sealed unsafe class CommandBuffer(GraphicsDevice device) : GraphicsObje
         {
             for (var level = 0u; level < texture.MipLevels; level++)
             {
-                BeginRenderEncoder(texture, level, layer, null, new(0, 0, 0, 0), default(RgbaFloat), null);
+                BeginRenderEncoder(texture, level, layer, null, new(0, 0, 0, 0), default(RgbaFloat), null, hasDraws: false);
                 EndEncoder();
             }
         }
@@ -524,13 +524,13 @@ internal sealed unsafe class CommandBuffer(GraphicsDevice device) : GraphicsObje
         {
             throw new GraphicsException("The depth of a pass is not kept for the next one, which has to clear it.");
         }
-        BeginRenderEncoder(framebuffer.ColorTargets[0].Target, 0, 0, framebuffer.DepthTarget?.Target, _area, _clearColor, _clearDepth);
+        BeginRenderEncoder(framebuffer.ColorTargets[0].Target, 0, 0, framebuffer.DepthTarget?.Target, _area, _clearColor, _clearDepth, hasDraws: true);
         (_passArea, _clearColor, _clearDepth) = (_area, null, null);
         (_passScissor, _passPipeline, _passDepthStencil, _hasPassViewport, _hasVertexConstants, _hasFragmentConstants) = (default, 0, 0, false, false, false);
         _graphics.Invalidate();
     }
 
-    private void BeginRenderEncoder(Texture color, uint level, uint layer, Texture? depth, Area area, RgbaFloat? clearColor, float? clearDepth)
+    private void BeginRenderEncoder(Texture color, uint level, uint layer, Texture? depth, Area area, RgbaFloat? clearColor, float? clearDepth, bool hasDraws)
     {
         ObjectDisposedException.ThrowIf(color.IsDisposed, color);
         using var pool = new AutoreleasePool();
@@ -587,9 +587,11 @@ internal sealed unsafe class CommandBuffer(GraphicsDevice device) : GraphicsObje
         if (_queries is not null)
         {
             samples.SetStartOfVertexSampleIndex(TakeStart());
-            samples.SetEndOfVertexSampleIndex(MTLCounterDontSample);
             samples.SetStartOfFragmentSampleIndex(MTLCounterDontSample);
-            samples.SetEndOfFragmentSampleIndex(_query + 1);
+
+            // Without a draw, the GPU never writes the times of the fragments.
+            samples.SetEndOfVertexSampleIndex(hasDraws ? MTLCounterDontSample : _query + 1);
+            samples.SetEndOfFragmentSampleIndex(hasDraws ? _query + 1 : MTLCounterDontSample);
         }
         _render = new(KeepEncoder(Native.RenderCommandEncoderWithDescriptor(pass).Handle));
     }
@@ -608,7 +610,7 @@ internal sealed unsafe class CommandBuffer(GraphicsDevice device) : GraphicsObje
         if (_clearColor is not null)
         {
             EndEncoder();
-            BeginRenderEncoder(_framebuffer!.ColorTargets[0].Target, 0, 0, null, _area, _clearColor, null);
+            BeginRenderEncoder(_framebuffer!.ColorTargets[0].Target, 0, 0, null, _area, _clearColor, null, hasDraws: false);
             _clearColor = null;
         }
         if (_render.Handle != 0)

@@ -187,6 +187,82 @@ internal sealed unsafe class MetalRendererTests
         Assert.IsLessThan(used.Take(8).Max() + 8 * 128 * 1024, used.TakeLast(4).Min(), string.Join(", ", used));
     }
 
+    // The command buffer has its own times, which come from another part of Metal.
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void GpuTimes_FitIntoThoseOfTheCommandBuffer(bool hasDraws)
+    {
+        using var application = new TestApplication();
+        using var renderer = new MetalRenderer(application.Queue) { MeasuresGpuTime = true };
+        using var target = new TestTarget(MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB, Width * 8, Height * 8);
+        var picture = hasDraws ? CreatePicture(1) : new PictureRecorder().Finish();
+        var times = new GpuFrameTime[1];
+        for (var i = 0; i < 20; i++)
+        {
+            var whole = TimeSpan.Zero;
+            application.Submit(commands =>
+            {
+                renderer.Render(commands, target.Texture, picture, new() { Background = Colors.White, Transform = Matrix3x2F64.CreateScale(8 - i * 0.1) });
+                commands.Commit();
+                commands.WaitUntilCompleted();
+                whole = TimeSpan.FromSeconds(commands.GPUEndTime() - commands.GPUStartTime());
+            }, isCommitted: true);
+            Assert.AreEqual(1, renderer.ReadGpuTimes(times), $"Frame {i} has no time");
+            Assert.IsGreaterThan(TimeSpan.Zero, times[0].Time);
+            Assert.IsLessThanOrEqualTo(whole + TimeSpan.FromMicroseconds(1), times[0].Time);
+        }
+    }
+
+    [TestMethod]
+    public void TexturesOfOtherTypes_Throw()
+    {
+        using var application = new TestApplication();
+        using var renderer = new MetalRenderer(application.Queue);
+        using var pool = new AutoreleasePool();
+        foreach (var type in new[] { MTLTextureType.MTLTextureType1D, MTLTextureType.MTLTextureType1DArray, MTLTextureType.MTLTextureType2DArray, MTLTextureType.MTLTextureTypeCube, MTLTextureType.MTLTextureType3D })
+        {
+            var descriptor = MTLTextureDescriptor.New();
+            descriptor.SetTextureType(type);
+            descriptor.SetPixelFormat(MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB);
+            descriptor.SetWidth(16);
+            descriptor.SetHeight(type is MTLTextureType.MTLTextureType1D or MTLTextureType.MTLTextureType1DArray ? 1u : 16u);
+            descriptor.SetUsage(type is MTLTextureType.MTLTextureType1D or MTLTextureType.MTLTextureType1DArray
+                ? MTLTextureUsage.MTLTextureUsageShaderRead : MTLTextureUsage.MTLTextureUsageShaderRead | MTLTextureUsage.MTLTextureUsageRenderTarget);
+            var texture = Native.NewTextureWithDescriptor(descriptor);
+            objc_release(new(descriptor.Handle));
+            Assert.ThrowsExactly<ArgumentException>(() => new TextureImage(texture, BitmapAlpha.Opaque), type.ToString());
+            application.Submit(commands => Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(commands, texture, CreatePicture(1)), type.ToString()));
+            objc_release(new(texture.Handle));
+        }
+    }
+
+    // The texture unit decodes the colors before it exchanges them with the alpha, and no shader can undo this.
+    [TestMethod]
+    public void AViewThatExchangesColorsAndAlpha_NeedsAFormatWithoutSrgb()
+    {
+        foreach (var format in new[] { MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB, MTLPixelFormat.MTLPixelFormatRGBA8Unorm })
+        {
+            using var target = new TestTarget(format, 16, 16);
+            var view = target.Texture.NewTextureViewWithPixelFormatTextureTypeLevelsSlicesSwizzle(format, MTLTextureType.MTLTextureType2D, new(0, 1), new(0, 1), new()
+            {
+                red = MTLTextureSwizzle.MTLTextureSwizzleAlpha,
+                green = MTLTextureSwizzle.MTLTextureSwizzleGreen,
+                blue = MTLTextureSwizzle.MTLTextureSwizzleBlue,
+                alpha = MTLTextureSwizzle.MTLTextureSwizzleRed,
+            });
+            if (format == MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB)
+            {
+                Assert.ThrowsExactly<ArgumentException>(() => new TextureImage(view, BitmapAlpha.PremultipliedEncoded));
+            }
+            else
+            {
+                new TextureImage(view, BitmapAlpha.PremultipliedEncoded).Dispose();
+            }
+            objc_release(new(view.Handle));
+        }
+    }
+
     [TestMethod]
     public void TargetsOfSeveralSizes_TakeTurns()
     {

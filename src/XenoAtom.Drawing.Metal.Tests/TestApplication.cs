@@ -9,12 +9,17 @@ internal sealed class TestApplication : IDisposable
 {
     public MTLCommandQueueProtocol Queue { get; } = GpuDevice.Instance.Native.NewCommandQueue();
 
-    public void Submit(Action<MTLCommandBufferProtocol> record)
+    /// <param name="record">Records the commands.</param>
+    /// <param name="isCommitted">Whether this also commits them.</param>
+    public void Submit(Action<MTLCommandBufferProtocol> record, bool isCommitted = false)
     {
         using var pool = new AutoreleasePool();
         var commands = Queue.CommandBuffer();
         record(commands);
-        commands.Commit();
+        if (!isCommitted)
+        {
+            commands.Commit();
+        }
         commands.WaitUntilCompleted();
         Assert.AreEqual(MTLCommandBufferStatus.MTLCommandBufferStatusCompleted, commands.Status());
     }

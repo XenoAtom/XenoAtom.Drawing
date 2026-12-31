@@ -395,13 +395,11 @@ internal readonly record struct FramebufferAttachment(Texture Target)
 internal sealed unsafe class TimestampQueryPool : GraphicsObject
 {
     private readonly RecordingToken[] _writers;
-    private readonly double _ticks;
 
     public TimestampQueryPool(GraphicsDevice device, uint count) : base(device)
     {
         using var pool = new AutoreleasePool();
         _writers = new RecordingToken[count];
-        _ticks = (double)TimeSpan.TicksPerSecond / Math.Max(1, device.Native.QueryTimestampFrequency());
         var set = GetCounterSet(device);
         if (set.Handle == 0 || !device.Native.SupportsCounterSampling(MTLCounterSamplingPoint.MTLCounterSamplingPointAtStageBoundary))
         {
@@ -443,7 +441,7 @@ internal sealed unsafe class TimestampQueryPool : GraphicsObject
         {
             return false;
         }
-        time = TimeSpan.FromTicks((long)(value * _ticks));
+        time = TimeSpan.FromTicks((long)(value / TimeSpan.NanosecondsPerTick)); // Metal has converted it from the clock of the GPU
         return true;
     }
 

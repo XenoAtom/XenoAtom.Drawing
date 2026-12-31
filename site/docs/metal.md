@@ -121,7 +121,7 @@ void Show(nint ioSurface)
 }
 ```
 
-- **To use a surface that you got,** pass its `IOSurfaceRef` or `CVPixelBufferRef` to the constructor.
+- **To use a surface that you got,** pass its `IOSurfaceRef` or `CVPixelBufferRef` to the constructor. Its pixel format gives the one of the texture. If it has none, or if you want another one, also pass an `MTLPixelFormat`.
 - **To draw it in a picture,** use `new TextureImage(surface.Texture, alpha)`.
 - **The others must wait for your commands.** Metal only orders the commands of one queue. Instead of `WaitUntilCompleted`, you can signal an `MTLSharedEvent`.
 - **Use two or three surfaces in turns** if you draw again while the last one is still on the screen.
@@ -179,7 +179,7 @@ void ShowFrame(CVBufferRef pixelBuffer)
 - **The size and the colors** come from the pixel buffer, also for HDR.
 - **You can release the pixel buffer at once.** The video keeps it until the GPU has read it. Give a pool with a fixed size three more.
 - **Ask the decoder for `420v`, or for `x420` with 10 bits.** Metal cannot read the compressed formats with 10 bits.
-- **Frames with red, green and blue** go into a `SurfaceTexture`.
+- **Frames with red, green and blue** go into a `SurfaceTexture`. Ask ScreenCaptureKit for the color space sRGB, because a `TextureImage` expects it.
 
 ## A faster start
 

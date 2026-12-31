@@ -37,8 +37,8 @@ public sealed partial class VideoImage
     }
 
     /// <summary>
-    /// Gets whether a pixel buffer has the size, the visible area and the format of this video. If not, the stream has changed: create another video with
-    /// <see cref="FromPixelBuffer"/>, and put it into the same <see cref="ImageSlot"/>.
+    /// Gets whether a pixel buffer has an <c>IOSurface</c>, and the size, the visible area and the format of this video. If not, the stream has changed: create
+    /// another video with <see cref="FromPixelBuffer"/>, and put it into the same <see cref="ImageSlot"/>.
     /// </summary>
     /// <param name="pixelBuffer">The pixel buffer (<c>CVPixelBufferRef</c>).</param>
     /// <exception cref="ArgumentNullException"><paramref name="pixelBuffer"/> is null.</exception>
@@ -47,7 +47,7 @@ public sealed partial class VideoImage
     {
         var layout = PixelBufferLayout.Get(pixelBuffer, nameof(pixelBuffer));
         var size = GetSize(pixelBuffer);
-        return size == PlaneSize && layout.HasAlpha == HasAlpha && PixelBufferLayout.GetVisibleArea(pixelBuffer, size) == VisibleArea
+        return CVPixelBufferGetIOSurface(pixelBuffer).Handle != 0 && size == PlaneSize && layout.HasAlpha == HasAlpha && PixelBufferLayout.GetVisibleArea(pixelBuffer, size) == VisibleArea
             && layout.GetFormat(pixelBuffer, nameof(pixelBuffer)) == Format;
     }
 

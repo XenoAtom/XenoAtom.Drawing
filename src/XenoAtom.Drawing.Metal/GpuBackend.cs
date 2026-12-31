@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using XenoAtom.Drawing.Metal.Graphics;
+using static Pomme.IOSurface;
 using static Pomme.Metal;
 
 namespace XenoAtom.Drawing.Gpu;
@@ -26,7 +27,14 @@ internal static class GpuBackend
             return false;
         }
         var (first, second) = (GetRoot(texture.Native), GetRoot(other.Native));
-        return first.Handle == second.Handle || first.Iosurface().Handle is var surface && surface != 0 && surface == second.Iosurface().Handle && first.IosurfacePlane() == second.IosurfacePlane();
+        if (first.Handle == second.Handle)
+        {
+            return true;
+        }
+
+        // Each search for a surface gives another object, with the same number.
+        var (surface, otherSurface) = (first.Iosurface(), second.Iosurface());
+        return surface.Handle != 0 && otherSurface.Handle != 0 && IOSurfaceGetID(surface) == IOSurfaceGetID(otherSurface) && first.IosurfacePlane() == second.IosurfacePlane();
     }
 
     /// <summary>Keeps what the planes of a video belong to until the GPU has read them. Metal only keeps the textures.</summary>
