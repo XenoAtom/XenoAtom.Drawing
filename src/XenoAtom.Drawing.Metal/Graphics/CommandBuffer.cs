@@ -440,6 +440,7 @@ internal sealed unsafe class CommandBuffer(GraphicsDevice device) : GraphicsObje
         if ((query & 1) == 0)
         {
             (_queries, _query, _hasStart) = (queries, query, false);
+            Keep(queries.Native.Handle);
         }
         else
         {

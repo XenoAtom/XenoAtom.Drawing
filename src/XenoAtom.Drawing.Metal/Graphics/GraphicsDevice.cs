@@ -347,6 +347,12 @@ internal sealed unsafe class GraphicsDevice : IDisposable
         {
             _isDisposed = true;
             Collect();
+            foreach (var recording in _pending)
+            {
+                recording.HandOver();
+                Release(recording);
+            }
+            _pending.Clear();
             FreeChunks(long.MaxValue);
             foreach (var recording in _freeRecordings)
             {
@@ -729,6 +735,23 @@ internal sealed unsafe class CommandRecording(GraphicsDevice device)
         using var pool = new AutoreleasePool();
         var native = objc_loadWeak(_weak);
         return native.Handle == 0 || Check(new(native.Handle));
+    }
+
+    /// <summary>
+    /// Lets a command buffer of the application keep everything itself that it still needs, because nothing here will see its end. The runtime of Objective-C releases
+    /// these objects after the command buffer, also if that is never submitted.
+    /// </summary>
+    public void HandOver()
+    {
+        using var pool = new AutoreleasePool();
+        var native = objc_loadWeak(_weak);
+        if (native.Handle != 0)
+        {
+            foreach (var handle in _kept)
+            {
+                objc_setAssociatedObject(native, (void*)handle, new(handle), objc_AssociationPolicy.OBJC_ASSOCIATION_RETAIN);
+            }
+        }
     }
 
     public void Release()

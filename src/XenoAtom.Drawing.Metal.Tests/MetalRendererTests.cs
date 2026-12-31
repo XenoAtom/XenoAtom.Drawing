@@ -111,17 +111,19 @@ internal sealed unsafe class MetalRendererTests
         AssertAreClose(ToBytes(CreatePicture(1).ToBitmap(new(Width, Height), new() { Background = Colors.White }), MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB), target.GetPixels());
     }
 
-    // A command buffer can wait for long, and what it draws must not be freed or change before that.
+    // A command buffer can wait for long, also after the renderer is disposed, and what it draws must not be freed or change before that.
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void CommandBuffersThatAreCommittedLate_HaveTheirPixels(bool hasUnretainedReferences)
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public void CommandBuffersThatAreCommittedLate_HaveTheirPixels(bool hasUnretainedReferences, bool measuresGpuTime)
     {
         using var application = new TestApplication();
         using var other = new TestTarget(MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB, Width, Height);
         var targets = new TestTarget[4];
         var late = new MTLCommandBufferProtocol[targets.Length];
-        using (var renderer = new MetalRenderer(application.Queue))
+        using (var renderer = new MetalRenderer(application.Queue) { MeasuresGpuTime = measuresGpuTime })
         {
             for (var i = 0; i < targets.Length; i++)
             {
@@ -139,30 +141,50 @@ internal sealed unsafe class MetalRendererTests
                     renderer.Trim();
                 }
             }
-
-            // With unretained references, the renderer has to live as long as its commands.
-            if (hasUnretainedReferences)
-            {
-                Commit();
-            }
         }
-        if (!hasUnretainedReferences)
+        for (var i = late.Length - 1; i >= 0; i--)
         {
-            Commit();
+            late[i].Commit();
+            late[i].WaitUntilCompleted();
+            Assert.AreEqual(MTLCommandBufferStatus.MTLCommandBufferStatusCompleted, late[i].Status());
+            objc_release(new(late[i].Handle));
+            AssertAreClose(ToBytes(CreatePicture(i).ToBitmap(new(Width, Height), new() { Background = Colors.White }), MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB), targets[i].GetPixels());
+            targets[i].Dispose();
+        }
+    }
+
+    // What the commands need is then the only thing left of the renderer. It goes with the command buffer, whether the GPU executes it or not.
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public void CommandBuffersThatOutliveTheRenderer_KeepNoMemory(bool hasUnretainedReferences, bool isCommitted)
+    {
+        using var application = new TestApplication();
+        using var target = new TestTarget(MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB, Width, Height);
+        var used = new List<ulong>();
+        for (var i = 0; i < 24; i++)
+        {
+            using (new AutoreleasePool())
+            {
+                var commands = hasUnretainedReferences ? application.Queue.CommandBufferWithUnretainedReferences() : application.Queue.CommandBuffer();
+                using (var renderer = new MetalRenderer(application.Queue) { MeasuresGpuTime = true })
+                {
+                    renderer.Render(commands, target.Texture, CreatePicture(i % 3), new() { Background = Colors.White });
+                }
+                if (isCommitted)
+                {
+                    commands.Commit();
+                    commands.WaitUntilCompleted();
+                    Assert.AreEqual(MTLCommandBufferStatus.MTLCommandBufferStatusCompleted, commands.Status());
+                }
+            }
+            used.Add(GpuDevice.Instance.Native.CurrentAllocatedSize());
         }
 
-        void Commit()
-        {
-            for (var i = late.Length - 1; i >= 0; i--)
-            {
-                late[i].Commit();
-                late[i].WaitUntilCompleted();
-                Assert.AreEqual(MTLCommandBufferStatus.MTLCommandBufferStatusCompleted, late[i].Status());
-                objc_release(new(late[i].Handle));
-                AssertAreClose(ToBytes(CreatePicture(i).ToBitmap(new(Width, Height), new() { Background = Colors.White }), MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB), targets[i].GetPixels());
-                targets[i].Dispose();
-            }
-        }
+        // Metal frees some of it later. A renderer has more than 256 KB for a frame.
+        Assert.IsLessThan(used.Take(8).Max() + 8 * 128 * 1024, used.TakeLast(4).Min(), string.Join(", ", used));
     }
 
     [TestMethod]
