@@ -30,8 +30,9 @@ internal sealed partial class LongRunTests
     private const long MaxGrowthAfterTrim = 2 << 20;
 
     // Every image is new. When the page for small ones is full, there is another one of 21 MB beside it, until most of the images in the first one
-    // are gone. A smaller one for the next images can also be there, and a buffer from before a change.
-    private const long MaxGrowthOnTheGpu = 40 << 20;
+    // are gone. A smaller one of 5 MB for the next images can also be there. The buffer with the edges of paths doubles when the texts need a little more
+    // room, from 8 to 16 MB, and the one before stays as a spare for some frames. Both come at the same time in few rounds: in one of 366, it was 50 MB.
+    private const long MaxGrowthOnTheGpu = 56 << 20;
 
     // The textures of layers come and go. Those of an image go after the garbage collector has found that nobody has it any more, and one image can have
     // 20 objects. So there are 210 to 300 objects, also after a round that follows a Trim.
@@ -170,8 +171,10 @@ internal sealed partial class LongRunTests
             device.Device.Submit(target.Commands).Wait();
         }
 
+        // The public renderers begin their calls like this. Without it, the objects that Metal and its validation leave would stay until the thread ends.
         void Render(in RenderOptions options)
         {
+            using var calls = GpuBackend.BeginCalls();
             var commands = target.Commands;
             commands.Begin(CommandBufferBeginFlags.OneTime);
             renderer.Render(commands, target.Framebuffer, recorder, options);
