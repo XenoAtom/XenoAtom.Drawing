@@ -3,7 +3,7 @@
 
   <PropertyGroup>
     <RootNamespace>XenoAtom.Drawing</RootNamespace>
-    <Description>2D vector graphics in .NET: pictures made of shapes, paths and strokes, bitmaps with fast managed codecs for PNG and JPEG, and messages that send pictures to another process. No native library.</Description>
+    <Description>2D vector graphics in .NET: pictures made of shapes, paths and strokes, bitmaps with fast managed codecs for PNG and JPEG, and messages that send pictures to another process with the same build. No native library.</Description>
     <PackageTags>graphics;2d;vector;drawing;path;bitmap;image;png;jpeg;codec;simd;ipc</PackageTags>
   </PropertyGroup>
 

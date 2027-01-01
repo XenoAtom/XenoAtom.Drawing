@@ -117,7 +117,7 @@ The [TwoProcesses sample](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main
 2. Send its length and its bytes. You can then call `ResetWrittenCount()` to reuse the buffer.
 3. Give `TryLoad` each complete message once, in order. Finish drawing before the next load, which can change images in earlier frames.
 
-The format can change with any build. Keep your document in its own format.
+The format can change with any build, also within 1.x. Keep your document in its own format.
 
 ### What changes between frames
 

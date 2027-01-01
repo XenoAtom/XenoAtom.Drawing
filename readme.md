@@ -46,7 +46,7 @@ The window uses [Metal](https://xenoatom.github.io/drawing/docs/metal/) on a Mac
 | `XenoAtom.Drawing.Svg` | Reads SVG files into pictures |
 | `XenoAtom.Drawing.Primitives` | Points, colors and paths. It comes with the others |
 
-They need .NET 11.
+They need .NET 11. Use the same version for all of them. [Systems and versions](https://xenoatom.github.io/drawing/docs/getting-started/#systems) says what is tested.
 
 ## 🚀 Quick start
 

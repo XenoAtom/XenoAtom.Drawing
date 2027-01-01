@@ -19,7 +19,7 @@ You need .NET 11.
 | `XenoAtom.Drawing.Svg` | Reads [SVG files](svg.md) |
 | `XenoAtom.Drawing.Primitives` | Points, rectangles, colors, paths and strokes. It comes with the others |
 
-Each package brings the ones it needs. All of them work with NativeAOT and trimming.
+Each package brings the ones it needs. All of them work with NativeAOT and trimming. Use [the same version](#versions) for all of them.
 
 ```sh
 dotnet add package XenoAtom.Drawing
@@ -110,6 +110,24 @@ dotnet run --project samples/Gallery -c Release -- window
 ```
 
 The arrow keys turn the pages, and C changes the color mode.
+
+## Systems
+
+| System | Without a GPU | With the GPU |
+| :--- | :--- | :--- |
+| Windows x64 | Tested for each change | Vulkan 1.3, tested by hand with cards of NVIDIA and AMD |
+| Linux x64 and Arm64 | Tested for each change | Vulkan 1.3, tested for each change with a software driver |
+| macOS 26 on Apple silicon | Tested for each change | Metal, tested for each change. Vulkan with MoltenVK, tested by hand |
+| Older macOS, Intel Macs, Windows Arm64 | Not tested | Vulkan, not tested |
+
+Android, iOS and the browser are not supported.
+
+## Versions
+
+- **Use the same version for all packages.** They share internal code, so each one needs exactly its own version of the others. If you mix them, NuGet warns with `NU1608` or stops with `NU1107`.
+- **The public API only grows in 1.x.** What is there stays.
+- **Single pixels can change** with a new version. So can the places of glyphs, when HarfBuzz or Unicode is newer. Compare pictures with a tolerance in your tests.
+- **Pictures between processes** need [the same build](reading.md#send-a-picture-to-another-process) on both sides. Do not store them in files.
 
 ## Where to go next
 

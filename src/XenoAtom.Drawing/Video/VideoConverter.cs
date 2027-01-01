@@ -110,6 +110,7 @@ public sealed class VideoConverter
     /// <summary>Converts a frame into a bitmap.</summary>
     /// <param name="planes">The frame.</param>
     /// <param name="target">The bitmap. It has the size of the picture, and any format. All of its pixels change.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="target"/> is null.</exception>
     /// <exception cref="ArgumentException">The bitmap has another size, or a plane has too few bytes.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A stride is shorter than a row.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes the bitmap.</exception>
