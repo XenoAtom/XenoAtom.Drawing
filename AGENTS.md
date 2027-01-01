@@ -12,6 +12,7 @@ Paths/commands below are relative to this directory.
 - `eng/metal/`: writes the shaders for Metal from the GLSL. Run it after each change of a shader: a test fails until then. Their tests are in `src/XenoAtom.Drawing.Gpu.Tests/`.
 - Tests: one `*.Tests` project beside each library (MSTest)
 - `src/XenoAtom.Drawing.Docs.Tests/`: compiles all code in the docs and the skills, and checks their links. A block that cannot compile has `<!-- does not compile: reason -->` on the line above it.
+- `src/XenoAtom.Drawing.PackageDocs/`: takes the internal members out of the XML docs in each package (`doc/development.md`, "The docs in the packages").
 - `samples/HelloDrawing/`: the quick start of the readme, which shows the same code.
 - `samples/Gallery/`: a page for each feature, as PNG files or in a window. A new feature gets a place on a page, and `site/gallery.md` shows its picture. `dotnet run --project samples/Gallery -c Release -- docs` draws the ones that have changed, and `eng/images/web.sh` their small copies for the website. Look at them before you commit.
 - Plans: `.alta/plans/`. The overview, `2026-12-25-drawing-00-overview.md`, has the design decisions and the rules for all of them. Read it before you change a design.

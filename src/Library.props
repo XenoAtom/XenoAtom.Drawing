@@ -63,6 +63,39 @@
   </Target>
 
   <!--
+    The XML docs in a package have only what others can use. The compiler writes all members into the file in bin/, which stays as it is, and a copy without the
+    internal ones goes into the package. doc/development.md, "The docs in the packages", says more.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)XenoAtom.Drawing.PackageDocs/XenoAtom.Drawing.PackageDocs.csproj" ReferenceOutputAssembly="false" Private="false" PrivateAssets="all" />
+  </ItemGroup>
+  <PropertyGroup>
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);UsePackageDocs</TargetsForTfmSpecificBuildOutput>
+  </PropertyGroup>
+  <Target Name="SetPackageDocs">
+    <PropertyGroup>
+      <_PackageDocsFolder>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'package-docs'))</_PackageDocsFolder>
+      <_PackageDocs>$(_PackageDocsFolder)$(AssemblyName).xml</_PackageDocs>
+      <_PackageDocsReferences>$(_PackageDocsFolder)references.txt</_PackageDocsReferences>
+      <_PackageDocsTool>$(MSBuildThisFileDirectory)XenoAtom.Drawing.PackageDocs/bin/$(Configuration)/net11.0/XenoAtom.Drawing.PackageDocs.dll</_PackageDocsTool>
+      <_PackageDocsCommand>"$(DOTNET_HOST_PATH)" "$(_PackageDocsTool)"</_PackageDocsCommand>
+    </PropertyGroup>
+  </Target>
+  <Target Name="UsePackageDocs" DependsOnTargets="SetPackageDocs">
+    <ItemGroup>
+      <DocumentationProjectOutputGroupOutput Remove="@(DocumentationProjectOutputGroupOutput)" />
+      <DocumentationProjectOutputGroupOutput Include="$(_PackageDocs)" FinalOutputPath="$(_PackageDocs)" TargetPath="$(AssemblyName).xml" />
+    </ItemGroup>
+  </Target>
+  <Target Name="WritePackageDocs" BeforeTargets="GenerateNuspec" DependsOnTargets="ResolveReferences;SetPackageDocs">
+    <WriteLinesToFile File="$(_PackageDocsReferences)" Lines="@(ReferencePath)" Overwrite="true" />
+    <Exec Command="$(_PackageDocsCommand) write &quot;$(TargetPath)&quot; &quot;$(_PackageDocsReferences)&quot; &quot;$(_PackageDocs)&quot;" />
+  </Target>
+  <Target Name="CheckPackageDocs" AfterTargets="Pack" DependsOnTargets="SetPackageDocs">
+    <Exec Command="$(_PackageDocsCommand) check &quot;$(TargetPath)&quot; &quot;$(_PackageDocsReferences)&quot; &quot;$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(PackageOutputPath)', '$(PackageId).$(PackageVersion).nupkg'))&quot;" />
+  </Target>
+
+  <!--
     Compares each new package with the one of this version on nuget.org, and fails when code that was compiled with it would break. Switched off until
     there is a 1.0 to compare with: write 1.0.0 here when it is published, and then each version after it. doc/development.md, "The public API", says more.
   -->
@@ -89,7 +122,10 @@
       <_ExactProjectReference Include="@(_ProjectReferencesWithVersions)" />
     </ItemGroup>
   </Target>
-  <Target Name="CheckExactVersions" AfterTargets="GenerateNuspec" Condition="'@(ProjectReference)' != ''">
-    <Error Condition="'@(_ExactProjectReference)' == ''" Text="The package does not depend on exactly its own version of the other packages. See DependOnExactVersions in Library.props." />
+  <Target Name="CheckExactVersions" AfterTargets="GenerateNuspec">
+    <ItemGroup>
+      <_OtherPackage Include="@(ProjectReference)" Condition="'%(ProjectReference.ReferenceOutputAssembly)' != 'false'" />
+    </ItemGroup>
+    <Error Condition="'@(_OtherPackage)' != '' and '@(_ExactProjectReference)' == ''" Text="The package does not depend on exactly its own version of the other packages. See DependOnExactVersions in Library.props." />
   </Target>
 </Project>

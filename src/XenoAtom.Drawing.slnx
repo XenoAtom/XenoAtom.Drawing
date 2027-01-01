@@ -30,6 +30,7 @@
   <Project Path="XenoAtom.Drawing.MachineCode/XenoAtom.Drawing.MachineCode.csproj" />
   <Project Path="XenoAtom.Drawing.Metal.Tests/XenoAtom.Drawing.Metal.Tests.csproj" />
   <Project Path="XenoAtom.Drawing.Metal/XenoAtom.Drawing.Metal.csproj" />
+  <Project Path="XenoAtom.Drawing.PackageDocs/XenoAtom.Drawing.PackageDocs.csproj" />
   <Project Path="XenoAtom.Drawing.Primitives.MachineCode/XenoAtom.Drawing.Primitives.MachineCode.csproj" />
   <Project Path="XenoAtom.Drawing.Primitives.Tests/XenoAtom.Drawing.Primitives.Tests.csproj" />
   <Project Path="XenoAtom.Drawing.Primitives/XenoAtom.Drawing.Primitives.csproj" />

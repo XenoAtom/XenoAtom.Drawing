@@ -99,6 +99,17 @@ The folder [skills/](../skills) has instructions for the coding agents of our us
 
 When you change the API or a behavior that a skill describes, change the skill too.
 
+## The docs in the packages
+
+The compiler writes the comment of each member into the XML docs, also of an internal one. An IDE does not show it, but an agent that searches in the file finds it and writes code that does not compile. So a pack takes out what others cannot use, for all libraries in [Library.props](../src/Library.props). The file in `bin/` stays as the compiler writes it.
+
+[PackageDocs](../src/XenoAtom.Drawing.PackageDocs) does it. It stops the pack, and [PackageDocsTests](../src/XenoAtom.Drawing.Docs.Tests/PackageDocsTests.cs) fails before that, when a comment of a public member needs a hidden one:
+
+- **`<see cref="…"/>`** of something internal: write what it does in words.
+- **`<inheritdoc/>`** of a member that implements an internal interface: give it a text of its own.
+
+After the pack it looks at the file in the package again.
+
 ## The public API
 
 Each package has a text file in [api/](../api) listing every public type and member. [PublicApiTests](../src/XenoAtom.Drawing.Docs.Tests/PublicApiTests.cs) compares the compiled assemblies with those files so no public API change goes unnoticed. When an intentional API change is made, regenerate the files from `src` and commit them with the code:
