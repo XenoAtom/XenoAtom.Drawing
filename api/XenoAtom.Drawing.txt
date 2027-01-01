@@ -574,6 +574,12 @@ namespace XenoAtom.Drawing
         public bool IsExact { get; init; }
         public bool IsGray { get; init; }
     }
+    public readonly struct GpuFrameTime : System.IEquatable<XenoAtom.Drawing.GpuFrameTime>
+    {
+        public GpuFrameTime(long FrameNumber, System.TimeSpan Time) { }
+        public long FrameNumber { get; init; }
+        public System.TimeSpan Time { get; init; }
+    }
     public abstract class Gradient : XenoAtom.Drawing.PaintSource
     {
         public XenoAtom.Drawing.ColorSpace? Gamut { get; init; }

@@ -1,11 +1,5 @@
 namespace XenoAtom.Drawing.Metal
 {
-    public readonly struct GpuFrameTime : System.IEquatable<XenoAtom.Drawing.Metal.GpuFrameTime>
-    {
-        public GpuFrameTime(long FrameNumber, System.TimeSpan Time) { }
-        public long FrameNumber { get; init; }
-        public System.TimeSpan Time { get; init; }
-    }
     public sealed class MetalDeviceLostException : XenoAtom.Drawing.Metal.MetalException
     {
         public MetalDeviceLostException() { }
@@ -39,7 +33,7 @@ namespace XenoAtom.Drawing.Metal
         public void Dispose() { }
         public System.Threading.Tasks.Task PrepareAsync(XenoAtom.Drawing.Picture picture, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Threading.Tasks.Task PrepareAsync(XenoAtom.Drawing.Picture picture, Pomme.Metal.MTLPixelFormat target, in XenoAtom.Drawing.RenderOptions options, System.Threading.CancellationToken cancellationToken = default) { }
-        public int ReadGpuTimes(System.Span<XenoAtom.Drawing.Metal.GpuFrameTime> times) { }
+        public int ReadGpuTimes(System.Span<XenoAtom.Drawing.GpuFrameTime> times) { }
         public XenoAtom.Drawing.RenderResult Render(Pomme.Metal.MTLCommandBufferProtocol commands, Pomme.Metal.MTLTextureProtocol target, XenoAtom.Drawing.Picture picture) { }
         public XenoAtom.Drawing.RenderResult Render(Pomme.Metal.MTLCommandBufferProtocol commands, Pomme.Metal.MTLTextureProtocol target, XenoAtom.Drawing.PictureRecorder recorder) { }
         public XenoAtom.Drawing.RenderResult Render(Pomme.Metal.MTLCommandBufferProtocol commands, Pomme.Metal.MTLTextureProtocol target, XenoAtom.Drawing.Picture picture, in XenoAtom.Drawing.RenderOptions options) { }
