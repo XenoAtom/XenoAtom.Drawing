@@ -98,7 +98,7 @@ public partial class LinkTests
         return parts.Length == 1 ? path : $"{path}#{parts[1]}";
     }
 
-    private static IEnumerable<(int Line, string Target)> GetLinks(string page)
+    internal static IEnumerable<(int Line, string Target)> GetLinks(string page)
     {
         // The front page is a template that gives names to the starts of its links, as in: docs = site.basepath + "/docs/"
         var starts = LinkStart.Matches(Repository.Read(page)).ToDictionary(static match => match.Groups["name"].Value, static match => $"{{{{ {match.Groups["site"].Value} }}}}{match.Groups["path"].Value}");

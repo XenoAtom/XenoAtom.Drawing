@@ -30,6 +30,36 @@
   </ItemGroup>
 
   <!--
+    The skills for agents that a package brings, from the folder skills/: a project names its ones in the property PackageSkills. doc/development.md, "Skills",
+    says more. An installer looks for them at this place, and says nothing when they are missing, so a package without them is not made.
+  -->
+  <PropertyGroup>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);AddSkills</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+  <Target Name="AddSkills">
+    <ItemGroup>
+      <_PackageSkill Include="$(PackageSkills)" />
+      <TfmSpecificPackageFile Include="$(MSBuildThisFileDirectory)../skills/%(_PackageSkill.Identity)/*.md" PackagePath="skills/%(_PackageSkill.Identity)/" />
+      <TfmSpecificPackageFile Include="$(MSBuildThisFileDirectory)../skills/%(_PackageSkill.Identity)/references/*.md" PackagePath="skills/%(_PackageSkill.Identity)/references/" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CheckSkills" AfterTargets="Pack" Condition="'$(PackageSkills)' != ''">
+    <PropertyGroup>
+      <_SkillsPackage>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(PackageOutputPath)', '$(PackageId).$(PackageVersion).nupkg'))</_SkillsPackage>
+      <_SkillsFolder>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'package-skills'))</_SkillsFolder>
+    </PropertyGroup>
+    <RemoveDir Directories="$(_SkillsFolder)" />
+    <Unzip SourceFiles="$(_SkillsPackage)" DestinationFolder="$(_SkillsFolder)" Include="skills/*" />
+    <ItemGroup>
+      <_ExpectedSkill Include="$(PackageSkills)" />
+      <_ExpectedSkillFile Include="$(MSBuildThisFileDirectory)../skills/%(_ExpectedSkill.Identity)/**/*" />
+      <_PackedSkillFile Include="$(_SkillsFolder)skills/**/*" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(_SkillsFolder)skills/%(_ExpectedSkill.Identity)/SKILL.md')" Text="$(_SkillsPackage) does not have the skill %(_ExpectedSkill.Identity)." />
+    <Error Condition="'@(_ExpectedSkillFile->Count())' != '@(_PackedSkillFile->Count())'" Text="$(_SkillsPackage) has @(_PackedSkillFile->Count()) files of skills, and not @(_ExpectedSkillFile->Count())." />
+  </Target>
+
+  <!--
     Compares each new package with the one of this version on nuget.org, and fails when code that was compiled with it would break. Switched off until
     there is a 1.0 to compare with: write 1.0.0 here when it is published, and then each version after it. doc/development.md, "The public API", says more.
   -->

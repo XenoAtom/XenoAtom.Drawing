@@ -85,6 +85,20 @@ dotnet run --project samples/Gallery -c Release -- check
 
 The root [readme](../readme.md) also goes into the packages. Keep its first example in sync with [HelloDrawing](../samples/HelloDrawing). Put instructions for users in [site/docs](../site/docs). Follow [site/AGENTS.md](../site/AGENTS.md) for the menus, pictures and writing style.
 
+## Skills
+
+The folder [skills/](../skills) has instructions for the coding agents of our users, in the format of [agentskills.io](https://agentskills.io/specification). A project names the skills of its package in `PackageSkills`. A skill is in one package only, because an installer skips a name that it finds twice.
+
+- **Write for a model that knows .NET and has never seen this library.** Leave out what it can guess. Tables and code before prose.
+- **Three levels:** the description decides whether a skill is loaded, so it has at most 420 characters and says where the skill ends. `SKILL.md` has what every task needs. Each file in `references/` is one topic, complete in itself.
+- **Small files:** below 7,000 characters. Split a file instead of making it longer.
+- **Only this version:** no history, and no names that are not public.
+- **Links stay in the skill.** Name another skill, and link to the website for more.
+
+[SkillTests](../src/XenoAtom.Drawing.Docs.Tests/SkillTests.cs) checks these rules, and looks for the names in tables and sentences. The code is compiled as the one of the guide. `CheckSkills` in [Library.props](../src/Library.props) stops a pack whose package does not have them.
+
+When you change the API or a behavior that a skill describes, change the skill too.
+
 ## The public API
 
 Each package has a text file in [api/](../api) listing every public type and member. [PublicApiTests](../src/XenoAtom.Drawing.Docs.Tests/PublicApiTests.cs) compares the compiled assemblies with those files so no public API change goes unnoticed. When an intentional API change is made, regenerate the files from `src` and commit them with the code:

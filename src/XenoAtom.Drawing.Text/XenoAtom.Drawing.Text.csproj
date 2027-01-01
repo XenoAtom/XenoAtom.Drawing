@@ -4,6 +4,7 @@
   <PropertyGroup>
     <Description>Fonts, shaping and paragraphs for .NET: from a string to glyphs with their places, with line breaking and mixed directions. It measures text without a renderer.</Description>
     <PackageTags>text;font;opentype;layout;shaping;bidi;unicode;harfbuzz</PackageTags>
+    <PackageSkills>xenoatom-drawing-text</PackageSkills>
   </PropertyGroup>
 
   <ItemGroup>

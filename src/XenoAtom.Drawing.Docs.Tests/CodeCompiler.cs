@@ -35,6 +35,7 @@ internal static class CodeCompiler
         using Pomme;
         using XenoAtom.Drawing;
         using XenoAtom.Drawing.Metal;
+        using static Pomme.CoreGraphics;
         using static Pomme.CoreVideo;
         using static Pomme.Metal;
 
@@ -65,10 +66,11 @@ internal static class CodeCompiler
         {
             var source = $"#line {example.Line} \"{example.File}\"\n{example.Text}";
             var tree = CSharpSyntaxTree.ParseText(source);
-            if (tree.GetCompilationUnitRoot().Usings.Count > 0)
+            var root = tree.GetCompilationUnitRoot();
+            if (root.Usings.Count > 0)
             {
-                // With its own usings, it is a complete program, which is compiled as it is
-                diagnostics.AddRange(GetDiagnostics([source], OutputKind.ConsoleApplication));
+                // With its own usings, it is a complete program, which is compiled as it is. One that only shows the usings has nothing to run
+                diagnostics.AddRange(GetDiagnostics([source], root.Members.Count > 0 ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary));
                 continue;
             }
 

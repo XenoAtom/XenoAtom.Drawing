@@ -7,6 +7,7 @@
     <Description>Draws the pictures of XenoAtom.Drawing on the GPU with Metal, on Apple silicon. It needs no driver for Vulkan.</Description>
     <DefineConstants>$(DefineConstants);METAL</DefineConstants>
     <PackageTags>graphics;2d;vector;drawing;path;gpu;metal;macos;renderer</PackageTags>
+    <PackageSkills>xenoatom-drawing-metal</PackageSkills>
   </PropertyGroup>
 
   <ItemGroup>

@@ -4,6 +4,7 @@
   <PropertyGroup>
     <Description>Reads SVG files into pictures of XenoAtom.Drawing: shapes, text, gradients, patterns, masks and filters. It has limits for files that you do not trust.</Description>
     <PackageTags>svg;vector;graphics;2d;drawing;icon;image</PackageTags>
+    <PackageSkills>xenoatom-drawing-svg</PackageSkills>
   </PropertyGroup>
 
   <ItemGroup>

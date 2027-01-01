@@ -6,6 +6,7 @@
     <RootNamespace>XenoAtom.Drawing.Vulkan</RootNamespace>
     <Description>Draws the pictures of XenoAtom.Drawing on the GPU with Vulkan, through XenoAtom.Graphics.</Description>
     <PackageTags>graphics;2d;vector;drawing;path;gpu;vulkan;renderer</PackageTags>
+    <PackageSkills>xenoatom-drawing-vulkan</PackageSkills>
     <ShaderCompilerGlobalOption_root_namespace>XenoAtom.Drawing.Gpu</ShaderCompilerGlobalOption_root_namespace>
     <!-- The compiled shaders are 3.4 MB, more than all other parts of a small native app together. Compressed they are 0.9 MB. -->
     <ShaderCompilerOption_compression>true</ShaderCompilerOption_compression>

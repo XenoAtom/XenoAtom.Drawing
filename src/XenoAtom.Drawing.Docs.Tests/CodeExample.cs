@@ -13,7 +13,9 @@ namespace XenoAtom.Drawing.Docs.Tests;
 internal sealed partial record CodeExample(string File, int Line, string Text, string? SkipReason)
 {
     /// <summary>Gets whether the code uses the renderer for Metal, and not the one for Vulkan.</summary>
-    public bool IsForMetal => File is "site/docs/metal.md" || File.StartsWith("src/XenoAtom.Drawing.Metal/", StringComparison.Ordinal);
+    public bool IsForMetal => File is "site/docs/metal.md"
+        || File.StartsWith("src/XenoAtom.Drawing.Metal/", StringComparison.Ordinal)
+        || File.StartsWith("skills/xenoatom-drawing-metal/", StringComparison.Ordinal);
 
     /// <summary>Gets the C# blocks of a page. A comment right above a block, <c>&lt;!-- does not compile: reason --&gt;</c>, skips it.</summary>
     public static IEnumerable<CodeExample> FromPage(string path)

@@ -9,6 +9,7 @@ on:
     - 'img/**'
     - 'readme.md'
     - 'site/**'
+    - 'skills/**'
     - 'src/**/apidocs/**'
   pull_request:
 

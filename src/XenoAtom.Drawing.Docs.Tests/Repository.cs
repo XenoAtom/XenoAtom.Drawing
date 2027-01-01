@@ -5,8 +5,11 @@ internal static class Repository
 {
     public static string Root { get; } = FindRoot();
 
-    /// <summary>Gets the pages: the readme, the docs for who works on the library, the website, and the namespaces of its API reference.</summary>
-    public static IEnumerable<string> GetPages() => ["readme.md", .. GetFiles("doc", "*.md"), .. GetFiles("site", "*.md"), .. GetNamespacePages()];
+    /// <summary>Gets the pages: the readme, the docs for who works on the library, the website, the namespaces of its API reference, and the skills.</summary>
+    public static IEnumerable<string> GetPages() => ["readme.md", .. GetFiles("doc", "*.md"), .. GetFiles("site", "*.md"), .. GetNamespacePages(), .. GetSkillPages()];
+
+    /// <summary>Gets the files of the skills for agents.</summary>
+    public static IEnumerable<string> GetSkillPages() => GetFiles("skills", "*.md");
 
     /// <summary>Gets the descriptions of the namespaces for the API reference.</summary>
     public static IEnumerable<string> GetNamespacePages() => GetFiles("src", "*.md").Where(static path => path.Contains("/apidocs/", StringComparison.Ordinal));
