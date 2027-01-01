@@ -54,8 +54,8 @@ public sealed class ShapedTextTests
         }
 
         // The glyphs go from left to right, so the last letter has the first glyph.
-        Assert.AreEqual(0, text.GetGlyphs(new(Arabic.Length - 1, Arabic.Length)).Start);
-        var (start, count) = text.GetGlyphs(new(0, 1));
+        Assert.AreEqual(0, text.GetGlyphRange(new(Arabic.Length - 1, Arabic.Length)).Start);
+        var (start, count) = text.GetGlyphRange(new(0, 1));
         Assert.AreEqual(text.GlyphCount, start + count);
     }
 
@@ -83,7 +83,7 @@ public sealed class ShapedTextTests
         Assert.AreEqual(0, text.GlyphCount);
         Assert.AreEqual(0, text.Advance);
         Assert.AreEqual(0, text.GetOffset(0));
-        Assert.AreEqual((0, 0), text.GetGlyphs(default));
+        Assert.AreEqual((0, 0), text.GetGlyphRange(default));
         Assert.IsTrue(text.CanCutAt(0));
         Assert.IsFalse(text.HasMissingGlyphs);
         Assert.IsFalse(text.TryFindMissing(0, out _));
@@ -114,13 +114,13 @@ public sealed class ShapedTextTests
         using var shaper = new TextShaper();
         var text = shaper.Shape("office", new(0, 6), s_latin, default);
         Assert.AreEqual(4, text.GlyphCount, "ffi is one glyph.");
-        Assert.AreEqual((0, 2), text.GetGlyphs(new(0, 2)), "The ligature belongs to the part where it starts.");
-        Assert.AreEqual((2, 2), text.GetGlyphs(new(2, 6)));
-        Assert.AreEqual((2, 0), text.GetGlyphs(new(2, 3)));
+        Assert.AreEqual((0, 2), text.GetGlyphRange(new(0, 2)), "The ligature belongs to the part where it starts.");
+        Assert.AreEqual((2, 2), text.GetGlyphRange(new(2, 6)));
+        Assert.AreEqual((2, 0), text.GetGlyphRange(new(2, 3)));
 
         // Two colors: the glyphs stay at their places.
         var run = text.CreateRun(new(10, 20));
-        var (start, count) = text.GetGlyphs(new(2, 6));
+        var (start, count) = text.GetGlyphRange(new(2, 6));
         CollectionAssert.AreEqual(run.Positions[2..].ToArray(), run.Slice(start, count).Positions.ToArray());
 
         var random = new Random(8);
@@ -131,7 +131,7 @@ public sealed class ShapedTextTests
             {
                 // Three parts of the text, and also of a part that is cut out of it
                 var places = new[] { 0, random.Next(test.Length + 1), random.Next(test.Length + 1), test.Length }.Order().Select(place => place + test.Start).ToArray();
-                var parts = Enumerable.Range(0, 3).Select(i => shaped.GetGlyphs(new(places[i], places[i + 1]))).ToArray();
+                var parts = Enumerable.Range(0, 3).Select(i => shaped.GetGlyphRange(new(places[i], places[i + 1]))).ToArray();
                 parts = shaped.IsRightToLeft ? [.. parts.Reverse()] : parts;
                 Assert.AreEqual(0, parts[0].Start);
                 Assert.AreEqual(parts[1].Start, parts[0].Count);
@@ -139,7 +139,7 @@ public sealed class ShapedTextTests
                 Assert.AreEqual(shaped.GlyphCount, parts[2].Start + parts[2].Count);
 
                 var cut = shaper.Cut(shaped, new(places[1], places[2]));
-                Assert.AreEqual((0, cut.GlyphCount), cut.GetGlyphs(cut.Range));
+                Assert.AreEqual((0, cut.GlyphCount), cut.GetGlyphRange(cut.Range));
             }
         }
     }
@@ -169,7 +169,7 @@ public sealed class ShapedTextTests
         using var shaper = new TextShaper();
         var whole = shaper.Shape(Text, new(0, 3), font, new() { Direction = TextDirection.LeftToRight, Script = UnicodeScript.Arabic });
         var part = new TextRange(0, 2);
-        var (start, count) = whole.GetGlyphs(part);
+        var (start, count) = whole.GetGlyphRange(part);
         Assert.AreEqual(3, count, "The circle, the mark and a letter");
         CollectionAssert.AreEqual(whole.CreateRun(default).Slice(start, count).Glyphs.ToArray(), shaper.Cut(whole, part).CreateRun(default).Glyphs.ToArray());
     }
@@ -352,7 +352,7 @@ public sealed class ShapedTextTests
         var forms = new HashSet<string> { GetGlyphs(shaper.Shape("\u0628", new(0, 1), s_arabic, default)) };
         for (var i = 0; i < 3; i++)
         {
-            var (start, count) = word.GetGlyphs(new(i, i + 1));
+            var (start, count) = word.GetGlyphRange(new(i, i + 1));
             var form = string.Join(' ', word.CreateRun(default).Slice(start, count).Glyphs.ToArray());
             Assert.AreEqual(form, GetGlyphs(shaper.Cut(word, new(i, i + 1))));
             forms.Add(form);
@@ -384,7 +384,7 @@ public sealed class ShapedTextTests
         TextFeature off = new(new FontFeature("liga", 0), new(3, 5));
         var some = shaper.Shape(Text, new(0, 8), s_latin, default, [off]);
         Assert.AreEqual(6, some.GlyphCount);
-        Assert.AreEqual((2, 2), some.GetGlyphs(new(3, 5)));
+        Assert.AreEqual((2, 2), some.GetGlyphRange(new(3, 5)));
         Assert.AreNotEqual(none, some);
 
         // The last one counts, and one of the font counts less.
@@ -426,7 +426,7 @@ public sealed class ShapedTextTests
             // Space after the second letter: the letters after it move, to the right or to the left of it.
             advances[1] += 7;
             var spaced = text.CreateRun(new(5, 6), advances);
-            var (first, count) = text.GetGlyphs(new(0, 2));
+            var (first, count) = text.GetGlyphRange(new(0, 2));
             for (var i = 0; i < plain.Glyphs.Length; i++)
             {
                 var isMoved = text.IsRightToLeft == (i >= first && i < first + count);
@@ -515,7 +515,7 @@ public sealed class ShapedTextTests
         {
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => shaper.Cut(text, part));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => text.GetAdvance(part));
-            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => text.GetGlyphs(part));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => text.GetGlyphRange(part));
         }
         foreach (var place in new[] { 0, 6 })
         {
@@ -572,7 +572,7 @@ public sealed class ShapedTextTests
             {
                 text.GetOffset(i);
                 text.CanCutAt(i);
-                text.GetGlyphs(new(start, i));
+                text.GetGlyphRange(new(start, i));
                 shaper.Cut(text, new(start, i));
                 shaper.Cut(text, new(i, end));
             }

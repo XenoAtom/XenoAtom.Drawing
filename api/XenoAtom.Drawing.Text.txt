@@ -335,7 +335,7 @@ namespace XenoAtom.Drawing.Text
         [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
                 "Start",
                 "Count"})]
-        public System.ValueTuple<int, int> GetGlyphs(XenoAtom.Drawing.TextRange part) { }
+        public System.ValueTuple<int, int> GetGlyphRange(XenoAtom.Drawing.TextRange part) { }
         public override int GetHashCode() { }
         public double GetOffset(int index) { }
         public override string ToString() { }

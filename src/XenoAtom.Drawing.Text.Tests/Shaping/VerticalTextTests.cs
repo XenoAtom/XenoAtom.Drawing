@@ -169,7 +169,7 @@ public sealed class VerticalTextTests
                 var spaced = text.CreateRun(new(5, 6), advances);
                 Assert.IsTrue(spaced.IsVertical);
                 CollectionAssert.AreEqual(plain.Rotations.ToArray(), spaced.Rotations.ToArray());
-                var (first, count) = text.GetGlyphs(new(0, 2));
+                var (first, count) = text.GetGlyphRange(new(0, 2));
                 for (var i = 0; i < plain.Count; i++)
                 {
                     var isMoved = text.IsRightToLeft == (i >= first && i < first + count);

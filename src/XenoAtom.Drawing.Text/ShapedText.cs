@@ -200,7 +200,7 @@ public readonly struct ShapedText : IEquatable<ShapedText>
     /// of the parts beside each other.
     /// </returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="part"/> is not inside of the text.</exception>
-    public (int Start, int Count) GetGlyphs(TextRange part)
+    public (int Start, int Count) GetGlyphRange(TextRange part)
     {
         CheckPart(part);
         if (_glyphs is null)
