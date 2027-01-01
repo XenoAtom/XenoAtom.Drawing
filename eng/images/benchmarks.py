@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draws the GPU and CPU charts of site/docs/benchmarks.md, and prints their tables.
 
-    eng/images/benchmarks.py "Apple M4 Pro=m4.md" "GeForce RTX 4070=rtx.md" "Radeon RX 7600 XT=rx.md"
+    eng/images/benchmarks.py "Apple M4=m4.md" "GeForce RTX 4070=rtx.md" "Radeon RX 7600 XT=rx.md"
     eng/images/benchmarks.py --cpu "Apple M4=m4-pixels.txt:10" "Ryzen 9 9950X=ryzen-pixels.txt:16"
 
 For GPUs, a number is the time of the fastest of the three renderers of Skia, divided by ours. The time is the one of the processor and of the GPU together.

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -16 940 872" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13">
 <rect x="-20" y="-16" width="940" height="872" rx="18" fill="#fff"/>
-<circle cx="138" cy="20" r="5.5" fill="#4649d6"/><text x="150" y="24.5" fill="#1a2145">Apple M4 Pro</text>
+<circle cx="138" cy="20" r="5.5" fill="#4649d6"/><text x="150" y="24.5" fill="#1a2145">Apple M4</text>
 <circle cx="394" cy="20" r="5.5" fill="#e0672f"/><text x="406" y="24.5" fill="#1a2145">GeForce RTX 4070</text>
 <circle cx="650" cy="20" r="5.5" fill="#0f9b8e"/><text x="662" y="24.5" fill="#1a2145">Radeon RX 7600 XT</text>
 <text x="132.0" y="60" font-size="15" font-weight="600" fill="#1a2145">The same picture again</text>
@@ -23,73 +23,73 @@
 <text x="440.1" y="92" text-anchor="middle" font-size="12" fill="#5f6888">50×</text>
 <path d="M480.5 100V814" stroke="#e1e4f0" stroke-width="1"/>
 <text x="480.5" y="92" text-anchor="middle" font-size="12" fill="#5f6888">100×</text>
-<circle cx="252.6" cy="134.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Dashboard, Apple M4 Pro: 1.99×</title></circle>
+<circle cx="220.8" cy="134.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Dashboard, Apple M4: 1.15×</title></circle>
 <circle cx="297.2" cy="143.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Dashboard, GeForce RTX 4070: 4.28×</title></circle>
 <circle cx="305.6" cy="151.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Dashboard, Radeon RX 7600 XT: 4.94×</title></circle>
-<circle cx="243.8" cy="160.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>List, Apple M4 Pro: 1.71×</title></circle>
+<circle cx="230.2" cy="160.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>List, Apple M4: 1.35×</title></circle>
 <circle cx="257.2" cy="169.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>List, GeForce RTX 4070: 2.15×</title></circle>
 <circle cx="245.1" cy="177.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>List, Radeon RX 7600 XT: 1.75×</title></circle>
-<circle cx="255.5" cy="186.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Editor, Apple M4 Pro: 2.09×</title></circle>
+<circle cx="236.9" cy="186.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Editor, Apple M4: 1.52×</title></circle>
 <circle cx="290.0" cy="195.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Editor, GeForce RTX 4070: 3.78×</title></circle>
 <circle cx="284.6" cy="203.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Editor, Radeon RX 7600 XT: 3.45×</title></circle>
-<circle cx="240.7" cy="212.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Page, Apple M4 Pro: 1.62×</title></circle>
+<circle cx="224.6" cy="212.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Page, Apple M4: 1.23×</title></circle>
 <circle cx="266.7" cy="221.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Page, GeForce RTX 4070: 2.53×</title></circle>
 <circle cx="266.9" cy="229.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Page, Radeon RX 7600 XT: 2.54×</title></circle>
-<circle cx="297.6" cy="238.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Icons, Apple M4 Pro: 4.31×</title></circle>
+<circle cx="260.4" cy="238.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Icons, Apple M4: 2.27×</title></circle>
 <circle cx="341.0" cy="247.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Icons, GeForce RTX 4070: 9.09×</title></circle>
 <circle cx="340.2" cy="255.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Icons, Radeon RX 7600 XT: 8.96×</title></circle>
-<circle cx="256.9" cy="264.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Map, Apple M4 Pro: 2.14×</title></circle>
+<circle cx="227.1" cy="264.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Map, Apple M4: 1.28×</title></circle>
 <circle cx="314.4" cy="273.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Map, GeForce RTX 4070: 5.76×</title></circle>
 <circle cx="300.7" cy="281.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Map, Radeon RX 7600 XT: 4.54×</title></circle>
-<circle cx="315.9" cy="290.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Moving shapes, Apple M4 Pro: 5.90×</title></circle>
+<circle cx="288.8" cy="290.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Moving shapes, Apple M4: 3.71×</title></circle>
 <circle cx="344.6" cy="299.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Moving shapes, GeForce RTX 4070: 9.67×</title></circle>
 <circle cx="343.0" cy="307.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Moving shapes, Radeon RX 7600 XT: 9.40×</title></circle>
-<circle cx="230.7" cy="356.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Cut pictures, Apple M4 Pro: 1.37×</title></circle>
+<circle cx="196.2" cy="356.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Cut pictures, Apple M4: 0.75×</title></circle>
 <circle cx="257.7" cy="365.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Cut pictures, GeForce RTX 4070: 2.17×</title></circle>
 <circle cx="247.6" cy="373.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Cut pictures, Radeon RX 7600 XT: 1.83×</title></circle>
-<circle cx="258.1" cy="382.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Fading rows, Apple M4 Pro: 2.19×</title></circle>
+<circle cx="272.7" cy="382.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Fading rows, Apple M4: 2.81×</title></circle>
 <circle cx="262.6" cy="391.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Fading rows, GeForce RTX 4070: 2.36×</title></circle>
 <circle cx="259.4" cy="399.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Fading rows, Radeon RX 7600 XT: 2.23×</title></circle>
-<circle cx="328.2" cy="408.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Small groups, Apple M4 Pro: 7.30×</title></circle>
+<circle cx="349.3" cy="408.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Small groups, Apple M4: 10.49×</title></circle>
 <circle cx="327.2" cy="417.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Small groups, GeForce RTX 4070: 7.17×</title></circle>
 <circle cx="321.4" cy="425.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Small groups, Radeon RX 7600 XT: 6.49×</title></circle>
-<circle cx="203.3" cy="434.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Nested layers, Apple M4 Pro: 0.85×</title></circle>
+<circle cx="196.2" cy="434.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Nested layers, Apple M4: 0.75×</title></circle>
 <circle cx="177.8" cy="443.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Nested layers, GeForce RTX 4070: 0.55×</title></circle>
 <circle cx="186.4" cy="451.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Nested layers, Radeon RX 7600 XT: 0.64×</title></circle>
-<circle cx="246.6" cy="460.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Blended cards, Apple M4 Pro: 1.79×</title></circle>
+<circle cx="279.9" cy="460.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Blended cards, Apple M4: 3.18×</title></circle>
 <circle cx="248.9" cy="469.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Blended cards, GeForce RTX 4070: 1.87×</title></circle>
 <circle cx="246.1" cy="477.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Blended cards, Radeon RX 7600 XT: 1.78×</title></circle>
-<circle cx="179.8" cy="486.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Shadows, Apple M4 Pro: 0.57×</title></circle>
+<circle cx="198.4" cy="486.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Shadows, Apple M4: 0.78×</title></circle>
 <circle cx="191.4" cy="495.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Shadows, GeForce RTX 4070: 0.69×</title></circle>
 <circle cx="204.0" cy="503.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Shadows, Radeon RX 7600 XT: 0.86×</title></circle>
-<circle cx="390.6" cy="512.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Soft icons, Apple M4 Pro: 21.33×</title></circle>
+<circle cx="395.7" cy="512.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Soft icons, Apple M4: 23.27×</title></circle>
 <circle cx="369.6" cy="521.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Soft icons, GeForce RTX 4070: 14.87×</title></circle>
 <circle cx="360.5" cy="529.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Soft icons, Radeon RX 7600 XT: 12.71×</title></circle>
-<circle cx="205.2" cy="538.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Blurred window, Apple M4 Pro: 0.88×</title></circle>
+<circle cx="196.1" cy="538.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Blurred window, Apple M4: 0.75×</title></circle>
 <circle cx="256.7" cy="547.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Blurred window, GeForce RTX 4070: 2.13×</title></circle>
 <circle cx="246.3" cy="555.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Blurred window, Radeon RX 7600 XT: 1.78×</title></circle>
-<circle cx="154.7" cy="564.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Slanted blur, Apple M4 Pro: 0.37×</title></circle>
+<circle cx="161.2" cy="564.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Slanted blur, Apple M4: 0.41×</title></circle>
 <circle cx="228.7" cy="573.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Slanted blur, GeForce RTX 4070: 1.32×</title></circle>
 <circle cx="218.0" cy="581.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Slanted blur, Radeon RX 7600 XT: 1.10×</title></circle>
-<circle cx="213.6" cy="590.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Glass cards, Apple M4 Pro: 1.02×</title></circle>
+<circle cx="212.5" cy="590.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Glass cards, Apple M4: 0.999×</title></circle>
 <circle cx="253.8" cy="599.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Glass cards, GeForce RTX 4070: 2.03×</title></circle>
 <circle cx="244.0" cy="607.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Glass cards, Radeon RX 7600 XT: 1.72×</title></circle>
-<circle cx="220.3" cy="656.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web article, Apple M4 Pro: 1.14×</title></circle>
+<circle cx="215.8" cy="656.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web article, Apple M4: 1.06×</title></circle>
 <circle cx="243.1" cy="665.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Web article, GeForce RTX 4070: 1.69×</title></circle>
 <circle cx="233.9" cy="673.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Web article, Radeon RX 7600 XT: 1.44×</title></circle>
-<circle cx="198.0" cy="682.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web shop, Apple M4 Pro: 0.78×</title></circle>
+<circle cx="189.6" cy="682.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web shop, Apple M4: 0.67×</title></circle>
 <circle cx="243.0" cy="691.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Web shop, GeForce RTX 4070: 1.69×</title></circle>
 <circle cx="225.9" cy="699.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Web shop, Radeon RX 7600 XT: 1.26×</title></circle>
-<circle cx="268.0" cy="708.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web tables, Apple M4 Pro: 2.59×</title></circle>
+<circle cx="252.2" cy="708.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web tables, Apple M4: 1.97×</title></circle>
 <circle cx="318.9" cy="717.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Web tables, GeForce RTX 4070: 6.21×</title></circle>
 <circle cx="301.5" cy="725.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Web tables, Radeon RX 7600 XT: 4.61×</title></circle>
-<circle cx="191.7" cy="734.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web feed, Apple M4 Pro: 0.70×</title></circle>
+<circle cx="195.8" cy="734.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web feed, Apple M4: 0.75×</title></circle>
 <circle cx="218.2" cy="743.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Web feed, GeForce RTX 4070: 1.10×</title></circle>
 <circle cx="206.0" cy="751.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Web feed, Radeon RX 7600 XT: 0.89×</title></circle>
-<circle cx="177.1" cy="760.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web animations, Apple M4 Pro: 0.54×</title></circle>
+<circle cx="174.6" cy="760.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web animations, Apple M4: 0.52×</title></circle>
 <circle cx="212.9" cy="769.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Web animations, GeForce RTX 4070: 1.004×</title></circle>
 <circle cx="202.3" cy="777.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Web animations, Radeon RX 7600 XT: 0.84×</title></circle>
-<circle cx="207.8" cy="786.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web game, Apple M4 Pro: 0.92×</title></circle>
+<circle cx="212.2" cy="786.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web game, Apple M4: 0.99×</title></circle>
 <circle cx="230.4" cy="795.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Web game, GeForce RTX 4070: 1.36×</title></circle>
 <circle cx="219.7" cy="803.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Web game, Radeon RX 7600 XT: 1.13×</title></circle>
 <text x="136.0" y="832" font-size="12" fill="#5f6888">Skia is faster</text>
@@ -114,73 +114,73 @@
 <text x="838.1" y="92" text-anchor="middle" font-size="12" fill="#5f6888">50×</text>
 <path d="M878.5 100V814" stroke="#e1e4f0" stroke-width="1"/>
 <text x="878.5" y="92" text-anchor="middle" font-size="12" fill="#5f6888">100×</text>
-<circle cx="609.8" cy="134.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Dashboard, Apple M4 Pro: 0.99×</title></circle>
+<circle cx="603.7" cy="134.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Dashboard, Apple M4: 0.89×</title></circle>
 <circle cx="633.9" cy="143.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Dashboard, GeForce RTX 4070: 1.49×</title></circle>
 <circle cx="635.9" cy="151.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Dashboard, Radeon RX 7600 XT: 1.54×</title></circle>
-<circle cx="629.7" cy="160.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>List, Apple M4 Pro: 1.39×</title></circle>
+<circle cx="617.7" cy="160.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>List, Apple M4: 1.13×</title></circle>
 <circle cx="645.1" cy="169.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>List, GeForce RTX 4070: 1.81×</title></circle>
 <circle cx="623.6" cy="177.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>List, Radeon RX 7600 XT: 1.25×</title></circle>
-<circle cx="693.1" cy="186.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Editor, Apple M4 Pro: 4.13×</title></circle>
+<circle cx="685.0" cy="186.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Editor, Apple M4: 3.59×</title></circle>
 <circle cx="669.0" cy="195.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Editor, GeForce RTX 4070: 2.73×</title></circle>
 <circle cx="666.9" cy="203.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Editor, Radeon RX 7600 XT: 2.63×</title></circle>
-<circle cx="618.4" cy="212.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Page, Apple M4 Pro: 1.14×</title></circle>
+<circle cx="618.2" cy="212.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Page, Apple M4: 1.14×</title></circle>
 <circle cx="614.6" cy="221.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Page, GeForce RTX 4070: 1.07×</title></circle>
 <circle cx="615.8" cy="229.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Page, Radeon RX 7600 XT: 1.09×</title></circle>
-<circle cx="621.7" cy="238.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Icons, Apple M4 Pro: 1.21×</title></circle>
+<circle cx="591.8" cy="238.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Icons, Apple M4: 0.72×</title></circle>
 <circle cx="642.2" cy="247.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Icons, GeForce RTX 4070: 1.72×</title></circle>
 <circle cx="631.8" cy="255.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Icons, Radeon RX 7600 XT: 1.44×</title></circle>
-<circle cx="598.5" cy="264.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Map, Apple M4 Pro: 0.81×</title></circle>
+<circle cx="582.9" cy="264.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Map, Apple M4: 0.62×</title></circle>
 <circle cx="637.1" cy="273.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Map, GeForce RTX 4070: 1.58×</title></circle>
 <circle cx="630.5" cy="281.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Map, Radeon RX 7600 XT: 1.41×</title></circle>
-<circle cx="685.2" cy="290.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Moving shapes, Apple M4 Pro: 3.60×</title></circle>
+<circle cx="656.7" cy="290.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Moving shapes, Apple M4: 2.21×</title></circle>
 <circle cx="715.7" cy="299.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Moving shapes, GeForce RTX 4070: 6.09×</title></circle>
 <circle cx="716.8" cy="307.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Moving shapes, Radeon RX 7600 XT: 6.21×</title></circle>
-<circle cx="620.3" cy="356.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Cut pictures, Apple M4 Pro: 1.18×</title></circle>
+<circle cx="589.2" cy="356.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Cut pictures, Apple M4: 0.69×</title></circle>
 <circle cx="634.5" cy="365.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Cut pictures, GeForce RTX 4070: 1.51×</title></circle>
 <circle cx="638.4" cy="373.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Cut pictures, Radeon RX 7600 XT: 1.61×</title></circle>
-<circle cx="637.2" cy="382.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Fading rows, Apple M4 Pro: 1.58×</title></circle>
+<circle cx="653.6" cy="382.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Fading rows, Apple M4: 2.09×</title></circle>
 <circle cx="634.9" cy="391.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Fading rows, GeForce RTX 4070: 1.52×</title></circle>
 <circle cx="624.8" cy="399.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Fading rows, Radeon RX 7600 XT: 1.28×</title></circle>
-<circle cx="716.0" cy="408.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Small groups, Apple M4 Pro: 6.13×</title></circle>
+<circle cx="735.9" cy="408.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Small groups, Apple M4: 8.62×</title></circle>
 <circle cx="699.3" cy="417.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Small groups, GeForce RTX 4070: 4.59×</title></circle>
 <circle cx="693.0" cy="425.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Small groups, Radeon RX 7600 XT: 4.12×</title></circle>
-<circle cx="599.9" cy="434.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Nested layers, Apple M4 Pro: 0.83×</title></circle>
+<circle cx="596.1" cy="434.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Nested layers, Apple M4: 0.78×</title></circle>
 <circle cx="578.0" cy="443.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Nested layers, GeForce RTX 4070: 0.57×</title></circle>
 <circle cx="587.0" cy="451.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Nested layers, Radeon RX 7600 XT: 0.67×</title></circle>
-<circle cx="638.0" cy="460.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Blended cards, Apple M4 Pro: 1.60×</title></circle>
+<circle cx="679.5" cy="460.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Blended cards, Apple M4: 3.27×</title></circle>
 <circle cx="638.1" cy="469.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Blended cards, GeForce RTX 4070: 1.60×</title></circle>
 <circle cx="636.5" cy="477.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Blended cards, Radeon RX 7600 XT: 1.56×</title></circle>
-<circle cx="580.1" cy="486.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Shadows, Apple M4 Pro: 0.59×</title></circle>
+<circle cx="603.4" cy="486.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Shadows, Apple M4: 0.88×</title></circle>
 <circle cx="590.3" cy="495.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Shadows, GeForce RTX 4070: 0.71×</title></circle>
 <circle cx="601.8" cy="503.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Shadows, Radeon RX 7600 XT: 0.86×</title></circle>
-<circle cx="768.6" cy="512.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Soft icons, Apple M4 Pro: 15.11×</title></circle>
+<circle cx="781.0" cy="512.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Soft icons, Apple M4: 18.71×</title></circle>
 <circle cx="745.3" cy="521.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Soft icons, GeForce RTX 4070: 10.13×</title></circle>
 <circle cx="740.0" cy="529.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Soft icons, Radeon RX 7600 XT: 9.25×</title></circle>
-<circle cx="586.3" cy="538.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Blurred window, Apple M4 Pro: 0.66×</title></circle>
+<circle cx="580.3" cy="538.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Blurred window, Apple M4: 0.59×</title></circle>
 <circle cx="621.9" cy="547.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Blurred window, GeForce RTX 4070: 1.21×</title></circle>
 <circle cx="633.8" cy="555.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Blurred window, Radeon RX 7600 XT: 1.49×</title></circle>
-<circle cx="540.6" cy="564.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Slanted blur, Apple M4 Pro: 0.30×</title></circle>
+<circle cx="543.1" cy="564.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Slanted blur, Apple M4: 0.31×</title></circle>
 <circle cx="603.2" cy="573.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Slanted blur, GeForce RTX 4070: 0.88×</title></circle>
 <circle cx="597.8" cy="581.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Slanted blur, Radeon RX 7600 XT: 0.80×</title></circle>
-<circle cx="600.5" cy="590.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Glass cards, Apple M4 Pro: 0.84×</title></circle>
+<circle cx="596.8" cy="590.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Glass cards, Apple M4: 0.79×</title></circle>
 <circle cx="626.3" cy="599.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Glass cards, GeForce RTX 4070: 1.31×</title></circle>
 <circle cx="627.1" cy="607.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Glass cards, Radeon RX 7600 XT: 1.33×</title></circle>
-<circle cx="614.6" cy="656.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web article, Apple M4 Pro: 1.07×</title></circle>
+<circle cx="606.9" cy="656.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web article, Apple M4: 0.94×</title></circle>
 <circle cx="637.9" cy="665.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Web article, GeForce RTX 4070: 1.60×</title></circle>
 <circle cx="623.4" cy="673.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Web article, Radeon RX 7600 XT: 1.25×</title></circle>
-<circle cx="597.0" cy="682.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web shop, Apple M4 Pro: 0.79×</title></circle>
+<circle cx="615.6" cy="682.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web shop, Apple M4: 1.09×</title></circle>
 <circle cx="641.2" cy="691.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Web shop, GeForce RTX 4070: 1.69×</title></circle>
 <circle cx="624.6" cy="699.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Web shop, Radeon RX 7600 XT: 1.27×</title></circle>
-<circle cx="654.9" cy="708.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web tables, Apple M4 Pro: 2.14×</title></circle>
+<circle cx="661.4" cy="708.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web tables, Apple M4: 2.40×</title></circle>
 <circle cx="704.7" cy="717.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Web tables, GeForce RTX 4070: 5.04×</title></circle>
 <circle cx="693.2" cy="725.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Web tables, Radeon RX 7600 XT: 4.14×</title></circle>
-<circle cx="593.4" cy="734.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web feed, Apple M4 Pro: 0.74×</title></circle>
+<circle cx="604.1" cy="734.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web feed, Apple M4: 0.89×</title></circle>
 <circle cx="615.4" cy="743.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Web feed, GeForce RTX 4070: 1.09×</title></circle>
 <circle cx="603.4" cy="751.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Web feed, Radeon RX 7600 XT: 0.88×</title></circle>
-<circle cx="639.4" cy="760.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web animations, Apple M4 Pro: 1.64×</title></circle>
+<circle cx="624.9" cy="760.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web animations, Apple M4: 1.28×</title></circle>
 <circle cx="653.3" cy="769.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Web animations, GeForce RTX 4070: 2.08×</title></circle>
 <circle cx="647.3" cy="777.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Web animations, Radeon RX 7600 XT: 1.88×</title></circle>
-<circle cx="606.3" cy="786.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web game, Apple M4 Pro: 0.93×</title></circle>
+<circle cx="631.3" cy="786.5" r="3.5" fill="#4649d6" stroke="#fff" stroke-width="1.5"><title>Web game, Apple M4: 1.43×</title></circle>
 <circle cx="631.7" cy="795.0" r="3.5" fill="#e0672f" stroke="#fff" stroke-width="1.5"><title>Web game, GeForce RTX 4070: 1.44×</title></circle>
 <circle cx="619.9" cy="803.5" r="3.5" fill="#0f9b8e" stroke="#fff" stroke-width="1.5"><title>Web game, Radeon RX 7600 XT: 1.17×</title></circle>
 <text x="534.0" y="832" font-size="12" fill="#5f6888">Skia is faster</text>
