@@ -5,6 +5,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
@@ -430,7 +431,7 @@ internal sealed partial class CellFrame
         if (_inner is { Frame: var frame })
         {
             frame.Clear();
-            frame.PictureBelow = default;
+            FieldHelper.Clear(ref frame.PictureBelow);
         }
     }
 

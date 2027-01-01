@@ -5,6 +5,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Pomme;
+using XenoAtom.Drawing.Helpers;
 using static Pomme.Metal;
 using static Pomme.ObjCRuntime;
 
@@ -526,7 +527,8 @@ internal sealed unsafe class CommandBuffer(GraphicsDevice device) : GraphicsObje
         }
         BeginRenderEncoder(framebuffer.ColorTargets[0].Target, 0, 0, framebuffer.DepthTarget?.Target, _area, _clearColor, _clearDepth, hasDraws: true);
         (_passArea, _clearColor, _clearDepth) = (_area, null, null);
-        (_passScissor, _passPipeline, _passDepthStencil, _hasPassViewport, _hasVertexConstants, _hasFragmentConstants) = (default, 0, 0, false, false, false);
+        FieldHelper.Clear(ref _passScissor);
+        (_passPipeline, _passDepthStencil, _hasPassViewport, _hasVertexConstants, _hasFragmentConstants) = (0, 0, false, false, false);
         _graphics.Invalidate();
     }
 

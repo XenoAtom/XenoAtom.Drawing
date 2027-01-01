@@ -5,6 +5,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Gpu;
 
@@ -367,7 +368,7 @@ internal sealed partial class TileCache
         _imageIndices.Clear();
         _images.Clear();
         _waitingImages.Clear();
-        _shelves = default;
+        FieldHelper.Clear(ref _shelves);
         (_imageDemand, _imagesInUse, LacksSubpixels) = (0, 0, false);
         Generation++;
     }

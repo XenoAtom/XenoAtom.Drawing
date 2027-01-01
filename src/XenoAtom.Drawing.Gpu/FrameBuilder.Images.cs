@@ -5,6 +5,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Gpu;
 
@@ -158,8 +159,8 @@ internal sealed partial class FrameBuilder
             }
             finally
             {
-                _slotWindow = default;
-                _validCopyPixels = default;
+                FieldHelper.Clear(ref _slotWindow);
+                FieldHelper.Clear(ref _validCopyPixels);
             }
             return true;
         }

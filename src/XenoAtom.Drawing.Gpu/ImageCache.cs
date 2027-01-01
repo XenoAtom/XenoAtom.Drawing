@@ -656,11 +656,19 @@ internal sealed partial class ImageCache : IPictureImagePixels
     /// <summary>Gets whether a draw of this frame needs smaller levels of an image that were not there when it began.</summary>
     public bool NeedsLevels(in CachedImage image) => image.LastFrameWithoutLevels == _frame;
 
-    /// <summary>Says for which frame <see cref="IPictureImagePixels"/> is asked, until the next call.</summary>
+    /// <summary>Says for which frame <see cref="IPictureImagePixels"/> is asked, until <see cref="ClearPictureOptions"/>.</summary>
     /// <param name="options">Its options.</param>
     /// <param name="slots">Its table.</param>
     /// <param name="headroom">The effective display headroom of the target, or null when unset.</param>
-    public void SetPictureOptions(in RenderOptions options, FrameSlots? slots, double? headroom = null) => (_options, _slots, _pictureHeadroom) = (options, slots, headroom);
+    public void SetPictureOptions(in RenderOptions options, FrameSlots? slots, double? headroom) => (_options, _slots, _pictureHeadroom) = (options, slots, headroom);
+
+    /// <summary>Forgets the frame of <see cref="SetPictureOptions"/>.</summary>
+    public void ClearPictureOptions()
+    {
+        FieldHelper.Clear(ref _options);
+        _slots = null;
+        FieldHelper.Clear(ref _pictureHeadroom);
+    }
 
     /// <summary>Gets or sets why this frame can show a picture image that it has not looked for: see <see cref="PictureImagePlan.OmittedBy"/>.</summary>
     public RenderLimitKinds PicturesOmittedBy { get; set; }

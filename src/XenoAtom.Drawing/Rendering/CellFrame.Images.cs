@@ -65,7 +65,7 @@ internal sealed partial class CellFrame
         {
             _validPixels = valid;
             AddImageShape(innerContent, part, transform, clip);
-            _validPixels = default;
+            FieldHelper.Clear(ref _validPixels);
         }
         else if (levels.Size != levels.ImageSize)
         {

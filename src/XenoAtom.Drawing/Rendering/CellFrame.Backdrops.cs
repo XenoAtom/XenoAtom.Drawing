@@ -127,8 +127,8 @@ internal sealed partial class CellFrame
     /// <summary>For each row of cells that a backdrop reads, the topmost item below it in <see cref="RowItems"/>, or -1.</summary>
     public UnsafeList<int> RowsBelow = new();
 
-    /// <summary>Gets or sets the picture for the backdrop of the layer whose content is the frame. The caller keeps it.</summary>
-    public CellBlur PictureBelow { get; set; }
+    /// <summary>The picture for the backdrop of the layer whose content is the frame. The caller keeps it.</summary>
+    public CellBlur PictureBelow;
 
     private enum BackdropWalk
     {

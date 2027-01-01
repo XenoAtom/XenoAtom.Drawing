@@ -189,6 +189,7 @@ internal sealed partial class CellFrame
     private RenderLimitKinds _reducedBy;
     private Color _lastColor;
     private Vector4 _lastValues;
+    private Rect32 _bounds;
 
     public UnsafeList<CellItem> Items = new();
     public UnsafeList<CellShape> Shapes = new();
@@ -254,7 +255,7 @@ internal sealed partial class CellFrame
     public long CostOfRows => 5L * Cells.Width * Cells.Height + 20L * RowItems.Count;
 
     /// <summary>Gets a rectangle around all pixels that the frame can change.</summary>
-    public Rect32 Bounds { get; private set; }
+    public Rect32 Bounds => _bounds;
 
     /// <summary>Gets whether there is no place for another item. Only an opaque rectangle over the whole view can still give some.</summary>
     public bool IsFull => _isLeftOut || (Items.Count >= _sureItems && !HasPlaceForItem()) || LacksPaintsOrGlyphs || (LacksMemory && !CanLackSurfaces);
@@ -323,7 +324,8 @@ internal sealed partial class CellFrame
         Cancellation?.Check();
         _batch.Cancellation = _clipBatch.Cancellation = Glyphs.Cancellation = Cancellation;
         (_options, _isLimited, _canLack, _isCounting) = (options, isLimited, canLack, false);
-        (_convertsColors, _lastColor, _lastValues) = (options.BlendSpace.IsEncoded() || options.IsClipped, default, default);
+        (_convertsColors, _lastValues) = (options.BlendSpace.IsEncoded() || options.IsClipped, default);
+        FieldHelper.Clear(ref _lastColor);
 
         // The shaders get the weight as a byte.
         (TextWeight, _textLook) = (options.BlendSpace.IsEncoded() ? 0 : (float)Math.Round(options.Text.Weight * byte.MaxValue) / byte.MaxValue, options.Text.Look);
@@ -435,9 +437,9 @@ internal sealed partial class CellFrame
         _rows.Clear();
         _spaceRasterizedPlanes.Clear(); // A split group may have stopped in a child frame.
         ClearWalk();
-        _validPixels = default;
+        FieldHelper.Clear(ref _validPixels);
         ClearInner(); // Only an exception left something in it
-        Bounds = Rect32.Empty;
+        FieldHelper.Clear(ref _bounds);
     }
 
     // About how many bytes are in the lists, without the tiles. Those that are not counted have less than these. The glyphs are kept for other frames, so
@@ -850,7 +852,7 @@ internal sealed partial class CellFrame
         {
             clip = Everything;
         }
-        Bounds = Rect32.Union(Bounds, pixels);
+        _bounds = Rect32.Union(_bounds, pixels);
         (item.Kind, item.Index, item.Pixels, item.Clip) = (kind, index, pixels, clip);
         Items.Add(item);
     }

@@ -4,6 +4,7 @@
 
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Gpu;
 
@@ -328,7 +329,8 @@ internal sealed partial class GpuRenderer : IDisposable
         _cache = new(new TileBatch());
         _cache.ResetAtlas(_atlas is null ? 0 : _minAtlasCapacity);
         _frame = CreateFrame();
-        (_listUse, _maxFrameListSize, _lastNewEdges, _lastExtent) = (default, 0, 0, FrameExtent.Complete);
+        FieldHelper.Clear(ref _listUse);
+        (_maxFrameListSize, _lastNewEdges, _lastExtent) = (0, 0, FrameExtent.Complete);
         _edges.Trim();
         _atlas?.Trim(_minAtlasCapacity);
     }

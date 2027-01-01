@@ -60,7 +60,7 @@ internal sealed partial class GpuRenderer
         finally
         {
             _picturePlan.Clear();
-            _images.SetPictureOptions(default, null);
+            _images.ClearPictureOptions();
             ClearPack();
         }
     }

@@ -5,6 +5,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Gpu;
 
@@ -32,7 +33,8 @@ internal sealed partial class FrameBuilder
     private void BeginArea(in PixelArea area, Rect32 view)
     {
         var visible = area.Intersect(view);
-        (_isPartial, _firstOfArea, _cut) = (visible.Count != 1 || visible[0] != view, 0, default);
+        (_isPartial, _firstOfArea) = (visible.Count != 1 || visible[0] != view, 0);
+        FieldHelper.Clear(ref _cut);
         _area.Clear();
         for (var i = 0; i < visible.Count; i++)
         {
