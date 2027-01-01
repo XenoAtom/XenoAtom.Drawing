@@ -10,6 +10,9 @@ internal static class GpuBackend
     /// <summary>Begins calls of the device that do not come from the public renderer. Vulkan leaves nothing behind on the thread.</summary>
     public static Calls BeginCalls() => default;
 
+    /// <summary>Gets how many command buffers the GPU could not complete. With Vulkan, the whole device is lost then.</summary>
+    public static int GetFailureCount(GraphicsDevice device) => 0;
+
     /// <summary>Prepares the depth of a target for a frame with so many instances. With Vulkan, it always has memory.</summary>
     public static void PrepareDepth(Framebuffer target, int instanceCount)
     {

@@ -140,15 +140,11 @@ internal sealed unsafe class GraphicsDevice : IDisposable
     private UnsafeList<CommandRecording> _freeRecordings = new();
     private UnsafeList<TransientChunk> _freeChunks = new();
     private readonly CommandBuffer _uploads;
+    private readonly MTLCommandBufferHandler _onCompleted;
     private long _recordingCount;
     private long _usedBytes;
     private int _allocationCount;
-    private int _failureCount;
-    private bool _needsDepthMemory;
     private bool _isDisposed;
-
-    // A test sets it by its name.
-    private bool _isLost;
 
     /// <summary>Creates a device for a queue, and retains it.</summary>
     public GraphicsDevice(GraphicsAdapter adapter, MTLCommandQueueProtocol queue, in GraphicsDeviceOptions options)
@@ -158,6 +154,7 @@ internal sealed unsafe class GraphicsDevice : IDisposable
         Features = options.OptionalFeatures;
         LinearSampler = new(this);
         _uploads = new(this);
+        _onCompleted = new(Failures.OnCompleted);
         objc_retain(new(queue.Handle));
         _onResourceCreated = options.OnResourceCreated;
     }
@@ -175,11 +172,8 @@ internal sealed unsafe class GraphicsDevice : IDisposable
     /// <summary>Gets whether -1 is the top of the clip space, as in Vulkan. The generated code of the vertex shaders turns it, so this is so for the renderer.</summary>
     public bool IsClipSpaceYInverted => true;
 
-    /// <summary>Gets how many command buffers the GPU could not complete. What they should have written has any content.</summary>
-    public int FailureCount => Volatile.Read(ref _failureCount);
-
-    /// <summary>Gets whether a pass had too many shapes for a depth without memory. From then on, each depth has some.</summary>
-    public bool NeedsDepthMemory => Volatile.Read(ref _needsDepthMemory);
+    /// <summary>Gets what the GPU could not complete. What these commands should have written has any content.</summary>
+    public GpuFailures Failures { get; } = new();
 
     public bool GetPixelFormatSupport(PixelFormat format, TextureKind kind, TextureUsage usage)
         => !format.IsCompressed() || (usage & ~(TextureUsage.Sampled | TextureUsage.MutableFormat)) == 0 && Native.SupportsBCTextureCompression();
@@ -375,6 +369,7 @@ internal sealed unsafe class GraphicsDevice : IDisposable
             _freeRecordings.Clear();
         }
         _uploads.Dispose();
+        _onCompleted.Dispose(); // The command buffers of the application keep what they need of it
         LinearSampler.Dispose();
         objc_release(new(Queue.Handle));
     }
@@ -383,7 +378,7 @@ internal sealed unsafe class GraphicsDevice : IDisposable
     public void ThrowIfUnusable()
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
-        if (Volatile.Read(ref _isLost))
+        if (Failures.IsLost)
         {
             throw new GraphicsDeviceLostException();
         }
@@ -420,6 +415,10 @@ internal sealed unsafe class GraphicsDevice : IDisposable
         if (native.Handle == 0)
         {
             throw CreateMemoryException("for a command buffer");
+        }
+        if (external.Handle != 0)
+        {
+            external.AddCompletedHandler(_onCompleted); // The application can release it before anybody asks for its status
         }
         objc_retain(new(native.Handle));
         lock (_lock)
@@ -492,19 +491,6 @@ internal sealed unsafe class GraphicsDevice : IDisposable
         if (recording.FailedGeneration == generation)
         {
             throw new GraphicsException($"The GPU could not complete the commands: {recording.Failure}");
-        }
-    }
-
-    internal void OnFailed(MTLCommandBufferError error)
-    {
-        Interlocked.Increment(ref _failureCount);
-        if (error is MTLCommandBufferError.MTLCommandBufferErrorAccessRevoked or MTLCommandBufferError.MTLCommandBufferErrorDeviceRemoved)
-        {
-            Volatile.Write(ref _isLost, true);
-        }
-        else if (error == MTLCommandBufferError.MTLCommandBufferErrorMemoryless)
-        {
-            Volatile.Write(ref _needsDepthMemory, true);
         }
     }
 
@@ -817,7 +803,15 @@ internal sealed unsafe class CommandRecording(GraphicsDevice device)
             using var pool = new AutoreleasePool();
             var error = native.Error();
             (FailedGeneration, Failure) = (Generation, GraphicsDevice.GetMessage(error));
-            Device.OnFailed(error.Handle == 0 ? MTLCommandBufferError.MTLCommandBufferErrorInternal : (MTLCommandBufferError)error.Code());
+            var code = GpuFailures.GetCode(error);
+            if (IsExternal)
+            {
+                Device.Failures.Learn(code); // The handler counts it, maybe after the next frame
+            }
+            else
+            {
+                Device.Failures.Add(code);
+            }
             return true;
         }
         return status == MTLCommandBufferStatus.MTLCommandBufferStatusCompleted;

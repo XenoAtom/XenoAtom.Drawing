@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Reflection;
 
 namespace XenoAtom.Drawing.Gpu.Tests;
 
@@ -12,7 +11,6 @@ internal sealed class LostDeviceTests
     private const int Height = 120;
 
     private static readonly RenderOptions s_options = new() { Background = Colors.White };
-    private static readonly FieldInfo s_isLost = typeof(GraphicsDevice).GetField("_isLost", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
     public enum Moment
     {
@@ -74,7 +72,7 @@ internal sealed class LostDeviceTests
         {
             if (condition)
             {
-                s_isLost.SetValue(device, true);
+                GpuDevice.Lose(device);
             }
         }
     }
@@ -126,7 +124,7 @@ internal sealed class LostDeviceTests
             Assert.AreEqual(green, b[32 * Width + 32]);
             if (loseDevice)
             {
-                s_isLost.SetValue(device, true);
+                GpuDevice.Lose(device);
                 Assert.ThrowsExactly<GraphicsDeviceLostException>(() => renderer.RenderToBitmap(page, size, s_options));
                 Assert.ThrowsExactly<GraphicsDeviceLostException>(() => renderer.RenderToBitmap(canvas, size, s_options));
             }
@@ -151,7 +149,7 @@ internal sealed class LostDeviceTests
     public void ALostDevice_IsReportedByANewRenderer()
     {
         using var device = CreateDevice();
-        s_isLost.SetValue(device, true);
+        GpuDevice.Lose(device);
         Assert.ThrowsExactly<GraphicsDeviceLostException>(() =>
         {
             using var renderer = new GpuRenderer(device);

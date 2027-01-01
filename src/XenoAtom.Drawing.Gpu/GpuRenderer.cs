@@ -101,6 +101,7 @@ internal sealed partial class GpuRenderer : IDisposable
     private long _maxFrameListSize;
     private FrameExtent _lastExtent = FrameExtent.Complete;
     private bool _hasFailed;
+    private int _failureCount;
     private volatile bool _isDisposed;
 
     /// <summary>See the member with this name of the public renderer.</summary>
@@ -309,6 +310,7 @@ internal sealed partial class GpuRenderer : IDisposable
     {
         ObjectDisposedException.ThrowIf(_isDisposed, typeof(PublicRenderer));
         _hasFailed = true; // If a buffer cannot be created, the next frame begins with others
+        _failureCount = GpuBackend.GetFailureCount(_device);
         _targets.Clear();
         _layerTargets.Clear();
         TrimPictures();
@@ -452,6 +454,10 @@ internal sealed partial class GpuRenderer : IDisposable
     private RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in RenderOptions options, SurfaceOptions? surface)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, typeof(PublicRenderer));
+        if (GpuBackend.GetFailureCount(_device) != _failureCount)
+        {
+            Trim(); // The caches can have pixels that the GPU never wrote
+        }
         var target = framebuffer.OutputDescription;
         var blends = (content.Effects & PictureEffects.Blends) != 0;
         var plan = GetPlan(target, options, blends, surface, nameof(framebuffer));

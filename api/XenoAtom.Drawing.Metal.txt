@@ -29,7 +29,9 @@ namespace XenoAtom.Drawing.Metal
         public bool CollectsStatistics { get; set; }
         public Pomme.Metal.MTLCommandQueueProtocol CommandQueue { get; }
         public Pomme.Metal.MTLDeviceProtocol Device { get; }
+        public int FailureCount { get; }
         public long FrameNumber { get; }
+        public bool IsDeviceLost { get; }
         public XenoAtom.Drawing.RenderStatistics? LastStatistics { get; }
         public bool MeasuresGpuTime { get; set; }
         public XenoAtom.Drawing.DrawingSurface CreateSurface(XenoAtom.Drawing.Size32 size) { }

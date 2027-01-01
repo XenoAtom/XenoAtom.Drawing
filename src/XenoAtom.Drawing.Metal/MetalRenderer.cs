@@ -39,7 +39,6 @@ public sealed class MetalRenderer : IDisposable
     private readonly Texture _target;
     private readonly Framebuffer _framebuffer;
     private readonly List<Texture> _depths = [];
-    private int _failureCount;
     private bool _isDisposed;
 
     /// <summary>Creates a renderer for the GPU of this computer, with a command queue of its own.</summary>
@@ -493,6 +492,38 @@ public sealed class MetalRenderer : IDisposable
     /// </remarks>
     public long FrameNumber => _renderer.FrameNumber;
 
+    /// <summary>Gets how many command buffers with commands of this renderer the GPU could not complete. This is 0 for a program without an error.</summary>
+    /// <remarks>
+    /// <para>
+    /// Compare it with its last value, such as before you decide that a window needs no new frame. If it has grown, the pixels of a frame are missing or wrong: draw
+    /// the whole window again, and the pixels of each <see cref="DrawingSurface"/>. The next frame prepares its tiles and images again. An error of other commands in
+    /// the same command buffer counts too, and one command buffer can count more than once.
+    /// </para>
+    /// <para>
+    /// The GPU draws a frame after it is submitted, so a failure comes some time later, also when the application has already released the command buffer. Any thread
+    /// can read this. It keeps its value after <see cref="Dispose"/>.
+    /// </para>
+    /// </remarks>
+    public int FailureCount
+    {
+        get
+        {
+            _device.Refresh(); // For what the renderer submits itself
+            return _device.Failures.Count;
+        }
+    }
+
+    /// <summary>Gets whether the GPU was removed, or does not accept commands of this program any more. Another renderer, with a new queue, can work.</summary>
+    /// <remarks>What the renderer draws then throws a <see cref="MetalDeviceLostException"/>. Any thread can read this, also after <see cref="Dispose"/>.</remarks>
+    public bool IsDeviceLost
+    {
+        get
+        {
+            _device.Refresh();
+            return _device.Failures.IsLost;
+        }
+    }
+
     /// <summary>Gets or sets whether each frame fills <see cref="LastStatistics"/>. At first, it does not, and then a frame takes as long as if this did not exist.</summary>
     /// <remarks>Set it between two frames. The numbers change no pixel, and to collect them allocates nothing.</remarks>
     public bool CollectsStatistics
@@ -614,13 +645,6 @@ public sealed class MetalRenderer : IDisposable
         if (commands.CommandQueue().Handle != _device.Queue.Handle)
         {
             throw new ArgumentException("The command buffer belongs to another queue than the renderer.", nameof(commands));
-        }
-        _device.Refresh(); // It counts the failures
-        if (_device.FailureCount is var count && count != _failureCount)
-        {
-            // The caches can have pixels that the GPU never wrote.
-            _renderer.Trim();
-            _failureCount = count;
         }
         _target.Show(target, description);
         try

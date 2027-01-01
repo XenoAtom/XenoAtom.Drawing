@@ -82,11 +82,11 @@ internal sealed class DepthMemoryTests
         var expected = Draw();
         Assert.AreEqual(MTLStorageMode.MTLStorageModeMemoryless, GetStorage(target));
 
-        device.OnFailed(MTLCommandBufferError.MTLCommandBufferErrorInternal);
+        device.Failures.Add(MTLCommandBufferError.MTLCommandBufferErrorInternal);
         Draw();
         Assert.AreEqual(MTLStorageMode.MTLStorageModeMemoryless, GetStorage(target));
 
-        device.OnFailed(MTLCommandBufferError.MTLCommandBufferErrorMemoryless);
+        device.Failures.Add(MTLCommandBufferError.MTLCommandBufferErrorMemoryless);
         CollectionAssert.AreEqual(expected, Draw());
         Assert.AreEqual(MTLStorageMode.MTLStorageModePrivate, GetStorage(target));
 
@@ -102,7 +102,7 @@ internal sealed class DepthMemoryTests
         var picture = CreatePicture(Texture.MaxShapesWithoutDepthMemory + 1);
         target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, s_options));
         Assert.AreEqual(MTLStorageMode.MTLStorageModePrivate, GetStorage(target));
-        Assert.AreEqual(0, device.FailureCount);
+        Assert.AreEqual(0, device.Failures.Count);
     }
 
     private static GraphicsDevice CreateDevice() => GpuDevice.Instance.Adapter.CreateDevice();

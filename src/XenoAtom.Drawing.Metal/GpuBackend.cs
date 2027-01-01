@@ -15,6 +15,13 @@ internal static class GpuBackend
     /// <summary>Begins calls of the device that do not come from the public renderer. The thread can have no pool, and Metal also leaves objects of its own.</summary>
     public static AutoreleasePool BeginCalls() => new();
 
+    /// <summary>Gets how many command buffers the GPU could not complete so far.</summary>
+    public static int GetFailureCount(GraphicsDevice device)
+    {
+        device.Refresh();
+        return device.Failures.Count;
+    }
+
     /// <summary>Prepares the depth of a target for a frame with so many instances.</summary>
     public static void PrepareDepth(Framebuffer target, int instanceCount) => target.DepthTarget?.Target.PrepareDepth(instanceCount);
 

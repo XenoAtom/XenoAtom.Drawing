@@ -214,3 +214,20 @@ macOS compiles a shader when a picture first needs it, and keeps it for the next
 ```csharp
 await renderer.PrepareAsync(picture, MTLPixelFormat.MTLPixelFormatBGRA8Unorm_sRGB, options);
 ```
+
+## When the GPU fails
+
+```csharp
+var failureCount = renderer.FailureCount;
+
+// Before each frame of a window
+if (renderer.FailureCount != failureCount)
+{
+    failureCount = renderer.FailureCount;
+    history.Invalidate(); // The window needs all of its pixels again
+}
+```
+
+The GPU works after your code, so no exception says that it could not complete a frame. `FailureCount` grows instead. Draw the whole window again, and the content of each [drawing surface](surfaces.md).
+
+If `IsDeviceLost` is true, the renderer throws a `MetalDeviceLostException`. Dispose of it and create a new one with a new queue. Your pictures, bitmaps, fonts and paths still work.

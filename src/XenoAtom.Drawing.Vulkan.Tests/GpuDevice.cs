@@ -1,3 +1,5 @@
+using System.Reflection;
+
 
 namespace XenoAtom.Drawing.Gpu.Tests;
 
@@ -9,6 +11,8 @@ namespace XenoAtom.Drawing.Gpu.Tests;
 [TestClass]
 internal static class GpuDevice
 {
+    private static readonly FieldInfo s_isLost = typeof(GraphicsDevice).GetField("_isLost", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
     private static readonly List<string> s_messages = [];
     private static GraphicsManager? s_manager;
     private static GraphicsDevice? s_device;
@@ -54,6 +58,9 @@ internal static class GpuDevice
             Assert.AreEqual("", messages);
         }
     }
+
+    /// <summary>Lets a device believe that it is lost, as after such an answer of the driver.</summary>
+    public static void Lose(GraphicsDevice device) => s_isLost.SetValue(device, true);
 
     [AssemblyCleanup]
     public static void Dispose()

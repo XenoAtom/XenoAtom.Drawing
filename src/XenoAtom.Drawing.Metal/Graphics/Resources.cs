@@ -143,7 +143,7 @@ internal sealed unsafe class Texture : GraphicsObject
     public void PrepareDepth(int shapeCount)
     {
         _usesDepthMemory = false;
-        if (shapeCount > MaxShapesWithoutDepthMemory || Device.NeedsDepthMemory)
+        if (shapeCount > MaxShapesWithoutDepthMemory || Device.Failures.NeedsDepthMemory)
         {
             if (_depthWithMemory.Handle == 0)
             {

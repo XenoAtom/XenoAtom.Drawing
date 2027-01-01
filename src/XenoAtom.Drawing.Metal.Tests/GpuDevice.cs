@@ -50,7 +50,10 @@ internal static partial class GpuDevice
     }
 
     /// <summary>Fails if the GPU could not complete a command buffer. Other errors end the process.</summary>
-    public static void CheckMessages() => Assert.AreEqual(0, s_device?.FailureCount ?? 0);
+    public static void CheckMessages() => Assert.AreEqual(0, s_device?.Failures.Count ?? 0);
+
+    /// <summary>Lets a device believe that it is lost.</summary>
+    public static void Lose(GraphicsDevice device) => device.Failures.Learn(MTLCommandBufferError.MTLCommandBufferErrorDeviceRemoved);
 
     [AssemblyCleanup]
     public static void Dispose()
