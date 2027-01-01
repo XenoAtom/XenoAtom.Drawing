@@ -27,6 +27,11 @@ You need `XenoAtom.Drawing.Metal`, a Mac with Apple silicon, and macOS 26 or lat
 
 Both draw the same pictures. A program can have both packages and choose when it starts.
 
+The compiler warns with `CA1416` where code that uses `MetalRenderer` could run on another system:
+
+- **If your program runs only on such Macs,** add `[assembly: SupportedOSPlatform("macos26.0")]` from `System.Runtime.Versioning`.
+- **If it runs on other systems too,** ask `OperatingSystem.IsMacOSVersionAtLeast(26)` before you create the renderer. Ask for Apple silicon as well: `RuntimeInformation.ProcessArchitecture == Architecture.Arm64`.
+
 The package brings [Pomme](https://github.com/xoofx/Pomme) for the types of Metal. Each one is only a pointer. If you have an object from another library, wrap its pointer: `new MTLTextureProtocol(pointer)`.
 
 ## Draw into a window
