@@ -187,7 +187,7 @@ internal sealed unsafe class Texture : GraphicsObject
         Release(_native.Handle);
         Release(_depthWithMemory.Handle);
         Release(Buffer.Handle);
-        Device.AddMemory(-_bytes);
+        Device.RemoveMemory(_bytes);
     }
 
     private static MTLTextureProtocol Create(GraphicsDevice device, in TextureDescription description, MTLStorageMode storage)
@@ -339,7 +339,7 @@ internal sealed unsafe class DeviceBuffer : GraphicsObject
     protected override void Destroy()
     {
         Release(Native.Handle);
-        Device.AddMemory(-_bytes);
+        Device.RemoveMemory(_bytes);
     }
 }
 

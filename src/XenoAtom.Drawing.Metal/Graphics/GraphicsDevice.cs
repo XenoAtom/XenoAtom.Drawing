@@ -398,8 +398,14 @@ internal sealed unsafe class GraphicsDevice : IDisposable
     /// <summary>Counts an allocation, or one that ends if the number is negative.</summary>
     internal void AddMemory(long bytes)
     {
-        Interlocked.Add(ref _usedBytes, bytes);
-        Interlocked.Add(ref _allocationCount, bytes < 0 ? -1 : 1);
+        ChangeMemory(bytes);
+        Interlocked.Increment(ref _allocationCount);
+    }
+
+    internal void RemoveMemory(long bytes)
+    {
+        ChangeMemory(-bytes);
+        Interlocked.Decrement(ref _allocationCount);
     }
 
     /// <summary>Changes the memory of a texture that is already counted.</summary>
@@ -570,7 +576,7 @@ internal sealed unsafe class GraphicsDevice : IDisposable
             {
                 var chunk = _freeChunks.RemoveAtAndGet(i);
                 objc_release(new(chunk.Buffer.Handle));
-                AddMemory(-chunk.Size);
+                RemoveMemory(chunk.Size);
             }
         }
     }

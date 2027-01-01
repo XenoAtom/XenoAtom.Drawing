@@ -54,6 +54,25 @@ internal sealed class DepthMemoryTests
     }
 
     [TestMethod]
+    [DataRow(0, 0)]
+    [DataRow(1, 0)]
+    [DataRow(1, 100)]
+    public void ADisposedDepth_IsNotCounted(int largeFrames, int smallFrames)
+    {
+        using var device = CreateDevice();
+        var before = device.GetMemoryStatistics();
+        var depth = device.CreateTexture(TextureDescription.Texture2D(Width, Height, 1, 1, PixelFormat.R32_Float, TextureUsage.DepthStencil));
+        Assert.AreEqual(before.AllocationCount + 1, device.GetMemoryStatistics().AllocationCount);
+        for (var i = 0; i < largeFrames + smallFrames; i++)
+        {
+            depth.PrepareDepth(i < largeFrames ? int.MaxValue : 1);
+        }
+        Assert.AreEqual(before.AllocationCount + 1, device.GetMemoryStatistics().AllocationCount);
+        depth.Dispose();
+        Assert.AreEqual((before.AllocationCount, before.UsedBytes), (device.GetMemoryStatistics().AllocationCount, device.GetMemoryStatistics().UsedBytes));
+    }
+
+    [TestMethod]
     public void AfterAPassWithTooManyShapes_EachDepthHasMemory_AndThePixelsAreTheSame()
     {
         using var device = CreateDevice();
