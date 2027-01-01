@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Security;
 
 namespace XenoAtom.Drawing.MachineCode;
 
@@ -21,16 +22,45 @@ public static class Program
         // Without tiers, the first code of a method is the final one.
         foreach (var method in args.Length == 0 ? Kernels : args.SelectMany(path => GetMethods(Assembly.LoadFrom(path))))
         {
-            RuntimeHelpers.PrepareMethod(method.MethodHandle);
+            if (method.ContainsGenericParameters || method.DeclaringType!.ContainsGenericParameters)
+            {
+                PrepareGenericMethod(method);
+            }
+            else
+            {
+                RuntimeHelpers.PrepareMethod(method.MethodHandle);
+            }
         }
     }
 
-    // Those that are not generic.
+    // A few types stand for all: the code depends on the size of a field. Methods that want an interface of ours stay out.
+    private static void PrepareGenericMethod(MethodBase method)
+    {
+        Type[] parameters = [.. method.DeclaringType!.GetGenericArguments(), .. method.IsGenericMethod ? method.GetGenericArguments() : []];
+        foreach (var argument in new[] { typeof(string), typeof(DayOfWeek), typeof(Guid), typeof(LargeValue) })
+        {
+            try
+            {
+                RuntimeHelpers.PrepareMethod(method.MethodHandle, [.. parameters.Select(_ => argument.TypeHandle)]);
+            }
+            catch (Exception exception) when (exception is ArgumentException or TypeLoadException or VerificationException or InvalidProgramException)
+            {
+                // It allows other types only.
+            }
+        }
+    }
+
     private static IEnumerable<MethodBase> GetMethods(Assembly assembly)
     {
         const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
         return assembly.GetTypes()
             .SelectMany(t => t.GetMethods(all).Concat<MethodBase>(t.GetConstructors(all)))
-            .Where(m => !m.ContainsGenericParameters && !m.DeclaringType!.ContainsGenericParameters && m.GetMethodBody() is not null);
+            .Where(m => m.GetMethodBody() is not null);
+    }
+
+    [InlineArray(40)]
+    private struct LargeValue
+    {
+        private int _first;
     }
 }

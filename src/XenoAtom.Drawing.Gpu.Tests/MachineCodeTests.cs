@@ -52,10 +52,21 @@ public sealed class MachineCodeTests
                         stp     xzr, xzr, [x3]
                         add     x3, x19, #888
                         stp     x1, x2, [x3]
+                        add     x3, x2, #1,  LSL #12
+                        stp     xzr, xzr, [x3]
+                        add     x3, x2, #260
+                        str     xzr, [x3]
+                        strh    wzr, [x3, #0x08]
+                        add     x3, x2, #264
+                        str     xzr, [x3]
+                        stur    xzr, [x3, #0x07]
+                        add     x3, x2, #264
+                        str     xzr, [x3]
+                        str     wzr, [x3, #0x08]
 
             """;
         var code = Testing.MachineCode.Parse(listing, Architecture.Arm64, isWindows: false);
-        string[] expected = ["64 bytes at 888", "16 bytes at 40008", "16 bytes at 252"];
+        string[] expected = ["64 bytes at 888", "16 bytes at 40008", "16 bytes at 252", "16 bytes at 4096", "10 bytes at 260", "15 bytes at 264"];
         CollectionAssert.AreEqual(expected, code.Single().FindClearsWithHiddenAddress());
     }
 }

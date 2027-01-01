@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using System.Text.RegularExpressions;
 
 namespace XenoAtom.Drawing.Testing;
@@ -13,7 +14,8 @@ public sealed partial class MachineCode
     public List<string> FindClearsWithHiddenAddress()
     {
         // add x3, x19, #888 | movi v16.16b, #0 | stp q16, q16, [x3] | stp q16, q16, [x3, #0x20]
-        // An offset that is too large for the first instruction is in one before it: mov x3, #0x9C48 | add x3, x19, x3
+        // An offset that is too large for the first instruction is in one before it, mov x3, #0x9C48 | add x3, x19, x3, or is a multiple of 4096:
+        // add x3, x19, #1, LSL #12
         var places = new List<string>();
         var code = Text.Split('\n').Select(line => SpacesRegex().Replace(line, " ").Trim()).Where(line => line.Length > 0).ToArray();
         for (var i = 1; i < code.Length; i++)
@@ -40,7 +42,7 @@ public sealed partial class MachineCode
                 zero = $"q{vector.Groups["register"].Value}";
                 next++;
             }
-            var (offset, size) = (ReadNumber(number.Value), 0);
+            var (offset, size) = (ReadNumber(number.Value) << (add.Groups["shift"].Success ? 12 : 0), 0);
             for (; next < code.Length && Arm64StoreRegex().Match(code[next]) is { Success: true } store && store.Groups["address"].Value == address; next++)
             {
                 var values = store.Groups["value"].Captures;
@@ -49,12 +51,11 @@ public sealed partial class MachineCode
                     break;
                 }
                 var place = store.Groups["offset"].Success ? ReadNumber(store.Groups["offset"].Value) : 0;
-                size = Math.Max(size, place + values.Sum(value => value.Value[0] switch { 'q' => 16, 'x' => 8, _ => 4 }));
+                var width = store.Groups["part"].Value switch { "b" => 1, "h" => 2, _ => 0 };
+                size = Math.Max(size, place + values.Sum(value => width > 0 ? width : value.Value[0] switch { 'q' => 16, 'x' => 8, _ => 4 }));
             }
 
-            // The JIT only hides the address when its stores do not reach all of the field from the start of the object: up to 504 for two times 8 bytes, and
-            // up to 255 if the offset is no multiple of 8. Others come from a reference in the code, which the collector knows.
-            if (size > 8 && (offset + size - 16 > 504 || (offset % 8 != 0 && offset + size - 8 > 255)))
+            if (size > 0 && NeedsAddress(offset, size))
             {
                 places.Add(string.Create(CultureInfo.InvariantCulture, $"{size} bytes at {offset}"));
             }
@@ -62,10 +63,51 @@ public sealed partial class MachineCode
         return places;
     }
 
+    // The JIT only hides the address when one of its stores does not reach its place from the start of the object. Other addresses come from a reference in
+    // the code, which the collector knows. This plans the stores as InitBlockUnrollHelper of codegenarmarch.cpp in .NET 11 does.
+    private static bool NeedsAddress(int offset, int size)
+    {
+        var (place, end, aligned) = (offset, offset + size, (offset + 7) & ~7);
+        var hasZerosBefore = end - aligned >= 16;
+        if (hasZerosBefore)
+        {
+            // What is not aligned, and then two times 8 bytes at once
+            place = aligned + ((end - aligned) & ~15);
+            if (place - 16 > 504 || (offset != aligned && !IsInReach(offset, GetWidth(aligned - offset))))
+            {
+                return true;
+            }
+        }
+        for (; end - place >= 8; place += 8)
+        {
+            if (!IsInReach(place, 8))
+            {
+                return true;
+            }
+            hasZerosBefore = true;
+        }
+        if (!hasZerosBefore)
+        {
+            var width = 1 << BitOperations.Log2((uint)size);
+            if (!IsInReach(place, width))
+            {
+                return true;
+            }
+            place += width;
+        }
+
+        // The last store can begin in the zeros before it.
+        return place < end && !IsInReach(end - GetWidth(end - place), GetWidth(end - place));
+
+        static int GetWidth(int count) => (int)BitOperations.RoundUpToPowerOf2((uint)count);
+
+        static bool IsInReach(int place, int width) => place <= 255 || (place % width == 0 && place / width <= 4095);
+    }
+
     private static int ReadNumber(string text)
         => text.StartsWith("0x", StringComparison.Ordinal) ? int.Parse(text.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture) : int.Parse(text, CultureInfo.InvariantCulture);
 
-    [GeneratedRegex(@"^add (?<address>x\d+), x\d+, (#(?<offset>\w+)|\k<address>)$")]
+    [GeneratedRegex(@"^add (?<address>x\d+), x\d+, (#(?<offset>\w+)(?<shift>, LSL #12)?|\k<address>)$")]
     private static partial Regex Arm64AddRegex();
 
     [GeneratedRegex(@"^movz? (?<address>x\d+), #(?<offset>\w+)$")]
@@ -74,6 +116,6 @@ public sealed partial class MachineCode
     [GeneratedRegex(@"^movi v(?<register>\d+)\.\w+, #(0x)?0+$")]
     private static partial Regex Arm64ZeroRegex();
 
-    [GeneratedRegex(@"^(stp|stu?r) ((?<value>[qxw](\d+|zr)), )+\[(?<address>x\d+)(, #(?<offset>\w+))?\]$")]
+    [GeneratedRegex(@"^(stp|stu?r(?<part>[bh])?) ((?<value>[qxw](\d+|zr)), )+\[(?<address>x\d+)(, #(?<offset>\w+))?\]$")]
     private static partial Regex Arm64StoreRegex();
 }
