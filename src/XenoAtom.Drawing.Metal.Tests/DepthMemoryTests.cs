@@ -105,6 +105,30 @@ internal sealed class DepthMemoryTests
         Assert.AreEqual(0, device.Failures.Count);
     }
 
+    [TestMethod]
+    public void EachRectangleOfAnArea_CountsAllShapes()
+    {
+        const int width = 1000, height = 30;
+        using var device = CreateDevice();
+        using var target = new GpuTarget(width, height, hasDepth: true, device: device);
+        using var renderer = new GpuRenderer(device);
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < Texture.MaxShapesWithoutDepthMemory * 2 / 3; i++)
+        {
+            recorder.FillRect(new RectF64(i % 3, i % 5, width, height), Color.FromSrgb(0, 0, 255, 1)); // In both rectangles
+        }
+        PixelArea left = new Rect32(0, 0, 50, height);
+        Draw(left);
+        Assert.AreEqual(MTLStorageMode.MTLStorageModeMemoryless, GetStorage(target));
+        var both = left.Union(new Rect32(width - 50, 0, width, height));
+        Assert.AreEqual(2, both.Count);
+        Draw(both);
+        Assert.AreEqual(MTLStorageMode.MTLStorageModePrivate, GetStorage(target));
+
+        void Draw(PixelArea area)
+            => target.DrawOver<System.Numerics.Vector4>(commands => renderer.Render(commands, target.Framebuffer, recorder, s_options with { Area = area }));
+    }
+
     private static GraphicsDevice CreateDevice() => GpuDevice.Instance.Adapter.CreateDevice();
 
     private static MTLStorageMode GetStorage(GpuTarget target) => target.Framebuffer.DepthTarget!.Value.Target.Native.AsMTLResourceProtocol.StorageMode();
