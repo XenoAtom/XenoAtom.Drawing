@@ -15,6 +15,9 @@ internal static class GpuBackend
     {
     }
 
+    /// <summary>Gets whether a depth has memory. With Vulkan, it always has.</summary>
+    public static bool HasDepthMemory(Texture depth) => true;
+
     /// <summary>Gets whether the commands of a device can read a texture.</summary>
     public static bool CanRead(GraphicsDevice? device, Texture texture) => texture.Device == device;
 

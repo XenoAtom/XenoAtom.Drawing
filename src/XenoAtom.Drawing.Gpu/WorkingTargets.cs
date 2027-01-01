@@ -222,7 +222,8 @@ internal sealed class WorkingTarget : IDisposable
     private long GetCost()
     {
         var size = (long)Texture.Width * Texture.Height;
-        return size * FormatSizeHelpers.GetSizeInBytes(Texture.Format) + (_depth is { Counted: false } ? size * FormatSizeHelpers.GetSizeInBytes(DepthFormat) : 0);
+        return size * FormatSizeHelpers.GetSizeInBytes(Texture.Format)
+            + (_depth is { Counted: false } depth && GpuBackend.HasDepthMemory(depth.Texture) ? size * FormatSizeHelpers.GetSizeInBytes(DepthFormat) : 0);
     }
 
     private void CountDepth()

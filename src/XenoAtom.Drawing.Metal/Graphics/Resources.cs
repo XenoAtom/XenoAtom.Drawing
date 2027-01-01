@@ -135,6 +135,9 @@ internal sealed unsafe class Texture : GraphicsObject
         (_native, _description) = (texture, description);
     }
 
+    /// <summary>Gets whether a depth has memory, also if the last frame did not need it.</summary>
+    public bool HasDepthMemory => _depthWithMemory.Handle != 0;
+
     /// <summary>Prepares a depth for a frame. With very many shapes, it needs memory.</summary>
     /// <exception cref="GraphicsException">There is no memory.</exception>
     public void PrepareDepth(int shapeCount)

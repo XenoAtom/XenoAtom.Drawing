@@ -110,9 +110,10 @@ internal sealed class CacheBudgetTests
         layers.Return(first);
         layers.Return(second);
         const long pixels = 128 * 128;
-        Assert.AreEqual(0L, layers.TrimTo(pixels * (8 + 8 + 4)));
+        var depth = GpuBackend.HasDepthMemory(first.Framebuffer.DepthTarget!.Value.Target) ? pixels * 4 : 0;
+        Assert.AreEqual(0L, layers.TrimTo(pixels * (8 + 8) + depth));
         Assert.AreEqual(2, layers.Count);
-        Assert.AreEqual(0L, layers.TrimTo(pixels * 12));
+        Assert.AreEqual(0L, layers.TrimTo(pixels * 8 + depth));
         Assert.AreEqual(1, layers.Count);
         Assert.AreSame(second, layers.TryTake(new(128, 128), hasDepth: true));
         using (var commands = GpuTarget.Device.CreateCommandBuffer())
@@ -124,7 +125,7 @@ internal sealed class CacheBudgetTests
             GpuTarget.Device.Submit(commands).Wait();
         }
         layers.Return(second);
-        layers.TrimTo(pixels * 12 - 1);
+        layers.TrimTo(pixels * 8 + depth - 1);
         Assert.AreEqual(0, layers.Count);
 
         using var planes = new PlaneTargets(GpuTarget.Device);
@@ -354,7 +355,8 @@ internal sealed class CacheBudgetTests
         var recorder = new PictureRecorder();
         recorder.FillRect(new(0, 0, 42, 42), Colors.Teal);
         var picture = recorder.Finish();
-        var bytes = (long)width * height * 12;
+        using var conversion = new WorkingTarget(GpuTarget.Device, width, height, PixelFormat.R16_G16_B16_A16_Float);
+        var bytes = WorkingTarget.GetBytes([conversion]);
         Assert.IsGreaterThanOrEqualTo(bytes, Retained(bytes));
         Assert.IsLessThan(bytes, Retained(bytes - 1));
         Assert.IsLessThan(bytes, Retained(0));

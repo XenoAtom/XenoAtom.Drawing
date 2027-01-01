@@ -18,6 +18,9 @@ internal static class GpuBackend
     /// <summary>Prepares the depth of a target for a frame with so many instances.</summary>
     public static void PrepareDepth(Framebuffer target, int instanceCount) => target.DepthTarget?.Target.PrepareDepth(instanceCount);
 
+    /// <summary>Gets whether a depth has memory now.</summary>
+    public static bool HasDepthMemory(Texture depth) => depth.HasDepthMemory;
+
     /// <summary>Gets whether the commands of a device can read a texture. One of the application only needs the same GPU, because Metal has no other limits.</summary>
     public static bool CanRead(GraphicsDevice? device, Texture texture)
         => texture.IsExternal ? device is not null && texture.Native.AsMTLResourceProtocol.Device().RegistryID() == device.Native.RegistryID() : texture.Device == device;
