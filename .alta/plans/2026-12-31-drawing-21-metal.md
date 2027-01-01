@@ -1,6 +1,6 @@
 ---
 title: "Drawing 21: a renderer for Metal"
-status: in-progress
+status: done
 created: 2026-12-31
 summary: XenoAtom.Drawing.Metal draws with Metal directly, through Pomme, without a Vulkan driver. It shares the code and the shaders of the Vulkan renderer, and draws into the textures, layers and surfaces of a macOS application.
 ---
@@ -48,4 +48,4 @@ The project references the packages of Pomme from NuGet. Changes to Pomme are ma
 - [x] 9. CI on macOS, docs, website, gallery.
 - [x] 10. All benchmarks again. The published numbers of the Mac are from an M4 Pro, and this one is an M4: both backends and Skia are measured here, and never mixed with the old numbers.
 - [x] 11. The Pomme release with all changes: 0.3.0, and only its package without AppKit.
-- [ ] 12. Release: version tag, NuGet, website.
+- [x] 12. Release: version tag, NuGet, website.
