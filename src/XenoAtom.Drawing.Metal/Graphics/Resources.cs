@@ -44,8 +44,22 @@ internal abstract class GraphicsObject(GraphicsDevice device) : IDisposable
 
 internal sealed unsafe class Texture : GraphicsObject
 {
+    /// <summary>How many shapes a pass can have with a depth without memory.</summary>
+    /// <remarks>
+    /// The GPU first collects all shapes of a pass. Without a place for more of them, it draws those it has, and stores the depth for the others. If the depth has no
+    /// memory, the whole command buffer fails. An Apple M4 with 16 GB has place for 4 million shapes, but not for 5.6 million. Their size does not matter.
+    /// </remarks>
+    public const int MaxShapesWithoutDepthMemory = 250_000;
+
+    // How many frames keep the memory of a depth that they do not need
+    private const int MaxIdleDepthFrames = 60;
+
     private readonly NativeReference? _reference;
-    private readonly long _bytes;
+    private MTLTextureProtocol _native;
+    private MTLTextureProtocol _depthWithMemory;
+    private int _idleDepthFrames;
+    private bool _usesDepthMemory;
+    private long _bytes;
     private TextureDescription _description;
 
     /// <summary>Creates a texture, or with <see cref="TextureUsage.Staging"/> a buffer with its pixels.</summary>
@@ -64,7 +78,8 @@ internal sealed unsafe class Texture : GraphicsObject
         }
         else
         {
-            Native = Create(device, description);
+            // No pass loads or stores a depth (see CommandBuffer.BeginRenderEncoder): the memory of the tiles is enough, except for very many shapes.
+            _native = Create(device, description, description.Usage == TextureUsage.DepthStencil ? MTLStorageMode.MTLStorageModeMemoryless : MTLStorageMode.MTLStorageModePrivate);
             _bytes = (long)Native.AsMTLResourceProtocol.AllocatedSize();
         }
         device.AddMemory(_bytes);
@@ -76,12 +91,12 @@ internal sealed unsafe class Texture : GraphicsObject
     /// <summary>Creates an object for a texture of the application, which belongs to no device and needs no disposal.</summary>
     public Texture(MTLTextureProtocol texture, in TextureDescription description) : base(null!)
     {
-        (IsExternal, Native, _description) = (true, texture, description);
+        (IsExternal, _native, _description) = (true, texture, description);
         _reference = new(texture.Handle);
     }
 
     /// <summary>The texture, or null for a staging texture.</summary>
-    public MTLTextureProtocol Native { get; private set; }
+    public MTLTextureProtocol Native => _usesDepthMemory ? _depthWithMemory : _native;
 
     /// <summary>The pixels of a staging texture.</summary>
     public MTLBufferProtocol Buffer { get; }
@@ -116,8 +131,36 @@ internal sealed unsafe class Texture : GraphicsObject
         {
             objc_retain(new(texture.Handle));
         }
-        Release(Native.Handle);
-        (Native, _description) = (texture, description);
+        Release(_native.Handle);
+        (_native, _description) = (texture, description);
+    }
+
+    /// <summary>Prepares a depth for a frame. With very many shapes, it needs memory.</summary>
+    /// <exception cref="GraphicsException">There is no memory.</exception>
+    public void PrepareDepth(int shapeCount)
+    {
+        _usesDepthMemory = false;
+        if (shapeCount > MaxShapesWithoutDepthMemory || Device.NeedsDepthMemory)
+        {
+            if (_depthWithMemory.Handle == 0)
+            {
+                _depthWithMemory = Create(Device, _description, MTLStorageMode.MTLStorageModePrivate);
+                ChangeBytes((long)_depthWithMemory.AsMTLResourceProtocol.AllocatedSize());
+            }
+            (_usesDepthMemory, _idleDepthFrames) = (true, 0);
+        }
+        else if (_depthWithMemory.Handle != 0 && ++_idleDepthFrames > MaxIdleDepthFrames)
+        {
+            ChangeBytes(-(long)_depthWithMemory.AsMTLResourceProtocol.AllocatedSize());
+            Release(_depthWithMemory.Handle); // The command buffers keep it as long as they need it
+            _depthWithMemory = default;
+        }
+
+        void ChangeBytes(long change)
+        {
+            _bytes += change;
+            Device.ChangeMemory(change);
+        }
     }
 
     /// <summary>Gets where a level of a layer is in a staging texture.</summary>
@@ -138,12 +181,13 @@ internal sealed unsafe class Texture : GraphicsObject
             _reference.Dispose();
             return;
         }
-        Release(Native.Handle);
+        Release(_native.Handle);
+        Release(_depthWithMemory.Handle);
         Release(Buffer.Handle);
         Device.AddMemory(-_bytes);
     }
 
-    private static MTLTextureProtocol Create(GraphicsDevice device, in TextureDescription description)
+    private static MTLTextureProtocol Create(GraphicsDevice device, in TextureDescription description, MTLStorageMode storage)
     {
         using var pool = new AutoreleasePool();
         var native = MTLTextureDescriptor.New();
@@ -162,7 +206,7 @@ internal sealed unsafe class Texture : GraphicsObject
                 : description.ArrayLayers > 1 ? MTLTextureType.MTLTextureType2DArray : MTLTextureType.MTLTextureType2D);
             native.SetArrayLength(isCube ? 1 : description.ArrayLayers);
             native.SetSampleCount(isMultisampled ? 4u : 1u);
-            native.SetStorageMode(MTLStorageMode.MTLStorageModePrivate);
+            native.SetStorageMode(storage);
 
             var usage = MTLTextureUsage.MTLTextureUsageUnknown;
             if ((description.Usage & TextureUsage.Sampled) != 0)

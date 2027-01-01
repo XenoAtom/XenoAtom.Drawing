@@ -817,6 +817,7 @@ internal sealed partial class GpuRenderer : IDisposable
         var passes = _frame.Layers.Passes;
         (TargetChanges, PipelineChanges) = (0, 0);
         _frame.AddLists();
+        var instanceCount = _frame.Instances.Count + _frame.Solids.Count;
         for (var i = 0; i < passes.Length; i++)
         {
             // All of them before the first command: if one cannot be created, there is no half frame.
@@ -825,6 +826,7 @@ internal sealed partial class GpuRenderer : IDisposable
             {
                 continue;
             }
+            GpuBackend.PrepareDepth(target, instanceCount);
             if (pass.IsSeamless)
             {
                 GetSeamlessPipeline(pass);

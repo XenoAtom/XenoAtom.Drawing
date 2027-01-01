@@ -109,7 +109,7 @@ These are some of the usual amounts. They grow as you draw.
 | A `TextLayoutBuilder` or `TextShaper` | 4 MiB by default for shaped text |
 | A `BitmapRenderer` | Up to 64 MiB for small glyphs and up to 512 MiB for filter and blur targets |
 | A `VulkanRenderer` or a `MetalRenderer` | Usually up to 64 MiB for path edges and 256 MiB for image textures, or more if one frame needs it |
-| A GPU layer | 8 bytes per pixel for color and 4 for depth when used |
+| A GPU layer | 8 bytes per pixel for color and, with Vulkan, 4 for depth when used |
 
 A renderer drops old entries as it draws. With the default budgets, many small updates, such as a blinking caret, let it keep what the last full frame needed.
 

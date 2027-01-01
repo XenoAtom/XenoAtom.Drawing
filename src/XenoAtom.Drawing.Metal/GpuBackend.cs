@@ -15,6 +15,9 @@ internal static class GpuBackend
     /// <summary>Begins calls of the device that do not come from the public renderer. The thread can have no pool, and Metal also leaves objects of its own.</summary>
     public static AutoreleasePool BeginCalls() => new();
 
+    /// <summary>Prepares the depth of a target for a frame with so many instances.</summary>
+    public static void PrepareDepth(Framebuffer target, int instanceCount) => target.DepthTarget?.Target.PrepareDepth(instanceCount);
+
     /// <summary>Gets whether the commands of a device can read a texture. One of the application only needs the same GPU, because Metal has no other limits.</summary>
     public static bool CanRead(GraphicsDevice? device, Texture texture)
         => texture.IsExternal ? device is not null && texture.Native.AsMTLResourceProtocol.Device().RegistryID() == device.Native.RegistryID() : texture.Device == device;

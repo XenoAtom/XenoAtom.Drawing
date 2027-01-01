@@ -43,9 +43,9 @@ The project references the packages of Pomme from NuGet. Changes to Pomme are ma
 - [x] 4. `MetalRenderer`: frames, bitmaps, surfaces, statistics, preparation, `Trim`.
 - [x] 5. The tests of the Vulkan renderer also run with Metal. The pictures are compared with the same references.
 - [x] 6. Surfaces of macOS, with tests that go through each kind, and a window in the Gallery.
-- [ ] 7. Full speed: measure against Vulkan and Skia, then use what Metal has more (load and store actions, memoryless depth, reading the target in the shader instead of a copy).
-- [ ] 8. A frame allocates nothing, the validation of Metal finds nothing, NativeAOT without a warning, a long run.
-- [ ] 9. CI on macOS, docs, website, gallery.
-- [ ] 10. All benchmarks again. The published numbers of the Mac are from an M4 Pro, and this one is an M4: both backends and Skia are measured here, and never mixed with the old numbers.
-- [ ] 11. The Pomme release with all changes, then `PackageReference` instead of the project.
+- [x] 7. Full speed: measure against Vulkan and Skia. The shaders use safe math with a fast division, which halves the time of shapes and keeps the pixels equal. The depth has no memory, except for frames with more than 250,000 shapes. Not used: reading the target in the shader instead of a copy.
+- [x] 8. A frame allocates nothing, the validation of Metal finds nothing, NativeAOT without a warning, a long run.
+- [x] 9. CI on macOS, docs, website, gallery.
+- [x] 10. All benchmarks again. The published numbers of the Mac are from an M4 Pro, and this one is an M4: both backends and Skia are measured here, and never mixed with the old numbers.
+- [x] 11. The Pomme release with all changes: 0.2.0.
 - [ ] 12. Release: version tag, NuGet, website.

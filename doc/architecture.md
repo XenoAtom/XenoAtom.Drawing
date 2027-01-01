@@ -60,7 +60,7 @@ Where contours can overlap, 16 samples help decide whether the area is usable. I
 
 `EdgeStore` holds the edges on the GPU. For tiles used again, `Atlas.comp` can write coverage to a texture managed by `AtlasStore`. A later draw can read that coverage instead of walking the edges. The atlas also holds small glyphs.
 
-[Shape.vert](../src/XenoAtom.Drawing.Gpu/Shaders/Shape.vert) turns each instance into a rectangle. `ShapeColor.glsl` combines the shape, clip and paint at a pixel. With depth, fully covered opaque parts can go first, front to back. Depth rejects what they hide. Transparent parts keep their drawing order.
+[Shape.vert](../src/XenoAtom.Drawing.Gpu/Shaders/Shape.vert) turns each instance into a rectangle. `ShapeColor.glsl` combines the shape, clip and paint at a pixel. With depth, fully covered opaque parts can go first, front to back. Depth rejects what they hide. Transparent parts keep their drawing order. With Metal, this depth lives in the tiles of the GPU and has no memory. The GPU then cannot divide a pass with millions of shapes, so `Texture.PrepareDepth` gives the depth memory for a frame with very many of them.
 
 A pass needs few draw calls, because one call draws many instances. Colors, gradients, clips and edges are in buffers, so a change of them starts no new call. These do: a large transparent area, some blend modes, and shapes that need another shader, such as shadows. [InstanceRuns](../src/XenoAtom.Drawing.Gpu/InstanceRuns.cs) has the limits: when many of these shapes take turns with small ones, all go into one call.
 

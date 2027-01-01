@@ -10,6 +10,11 @@ internal static class GpuBackend
     /// <summary>Begins calls of the device that do not come from the public renderer. Vulkan leaves nothing behind on the thread.</summary>
     public static Calls BeginCalls() => default;
 
+    /// <summary>Prepares the depth of a target for a frame with so many instances. With Vulkan, it always has memory.</summary>
+    public static void PrepareDepth(Framebuffer target, int instanceCount)
+    {
+    }
+
     /// <summary>Gets whether the commands of a device can read a texture.</summary>
     public static bool CanRead(GraphicsDevice? device, Texture texture) => texture.Device == device;
 

@@ -144,6 +144,7 @@ internal sealed unsafe class GraphicsDevice : IDisposable
     private long _usedBytes;
     private int _allocationCount;
     private int _failureCount;
+    private bool _needsDepthMemory;
     private bool _isDisposed;
 
     // A test sets it by its name.
@@ -176,6 +177,9 @@ internal sealed unsafe class GraphicsDevice : IDisposable
 
     /// <summary>Gets how many command buffers the GPU could not complete. What they should have written has any content.</summary>
     public int FailureCount => Volatile.Read(ref _failureCount);
+
+    /// <summary>Gets whether a pass had too many shapes for a depth without memory. From then on, each depth has some.</summary>
+    public bool NeedsDepthMemory => Volatile.Read(ref _needsDepthMemory);
 
     public bool GetPixelFormatSupport(PixelFormat format, TextureKind kind, TextureUsage usage)
         => !format.IsCompressed() || (usage & ~(TextureUsage.Sampled | TextureUsage.MutableFormat)) == 0 && Native.SupportsBCTextureCompression();
@@ -398,6 +402,9 @@ internal sealed unsafe class GraphicsDevice : IDisposable
         Interlocked.Add(ref _allocationCount, bytes < 0 ? -1 : 1);
     }
 
+    /// <summary>Changes the memory of a texture that is already counted.</summary>
+    internal void ChangeMemory(long bytes) => Interlocked.Add(ref _usedBytes, bytes);
+
     /// <summary>Begins a recording in a new command buffer, or in one of the application.</summary>
     internal RecordingToken BeginRecording(MTLCommandBufferProtocol external = default)
     {
@@ -488,6 +495,10 @@ internal sealed unsafe class GraphicsDevice : IDisposable
         if (error is MTLCommandBufferError.MTLCommandBufferErrorAccessRevoked or MTLCommandBufferError.MTLCommandBufferErrorDeviceRemoved)
         {
             Volatile.Write(ref _isLost, true);
+        }
+        else if (error == MTLCommandBufferError.MTLCommandBufferErrorMemoryless)
+        {
+            Volatile.Write(ref _needsDepthMemory, true);
         }
     }
 

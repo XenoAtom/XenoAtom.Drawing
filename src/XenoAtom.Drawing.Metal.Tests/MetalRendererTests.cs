@@ -559,7 +559,6 @@ internal sealed unsafe class MetalRendererTests
         }
     }
 
-    // Shapes, curves, a gradient and a layer with a blur.
     private static void MeasureGpuTime(MetalRenderer renderer)
     {
         if (!renderer.CanMeasureGpuTime)
@@ -569,6 +568,7 @@ internal sealed unsafe class MetalRendererTests
         renderer.MeasuresGpuTime = true;
     }
 
+    // Rectangles and ellipses that cover each other.
     private static Picture CreatePicture(int seed)
     {
         var random = new Random(seed);

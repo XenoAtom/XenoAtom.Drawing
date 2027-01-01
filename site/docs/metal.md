@@ -71,7 +71,7 @@ The [Gallery sample](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/samp
 
 ## Formats
 
-The target is a 2D texture with one level and one sample, and `MTLTextureUsageRenderTarget`. The renderer brings its own depth.
+The target is a 2D texture with one level and one sample, and `MTLTextureUsageRenderTarget`. The renderer brings its own depth, which uses no memory unless a frame has hundreds of thousands of shapes.
 
 | `MTLPixelFormat` | `BlendSpace` without a conversion |
 | :--- | :--- |
