@@ -14,6 +14,7 @@ device.Submit(commands);
 
 - One color target, one sample per pixel. `Render` sets the framebuffer and the viewport itself.
 - `Sampled` is only needed when something reads the texture, and for `ContinuesTarget`.
+- The same command buffer can `Begin` again right after `Submit`. Do not wait for the GPU between frames.
 - After `Render`, set your own pipeline, framebuffer and resources again before you record more.
 
 ## Into a texture with content

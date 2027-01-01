@@ -35,6 +35,7 @@ All of these are an `ImageSource`, which `DrawImage` and `ImagePattern` take.
 
 ## What goes wrong most often
 
+- Basics, from the skill `xenoatom-drawing`: `new RectF64(left, top, right, bottom)`, or `RectF64.FromSize(left, top, width, height)`. `FillRect`, `FillRoundedRect`, `FillEllipse`, `Fill(path, …)`, `StrokeLine`. The matrix is the last argument.
 - **Renderers cache images by reference.** Load once and keep the object. A new `Bitmap` in each frame is uploaded each time.
 - `DrawImage` stretches. It keeps no aspect ratio: compute the rectangle, or crop with `ImageOptions.Source`.
 - `Source` and `NineSliceCenter` are in **pixels of the image**, the destination in units of the picture.

@@ -38,6 +38,7 @@ if (status is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
 
 ## What goes wrong most often
 
+- Basics, from the skill `xenoatom-drawing`: `new RectF64(left, top, right, bottom)`, or `RectF64.FromSize(left, top, width, height)`. `FillRect`, `FillRoundedRect`, `FillEllipse`, `Fill(path, …)`, `StrokeLine`. The matrix is the last argument.
 - `Render` only records commands. Nothing happens before `Submit`.
 - **The size of a swapchain is in pixels of the screen**, not in points. Scale the content with `RenderOptions.Transform`.
 - **A swapchain without `ColorSrgb = true` needs `BlendSpace.EncodedSrgb`** to be fast. With `ColorSrgb`, take the default.

@@ -21,6 +21,7 @@ recorder.ToBitmap(new(140, 140)).Save("logo.png");
 
 ## What goes wrong most often
 
+- Basics, from the skill `xenoatom-drawing`: `new RectF64(left, top, right, bottom)`, or `RectF64.FromSize(left, top, width, height)`. `FillRect`, `FillRoundedRect`, `FillEllipse`, `Fill(path, …)`, `StrokeLine`. The matrix is the last argument.
 - `Draw(logo.Picture)` uses the size that the file asks for. Scale it with a matrix.
 - `Size` is in CSS pixels. The picture starts at (0, 0), whatever the `viewBox` says. Do not apply `ViewBox` yourself.
 - `CreateFromRects` stretches. Compute a rectangle with the same aspect ratio first.

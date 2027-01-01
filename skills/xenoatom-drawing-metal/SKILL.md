@@ -45,6 +45,7 @@ if (drawable.Handle != 0)
 
 ## What goes wrong most often
 
+- Basics, from the skill `xenoatom-drawing`: `new RectF64(left, top, right, bottom)`, or `RectF64.FromSize(left, top, width, height)`. `FillRect`, `FillRoundedRect`, `FillEllipse`, `Fill(path, …)`, `StrokeLine`. The matrix is the last argument.
 - **No `AutoreleasePool`:** drawables are not given back, and `NextDrawable` blocks for a second.
 - **A command buffer of another queue.** Use `renderer.CommandQueue`, or create the renderer with your queue.
 - **An open encoder.** Call `EndEncoding` before `Render`. Do not call `enqueue` before it.

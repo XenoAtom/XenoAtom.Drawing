@@ -42,6 +42,7 @@ recorder.ToBitmap(new(300, 200), new RenderOptions { Background = Color.Parse("#
 
 ## What goes wrong most often
 
+- Basics, from the skill `xenoatom-drawing`: `new RectF64(left, top, right, bottom)`, or `RectF64.FromSize(left, top, width, height)`. `FillRect`, `FillRoundedRect`, `FillEllipse`, `Fill(path, …)`, `StrokeLine`. The matrix is the last argument.
 - **`Blur` is twice the standard deviation.** `filter: blur(8px)` of CSS, `stdDeviation="8"` of SVG and a sigma of 8 in Skia are `Blur = 16` here. `box-shadow` of CSS has the same numbers as `Shadow`.
 - `Shadow.Color` is transparent by default. Without a color nothing shows.
 - `DrawShadow` draws only the shadow, also **under** the shape. Draw the shape after it. For a transparent shape put a `ClipOut` of the shape around the shadow.
