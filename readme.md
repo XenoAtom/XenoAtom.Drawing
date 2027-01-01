@@ -89,6 +89,8 @@ renderer.RenderToBitmap(recorder, new(1280, 720), options).Save("hello.png");
 
 [Getting started](https://xenoatom.github.io/drawing/docs/getting-started/) shows how to draw without a GPU, or into a window. If you know another library, read [From Skia or System.Drawing](https://xenoatom.github.io/drawing/docs/migration/).
 
+The packages also bring [skills for coding agents](https://xenoatom.github.io/drawing/docs/agents/).
+
 ## 🛠️ Contributing
 
 The [development guide](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/readme.md) explains how the library works inside, and how to build and test it.

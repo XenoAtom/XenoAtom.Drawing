@@ -134,3 +134,4 @@ Android, iOS and the browser are not supported.
 - [Shapes and pictures](drawing.md) for everything that a recorder draws.
 - [Drawing only what changed](redraw.md) for user interfaces.
 - [Drawing a web page](web-engine.md) if you build a browser or an HTML view.
+- [Skills for coding agents](agents.md) if an agent writes your code.

@@ -39,5 +39,6 @@ doc:
 
   - {separator: true, title: "More"}
   - {path: migration.md, title: "From Skia or System.Drawing"}
+  - {path: agents.md, title: "Skills for coding agents"}
   - {path: benchmarks.md, title: "Benchmarks"}
   - {path: known-issues.md, title: "Known issues"}
