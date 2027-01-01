@@ -84,7 +84,7 @@ public sealed partial class TextureImage
     }
 
     /// <summary>Gets the texture.</summary>
-    public Texture Texture { get; }
+    public Texture Texture => DeviceTexture;
 
     /// <summary>Gets the view of the application, or null if the image has the whole texture.</summary>
     public TextureView? View => _view;

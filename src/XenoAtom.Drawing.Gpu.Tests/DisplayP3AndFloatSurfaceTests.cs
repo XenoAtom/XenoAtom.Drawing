@@ -1296,7 +1296,7 @@ internal sealed class DisplayP3AndFloatSurfaceTests
                 using var reader = bitmap.LockRead();
                 return MemoryMarshal.Cast<byte, Half>(reader.Pixels).ToArray();
             }
-            var texture = ((TextureImage)pixels.Image).Texture;
+            var texture = ((TextureImage)pixels.Image).DeviceTexture;
             using var target = new GpuTarget(surface.Size.Width, surface.Size.Height, format: texture.Format);
             var raw = target.DrawOver<Half4>(commands => commands.CopyTexture(texture, target.Framebuffer.ColorTargets[0].Target));
             return MemoryMarshal.Cast<Half4, Half>(raw.AsSpan()).ToArray();

@@ -44,7 +44,7 @@ public sealed partial class TextureImage : ImageSource
             throw new ArgumentException("The colors of a texture must be multiplied by their alpha, or opaque.", nameof(alpha));
         }
 
-        (Texture, _view, _swizzle, Alpha) = (texture, view, swizzle, alpha);
+        (DeviceTexture, _view, _swizzle, Alpha) = (texture, view, swizzle, alpha);
         var level = (int)(view?.BaseMipLevel ?? 0);
         Size = new(Math.Max(1, (int)texture.Width >> level), Math.Max(1, (int)texture.Height >> level));
         Levels = (int)(view?.MipLevels ?? texture.MipLevels);
@@ -214,8 +214,11 @@ public sealed partial class TextureImage : ImageSource
         }
     }
 
+    /// <summary>Gets the texture as the device knows it. <c>Texture</c> is the one of the application.</summary>
+    internal Texture DeviceTexture { get; }
+
     /// <summary>Gets what the shaders read.</summary>
-    internal BindableResource Resource => _view is null ? Texture : _view;
+    internal BindableResource Resource => _view is null ? DeviceTexture : _view;
 
     /// <summary>
     /// Gets the view with which the shaders read an alpha of 1 everywhere, or null if <see cref="Resource"/> is right as it is. Each renderer creates
@@ -236,8 +239,8 @@ public sealed partial class TextureImage : ImageSource
                 return null;
             }
             var description = _view is null
-                ? new TextureViewDescription(Texture)
-                : new(Texture, _format, _view.BaseMipLevel, _view.MipLevels, _view.BaseArrayLayer, _view.ArrayLayers);
+                ? new TextureViewDescription(DeviceTexture)
+                : new(DeviceTexture, _format, _view.BaseMipLevel, _view.MipLevels, _view.BaseArrayLayer, _view.ArrayLayers);
             description.Swizzle = _swizzle with { Alpha = TextureComponent.One };
             return description;
         }
@@ -253,7 +256,7 @@ public sealed partial class TextureImage : ImageSource
     internal int Levels { get; }
 
     /// <summary>Gets whether the texture is disposed.</summary>
-    internal bool IsDisposed => Texture.IsDisposed || _view is { IsDisposed: true };
+    internal bool IsDisposed => DeviceTexture.IsDisposed || _view is { IsDisposed: true };
 
     /// <inheritdoc />
     public override string ToString() => $"{nameof(TextureImage)} {Size.Width} × {Size.Height}, {_format}, {Alpha}";

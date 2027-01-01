@@ -334,7 +334,7 @@ internal sealed class EncodedSurfaceTests
             }
             else
             {
-                var texture = ((TextureImage)pixels.Image).Texture;
+                var texture = ((TextureImage)pixels.Image).DeviceTexture;
                 GpuTarget.Device.UpdateTexture<byte>(texture, bytes, 0, 0, 0, 2, 1, 1, 0, 0);
             }
         }
@@ -419,7 +419,7 @@ internal sealed class EncodedSurfaceTests
                 using var reader = bitmap.LockRead();
                 return MemoryMarshal.Cast<byte, ColorRgba8>(reader.Pixels).ToArray();
             }
-            var texture = ((TextureImage)pixels.Image).Texture;
+            var texture = ((TextureImage)pixels.Image).DeviceTexture;
             using var target = new GpuTarget(surface.Size.Width, surface.Size.Height, format: texture.Format);
             return target.DrawOver<ColorRgba8>(commands => commands.CopyTexture(texture, target.Framebuffer.ColorTargets[0].Target));
         }

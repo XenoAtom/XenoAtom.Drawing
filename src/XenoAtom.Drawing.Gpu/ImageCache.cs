@@ -90,7 +90,7 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
     public override BindableResource Resource => View is { } view ? view : _resource ?? Texture!.View;
 
     /// <summary>Gets the texture of the application, or null if it is one of ours.</summary>
-    public Texture? ApplicationTexture { get; } = source?.Texture;
+    public Texture? ApplicationTexture { get; } = source?.DeviceTexture;
 
     /// <summary>Gets what keeps a version of a surface from being written again too soon.</summary>
     public SurfaceReaders? SurfaceReaders { get; } = source?.SurfaceReaders;

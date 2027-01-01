@@ -65,9 +65,9 @@ namespace XenoAtom.Drawing.Metal
         public XenoAtom.Drawing.BitmapAlpha Alpha { get; }
         public XenoAtom.Drawing.Bitmap? Fallback { get; init; }
         public bool IsSrgbEncoded { get; init; }
-        public Pomme.Metal.MTLTextureProtocol NativeTexture { get; }
         public XenoAtom.Drawing.ColorPrimaries Primaries { get; init; }
         public override XenoAtom.Drawing.Size32 Size { get; }
+        public Pomme.Metal.MTLTextureProtocol Texture { get; }
         public bool UsesExplicitInvalidation { get; init; }
         public void Dispose() { }
         public void Invalidate() { }

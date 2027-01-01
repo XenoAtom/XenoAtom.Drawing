@@ -511,7 +511,7 @@ internal sealed unsafe class MetalRendererTests
         using var source = new TestTarget(MTLPixelFormat.MTLPixelFormatBGRA8Unorm_sRGB, 40, 30);
         using var target = new TestTarget(MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB, Width, Height);
         using var image = new TextureImage(source.Texture, BitmapAlpha.PremultipliedLinear);
-        Assert.AreEqual(source.Texture.Handle, image.NativeTexture.Handle);
+        Assert.AreEqual(source.Texture.Handle, image.Texture.Handle);
         var recorder = new PictureRecorder();
         recorder.DrawImage(image, RectF64.FromSize(10, 20, 40, 30));
         foreach (var color in new[] { MTLClearColorMake(0, 1, 0, 1), MTLClearColorMake(1, 0, 0, 1) })

@@ -77,26 +77,23 @@ public sealed partial class TextureImage : IDisposable
 
     /// <summary>Gets the texture of Metal. It belongs to the image: retain it to use it for longer.</summary>
     /// <exception cref="ObjectDisposedException">The image is disposed.</exception>
-    public MTLTextureProtocol NativeTexture
+    public MTLTextureProtocol Texture
     {
         get
         {
             ObjectDisposedException.ThrowIf(IsDisposed, this);
-            return Texture.Native;
+            return DeviceTexture.Native;
         }
     }
 
     /// <summary>Lets go of the texture now, and not when the image is collected. This is only useful for large textures that change often.</summary>
     public void Dispose()
     {
-        if (Texture.IsExternal)
+        if (DeviceTexture.IsExternal)
         {
-            Texture.Dispose();
+            DeviceTexture.Dispose();
         }
     }
-
-    /// <summary>Gets the texture.</summary>
-    internal Texture Texture { get; }
 
     /// <summary>Gets the view of a test, or null if the image has the whole texture.</summary>
     internal TextureView? View => _view;
