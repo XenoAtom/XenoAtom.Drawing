@@ -58,13 +58,13 @@ WritableBitmap image = decoder.CreateTarget();
 for (var i = 0; i < decoder.FrameCount; i++)
 {
     decoder.Decode(i, image);
-    image.ToBitmap().Save($"wave-{i}.png");
+    image.Save($"wave-{i}.png");
     Console.WriteLine($"Frame {i} stays for {decoder.GetFrame(i).Duration}");
 }
 ```
 
 - **Each frame is a whole image.** The decoder draws the changes of the file for you.
-- **Use one target for all frames.** Then decoding a frame allocates nothing. `ToBitmap` makes a copy that stays.
+- **Use one target for all frames.** To keep a frame in memory, take a copy with `ToBitmap`.
 - **You control the timing.** Browsers clamp delays of 10 ms or less to 100 ms. A `LoopCount` of 0 repeats forever.
 
 [Images that change](live-images.md#play-an-animation) shows how to play one in a window.

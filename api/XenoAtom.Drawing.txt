@@ -1315,6 +1315,9 @@ namespace XenoAtom.Drawing
         public XenoAtom.Drawing.WritableBitmap.Reader LockRead() { }
         public XenoAtom.Drawing.WritableBitmap.Writer LockWrite() { }
         public XenoAtom.Drawing.WritableBitmap.Writer LockWrite(XenoAtom.Drawing.Rect32 area) { }
+        public void Save(string path) { }
+        public void Save(System.IO.Stream stream, XenoAtom.Drawing.BitmapEncodeOptions options) { }
+        public void Save(string path, XenoAtom.Drawing.BitmapEncodeOptions options) { }
         public XenoAtom.Drawing.Bitmap Snapshot() { }
         public XenoAtom.Drawing.Bitmap ToBitmap() { }
         public override string ToString() { }

@@ -47,7 +47,7 @@ Keep the renderer, the target and the recorder. They can draw the next frame wit
 - **Without one**, each frame adds to what you drew before.
 - **With an [area](redraw.md)** and a background, you can keep most of the frame and draw only what changed.
 
-To read the pixels, use `target.LockRead()`. Release the lock before the next frame. To keep a frame while you draw another, take a copy with `target.Snapshot()`.
+To read the pixels, use `target.LockRead()`. Release the lock before the next frame. To keep a frame while you draw another, take a copy with `target.Snapshot()`. To write it into a file, call `target.Save("frame.png")`.
 
 ## Pixels of your own
 

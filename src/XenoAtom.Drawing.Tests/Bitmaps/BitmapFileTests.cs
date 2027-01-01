@@ -50,6 +50,43 @@ public sealed class BitmapFileTests
     }
 
     [TestMethod]
+    public void AWritableBitmap_SavesItsPixelsOfTheMoment()
+    {
+        var bitmap = new WritableBitmap(s_bitmap);
+        var folder = Directory.CreateTempSubdirectory("XenoAtom.Drawing.Tests").FullName;
+        try
+        {
+            var (path, other) = (Path.Combine(folder, "image.png"), Path.Combine(folder, "image.txt"));
+            var stream = new MemoryStream();
+            bitmap.Save(path);
+            bitmap.Save(other, new PngEncodeOptions { CompressionLevel = 1 });
+            bitmap.Save(stream, PngEncodeOptions.Default);
+
+            // The bitmap can change afterwards, and the next file has the change
+            using (var writer = bitmap.LockWrite())
+            {
+                writer.GetRow(0).Clear();
+            }
+            TestImages.AssertEqual(s_bitmap, Bitmap.Load(path));
+            TestImages.AssertEqual(s_bitmap, Bitmap.Load(other));
+            CollectionAssert.AreEqual(s_bitmap.Encode(PngEncodeOptions.Default), stream.ToArray());
+            bitmap.Save(path);
+            TestImages.AssertEqual(bitmap.ToBitmap(), Bitmap.Load(path));
+
+            Assert.ThrowsExactly<NotSupportedException>(() => bitmap.Save(other));
+            Assert.ThrowsExactly<ArgumentNullException>(() => bitmap.Save(null!));
+            Assert.ThrowsExactly<ArgumentNullException>(() => bitmap.Save(path, null!));
+            Assert.ThrowsExactly<ArgumentNullException>(() => bitmap.Save((Stream)null!, PngEncodeOptions.Default));
+            using var reader = bitmap.LockRead();
+            Assert.ThrowsExactly<InvalidOperationException>(() => bitmap.Save(path));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public void TheFormatOfAFile_KeepsItsColors()
     {
         var (rec2020, pq, unknown) = (ColorProfile.FromCicp(9, 1), ColorProfile.FromCicp(1, 16), ColorProfile.FromCicp(2, 2));

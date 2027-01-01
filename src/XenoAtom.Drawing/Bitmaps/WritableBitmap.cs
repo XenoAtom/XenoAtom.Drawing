@@ -282,6 +282,39 @@ public sealed class WritableBitmap : ImageSource
         return Bitmap.FromArray(reader.Pixels.ToArray(), _size, Format, Alpha, PeakLuminance);
     }
 
+    /// <summary>Saves the pixels as they are now as a file, with the default options of its format.</summary>
+    /// <remarks>It takes a <see cref="Snapshot"/>, so other threads can change the bitmap while this one writes the file.</remarks>
+    /// <param name="path">The path of the file. An existing one is replaced. The extension says which format it gets, such as <c>.png</c>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+    /// <exception cref="NotSupportedException">No codec writes files with this extension, or the format cannot store such a bitmap.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes the bitmap.</exception>
+    /// <exception cref="IOException">The file cannot be written.</exception>
+    /// <exception cref="UnauthorizedAccessException">The program must not write the file.</exception>
+    public void Save(string path) => Snapshot().Save(path);
+
+    /// <summary>Saves the pixels as they are now as a file.</summary>
+    /// <remarks>It takes a <see cref="Snapshot"/>, so other threads can change the bitmap while this one writes the file.</remarks>
+    /// <param name="path">The path of the file. An existing one is replaced. Its extension does not matter.</param>
+    /// <param name="options">The options of a format, such as <see cref="PngEncodeOptions"/>. Their type chooses it.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> or <paramref name="options"/> is null.</exception>
+    /// <exception cref="ArgumentException">The options are not valid for their codec.</exception>
+    /// <exception cref="NotSupportedException">The format cannot store such a bitmap.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes the bitmap.</exception>
+    /// <exception cref="IOException">The file cannot be written.</exception>
+    /// <exception cref="UnauthorizedAccessException">The program must not write the file.</exception>
+    public void Save(string path, BitmapEncodeOptions options) => Snapshot().Save(path, options);
+
+    /// <summary>Writes the pixels as they are now into a stream, as a file.</summary>
+    /// <remarks>It takes a <see cref="Snapshot"/>, so other threads can change the bitmap while this one writes the file.</remarks>
+    /// <param name="stream">The stream. It stays open.</param>
+    /// <param name="options">The options of a format, such as <see cref="PngEncodeOptions"/>. Their type chooses it.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> or <paramref name="options"/> is null.</exception>
+    /// <exception cref="ArgumentException">The options are not valid for their codec.</exception>
+    /// <exception cref="NotSupportedException">The format cannot store such a bitmap.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes the bitmap.</exception>
+    /// <exception cref="IOException">The stream cannot be written.</exception>
+    public void Save(Stream stream, BitmapEncodeOptions options) => Snapshot().Save(stream, options);
+
     /// <inheritdoc />
     public override string ToString() => $"{nameof(WritableBitmap)} {Width} × {Height}, {Format}, {Alpha}";
 
