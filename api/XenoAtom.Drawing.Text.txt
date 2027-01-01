@@ -56,11 +56,15 @@ namespace XenoAtom.Drawing.Text
         public static XenoAtom.Drawing.Text.FontCollection Empty { get; }
         public static XenoAtom.Drawing.Text.FontCollection System { get; }
         public string[] GetFamilyNames() { }
+        public XenoAtom.Drawing.Text.Font GetFont(System.ReadOnlySpan<string> families, double size) { }
         public XenoAtom.Drawing.Text.Font GetFont(string family, double size) { }
+        public XenoAtom.Drawing.Text.Font GetFont(System.ReadOnlySpan<string> families, double size, XenoAtom.Drawing.Text.FontStyle style) { }
         public XenoAtom.Drawing.Text.Font GetFont(string family, double size, XenoAtom.Drawing.Text.FontStyle style) { }
         public bool TryGetFallback(System.ReadOnlySpan<char> text, double size, XenoAtom.Drawing.Text.FontStyle style, string? language, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Text.Font? font, out int length) { }
         public bool TryGetFallback(System.ReadOnlySpan<char> text, double size, XenoAtom.Drawing.Text.FontStyle style, string? language, XenoAtom.Drawing.Text.EmojiLook look, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Text.Font? font, out int length) { }
+        public bool TryGetFont(System.ReadOnlySpan<string> families, double size, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Text.Font? font) { }
         public bool TryGetFont(string family, double size, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Text.Font? font) { }
+        public bool TryGetFont(System.ReadOnlySpan<string> families, double size, XenoAtom.Drawing.Text.FontStyle style, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Text.Font? font) { }
         public bool TryGetFont(string family, double size, XenoAtom.Drawing.Text.FontStyle style, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XenoAtom.Drawing.Text.Font? font) { }
         public static XenoAtom.Drawing.Text.FontCollection Combine([System.Runtime.CompilerServices.ParamCollection] [System.Runtime.CompilerServices.ScopedRef] System.ReadOnlySpan<XenoAtom.Drawing.Text.FontCollection> collections) { }
         public static XenoAtom.Drawing.Text.FontCollection FromFaces([System.Runtime.CompilerServices.ParamCollection] [System.Runtime.CompilerServices.ScopedRef] System.ReadOnlySpan<XenoAtom.Drawing.Text.FontFace> faces) { }

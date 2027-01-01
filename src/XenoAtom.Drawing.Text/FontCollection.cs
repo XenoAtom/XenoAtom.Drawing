@@ -163,6 +163,44 @@ public sealed class FontCollection
         return font is not null;
     }
 
+    /// <summary>Finds the regular font of the first family of a list that the collection has.</summary>
+    /// <param name="families">The names of the families, see <see cref="TryGetFont(ReadOnlySpan{string}, double, FontStyle, out Font?)"/>.</param>
+    /// <param name="size">The size of the font.</param>
+    /// <param name="font">The font, or <see langword="null"/> if there is none of the families.</param>
+    /// <returns><see langword="true"/> if the collection has one of the families.</returns>
+    /// <exception cref="ArgumentNullException">A name is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is negative or not finite.</exception>
+    public bool TryGetFont(ReadOnlySpan<string> families, double size, [NotNullWhen(true)] out Font? font) => TryGetFont(families, size, default, out font);
+
+    /// <summary>Finds a font of the first family of a list that the collection has, the one that comes next to a style.</summary>
+    /// <param name="families">
+    /// The names of the families, as in <see cref="TryGetFont(string, double, FontStyle, out Font?)"/>. An earlier one goes before a later one, as in
+    /// <c>font-family</c> of CSS, also if only a later one has the style.
+    /// </param>
+    /// <param name="size">The size of the font.</param>
+    /// <param name="style">The style. The font can have another one, if the family does not have it.</param>
+    /// <param name="font">The font, or <see langword="null"/> if there is none of the families.</param>
+    /// <returns><see langword="true"/> if the collection has one of the families.</returns>
+    /// <exception cref="ArgumentNullException">A name is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is negative or not finite.</exception>
+    public bool TryGetFont(ReadOnlySpan<string> families, double size, FontStyle style, [NotNullWhen(true)] out Font? font)
+    {
+        foreach (var family in families)
+        {
+            ArgumentNullException.ThrowIfNull(family, nameof(families));
+        }
+        Font.ThrowIfNotASize(size);
+        foreach (var family in families)
+        {
+            if (TryGetFont(family, size, style, out font))
+            {
+                return true;
+            }
+        }
+        font = null;
+        return false;
+    }
+
     /// <summary>Gets the regular font of a family that must be there.</summary>
     /// <param name="family">The name of the family, see <see cref="TryGetFont(string, double, FontStyle, out Font?)"/>.</param>
     /// <param name="size">The size of the font.</param>
@@ -174,7 +212,7 @@ public sealed class FontCollection
 
     /// <summary>Gets the font of a family that must be there, the one that comes next to a style.</summary>
     /// <remarks>
-    /// Each computer has other fonts, and some have none. For a font that can be missing, call
+    /// Each computer has other fonts, and some have none. For a font that can be missing, give a list of families, or call
     /// <see cref="TryGetFont(string, double, FontStyle, out Font?)"/>.
     /// </remarks>
     /// <param name="family">The name of the family, see <see cref="TryGetFont(string, double, FontStyle, out Font?)"/>.</param>
@@ -186,6 +224,31 @@ public sealed class FontCollection
     /// <exception cref="KeyNotFoundException">The collection does not have the family.</exception>
     public Font GetFont(string family, double size, FontStyle style)
         => TryGetFont(family, size, style, out var font) ? font : throw new KeyNotFoundException($"The collection has no font of the family '{family}'.");
+
+    /// <summary>Gets the regular font of the first family of a list that the collection has.</summary>
+    /// <param name="families">The names of the families, see <see cref="TryGetFont(ReadOnlySpan{string}, double, FontStyle, out Font?)"/>.</param>
+    /// <param name="size">The size of the font.</param>
+    /// <returns>The font.</returns>
+    /// <exception cref="ArgumentNullException">A name is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is negative or not finite.</exception>
+    /// <exception cref="KeyNotFoundException">The collection has none of the families.</exception>
+    public Font GetFont(ReadOnlySpan<string> families, double size) => GetFont(families, size, default);
+
+    /// <summary>Gets a font of the first family of a list that the collection has, the one that comes next to a style.</summary>
+    /// <remarks>
+    /// End the list with a generic name such as <c>sans-serif</c>. Nearly each computer has a font for it, but a container of Linux can have none.
+    /// </remarks>
+    /// <param name="families">The names of the families, see <see cref="TryGetFont(ReadOnlySpan{string}, double, FontStyle, out Font?)"/>.</param>
+    /// <param name="size">The size of the font.</param>
+    /// <param name="style">The style. The font can have another one, if the family does not have it.</param>
+    /// <returns>The font.</returns>
+    /// <exception cref="ArgumentNullException">A name is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is negative or not finite.</exception>
+    /// <exception cref="KeyNotFoundException">The collection has none of the families.</exception>
+    public Font GetFont(ReadOnlySpan<string> families, double size, FontStyle style)
+        => TryGetFont(families, size, style, out var font)
+            ? font
+            : throw new KeyNotFoundException($"The collection has no font of the families '{string.Join("', '", families)}'.");
 
     /// <summary>Finds a font for a text that another font does not have.</summary>
     /// <param name="look">Whether the text is shown as emoji. For an emoji, a font with colors goes before one without.</param>

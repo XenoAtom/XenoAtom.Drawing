@@ -23,19 +23,17 @@ Look in your own folder first, then among the fonts of the system.
 ```csharp
 var fonts = FontCollection.Combine(FontCollection.FromFolder("fonts"), FontCollection.System);
 var bold = new FontStyle(FontWeight.Bold);
-if (!fonts.TryGetFont("Fira Code", 14, bold, out var code))
-{
-    code = fonts.GetFont("monospace", 14, bold);
-}
+Font code = fonts.GetFont(["Fira Code", "monospace"], 14, bold);
 ```
 
-The first matching collection provides the font. Family names are case-insensitive. Generic names (`system-ui`, `sans-serif`, `serif`, `monospace` and `emoji`) also work.
+You get the first family of the list that is there, as with `font-family` in CSS. The first matching collection provides the font. Family names are case-insensitive. Generic names (`system-ui`, `sans-serif`, `serif`, `monospace` and `emoji`) also work.
 
 | When you want to | Use |
 | :--- | :--- |
 | Show the user a list of families | `fonts.GetFamilyNames()` |
 | Load a family you know is there | `GetFont`. It throws `KeyNotFoundException` if the family is missing |
-| Try a list of names in order | `TryGetFont` for each one until it returns `true` |
+| Try names in order | `GetFont` with a list that ends with a generic name |
+| Find out whether a family is there | `TryGetFont`, with one name or a list |
 | Use the same fonts on every computer | Ship them with your application. Use `FromFolder` or `FromFaces` |
 
 The first search in `FontCollection.System` reads the font names. You can call `GetFamilyNames` on another thread at startup. Fonts installed later appear when you restart. A Linux container can have no fonts at all.

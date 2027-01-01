@@ -42,9 +42,42 @@ public sealed class FontCollectionTests
 
         Assert.Contains("'No Such Font'", Assert.ThrowsExactly<KeyNotFoundException>(() => collection.GetFont("No Such Font", 16)).Message);
         Assert.Contains("'serif'", Assert.ThrowsExactly<KeyNotFoundException>(() => FontCollection.Empty.GetFont("serif", 16, style)).Message);
-        Assert.ThrowsExactly<ArgumentNullException>(() => collection.GetFont(null!, 16));
+        Assert.ThrowsExactly<ArgumentNullException>(() => collection.GetFont((string)null!, 16));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => collection.GetFont("Noto Sans", -1));
         Assert.AreEqual(0, collection.GetFont("Noto Sans", 0).Size);
+    }
+
+    [TestMethod]
+    public void AListOfFamilies_GivesTheFirstOneThatIsThere()
+    {
+        var (own, system) = (FontCollection.FromFaces(Create("Second")), FontCollection.FromFaces(Create("First"), Create("Noto Sans")));
+        var collection = FontCollection.Combine(own, system);
+        var style = new FontStyle(FontWeight.Bold);
+        Check("First", "First", "Second"); // The order of the names counts before the one of the collections
+        Check("Second", "Missing", "SECOND", "First");
+        Check("Noto Sans", "Missing", "sans-serif", "First");
+        Check("First", "", "First");
+
+        string[] missing = ["Missing", "Other"];
+        Assert.IsFalse(collection.TryGetFont(missing, 16, out var font));
+        Assert.IsNull(font);
+        Assert.Contains("'Missing', 'Other'", Assert.ThrowsExactly<KeyNotFoundException>(() => collection.GetFont(missing, 16)).Message);
+        Assert.IsFalse(collection.TryGetFont([], 16, style, out _));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => collection.GetFont([], 16, style));
+
+        // Wrong arguments are found in any case
+        Assert.ThrowsExactly<ArgumentNullException>(() => collection.GetFont(["First", null!], 16));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => collection.TryGetFont([], -1, out _));
+
+        void Check(string expected, params string[] families)
+        {
+            Assert.AreEqual(collection.GetFont(expected, 16), collection.GetFont(families, 16));
+            Assert.AreEqual(collection.GetFont(expected, 16, style), collection.GetFont(families, 16, style));
+            Assert.IsTrue(collection.TryGetFont(families, 16, out var regular));
+            Assert.AreEqual(expected, regular.Face.FamilyName);
+            Assert.IsTrue(collection.TryGetFont(families, 16, style, out var bold));
+            Assert.AreEqual(collection.GetFont(families, 16, style), bold);
+        }
     }
 
     [TestMethod]
@@ -168,7 +201,7 @@ public sealed class FontCollectionTests
     public void Arguments_AreChecked()
     {
         var collection = FontCollection.Empty;
-        Assert.ThrowsExactly<ArgumentNullException>(() => collection.TryGetFont(null!, 16, out _));
+        Assert.ThrowsExactly<ArgumentNullException>(() => collection.TryGetFont((string)null!, 16, out _));
         foreach (var size in new[] { -1, double.NaN, double.PositiveInfinity })
         {
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => collection.TryGetFont("Example", size, out _));
