@@ -301,7 +301,7 @@ internal sealed class LayerTargetsTests
         var large = layers.TryTake(new(192, 192), hasDepth: true)!;
         layers.Return(large);
         Assert.AreEqual(2, layers.Count);
-        Assert.AreEqual(0L, layers.TrimTo(192 * 192 * 12));
+        Assert.AreEqual(0L, layers.TrimTo(WorkingTarget.GetBytes([large])));
         Assert.IsTrue(small.Texture.IsDisposed);
         Assert.AreSame(large, layers.TryTake(new(128, 128), hasDepth: true));
     }
