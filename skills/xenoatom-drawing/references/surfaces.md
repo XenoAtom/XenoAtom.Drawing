@@ -29,7 +29,7 @@ recorder.DrawImage(surface.View, new RectF64(0, 0, 640, 480)); // show it
 - `Snapshot()` keeps the pixels of now. It copies only when you draw again. Dispose it. Use it for undo steps.
 - A surface cannot draw its own `View` into itself. Draw a snapshot.
 - Use a surface only with the renderer that made it, on one thread at a time. Dispose it, and its snapshots, **before** the renderer.
-- If `Render` is not complete, the batch was too large, and the surface still has its old pixels. Look at `PictureRecorder.RecordedBytes` and render smaller batches.
+- If `Render` is not complete, the surface still has its old pixels. `OmittedBy` says why. Smaller batches help against `Shapes` and `LayerPixels`, not against `Nesting`. `PictureRecorder.RecordedBytes` tells how large a batch is.
 - When a GPU device is lost, the pixels are gone.
 
 ## Pixels in and out

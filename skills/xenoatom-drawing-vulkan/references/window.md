@@ -62,7 +62,8 @@ With `syncToVerticalBlank: true`, `Acquire` and `Present` wait until the display
 ## When a frame was on the screen
 
 ```csharp
-using var timed = GraphicsManager.Create().GetBestAdapter().CreateDevice(new GraphicsDeviceOptions { EnablePresentTiming = true });
+using var manager = GraphicsManager.Create();
+using var timed = manager.GetBestAdapter().CreateDevice(new GraphicsDeviceOptions { EnablePresentTiming = true });
 
 // After Present, on a SurfaceSwapchain of this device
 Span<PresentTiming> timings = stackalloc PresentTiming[8];

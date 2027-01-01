@@ -29,11 +29,11 @@ for (var i = 0; i < 100; i++)
     recorder.Clear();
     DrawFrame(recorder);
     renderer.Render(target, recorder, options);
-    target.Save($"frame-{i:000}.png"); // or LockRead() for the pixels
+    target.Save($"frame-{i:000}.png"); // or LockRead() for the pixels, without a copy
 }
 ```
 
-After the first frames, `Render` allocates nothing. `ToBitmap` in a loop allocates each bitmap.
+After the first frames, `Render` allocates nothing, but the first write after a `Save` or `Snapshot` copies all pixels, because the file or the snapshot keeps the old ones. `ToBitmap` in a loop allocates each bitmap.
 
 | `Background` | The target |
 | :--- | :--- |
@@ -70,7 +70,7 @@ catch (OperationCanceledException)
 
 ## Was all of it drawn?
 
-Limits on size and depth never throw. Ask:
+Only a target that is too large throws. A picture that has too much in it is drawn without some parts. Ask:
 
 ```csharp
 Bitmap result = picture.ToBitmap(size, new RenderOptions(), out RenderResult info);

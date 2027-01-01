@@ -7,7 +7,7 @@
 | Virtual Macs, as in CI | Work, but cannot measure GPU times |
 | iOS, tvOS, Mac Catalyst | Not supported |
 
-`new MetalRenderer()` throws `PlatformNotSupportedException` elsewhere.
+Ask with the guard below before you use anything of Metal. Do not wait for an exception: on other systems it can be one of the loader.
 
 ## CA1416
 

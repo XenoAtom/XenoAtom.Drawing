@@ -25,9 +25,10 @@ The device ignores data of another GPU or driver, and damaged data. Keep the fil
 ## Prepare in the background
 
 ```csharp
-Task prepared = renderer.PrepareAsync(picture, swapchain.Framebuffer.OutputDescription, options, cancellationToken);
+Task prepared = renderer.PrepareAsync(picture, swapchain.OutputDescription, options, cancellationToken);
 ```
 
+- Take the format from the swapchain, not from its `Framebuffer`, which is only there between `Acquire` and `Present`.
 - Call it on the thread of the renderer, before an animation or a page that is new. The compilation runs in the background.
 - Frames can be drawn meanwhile. They compile what they need themselves.
 - Use the same options as later: format, blend space and output choose the pipelines.

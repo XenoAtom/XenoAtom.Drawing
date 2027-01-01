@@ -13,7 +13,7 @@ string[] files = [.. Directory.EnumerateFiles(folder)
     .Where(static file => BitmapCodecs.All.Any(codec => codec.FileExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)))
     .Order(StringComparer.Ordinal)];
 
-// Decode in parallel, not larger than needed for a 2x sheet
+// Decode in parallel. MinSize lets a JPEG be decoded smaller, and is enough for a 2x sheet
 var images = new Bitmap?[files.Length];
 var options = new BitmapDecodeOptions { MinSize = new Size32((int)Cell * 2, (int)Cell * 2) };
 Parallel.For(0, files.Length, i =>

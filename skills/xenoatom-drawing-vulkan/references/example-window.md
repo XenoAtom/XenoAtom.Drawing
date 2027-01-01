@@ -24,7 +24,7 @@ using (var device = manager.GetBestAdapter().CreateDevice())
 using (var renderer = new VulkanRenderer(device))
 using (var commands = device.CreateCommandBuffer())
 {
-    Swapchain? swapchain = null;
+    SurfaceSwapchain? swapchain = null;
     var recorder = new PictureRecorder();
     var history = new RedrawHistory();
     var mouse = new PointF64(400, 250);
@@ -127,6 +127,10 @@ using (var commands = device.CreateCommandBuffer())
         if (status == SwapchainStatus.SurfaceLost)
         {
             swapchain.Dispose();
+            if (swapchain.IsWindowInUse)
+            {
+                throw new InvalidOperationException("The window is free only without the device. Dispose the device and begin again.");
+            }
             swapchain = null;
         }
         return !needsResize;

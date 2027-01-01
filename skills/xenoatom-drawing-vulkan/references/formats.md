@@ -23,7 +23,7 @@ var likeABrowser = new SwapchainDescription(
 
 - Both 8 bit formats hold the same bytes. The name only says whether the GPU converts when it mixes.
 - `R8_G8_B8_A8_UNorm_SRgb` has enough steps for normal colors. Take `R16_G16_B16_A16_Float` for light above white, wide gamut, and many passes over each other.
-- `IsPrecise` mixes in 16 bit floats, for any target. It avoids bands in long transparent gradients, and needs the texture in between.
+- `IsPrecise` mixes in 16 bit floats also for a target with 8 or 10 bits. It avoids bands in long transparent gradients, and needs the texture in between.
 - Alpha in a target is premultiplied, in the blend space of the frame.
 
 ## Premultiplied alpha for who reads it

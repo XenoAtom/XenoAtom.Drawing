@@ -39,7 +39,7 @@ The first frame draws everything, and the others only the pixels around the care
 ## Rules
 
 - Basics, from the skill `xenoatom-drawing`: `new RectF64(left, top, right, bottom)`, or `RectF64.FromSize(left, top, width, height)`. `FillRect`, `FillRoundedRect`, `FillEllipse`, `Fill(path, …)`, `StrokeLine`. The matrix is the last argument.
-- **Keep objects.** Renderers cache `Bitmap`, `GeometryPath`, `Picture`, `PictureImage`, gradients and glyph runs **by reference**. The same content in a new object costs as much as the first time, and counts as a change.
+- **Keep objects.** Renderers find what they made of a `Bitmap`, a `PictureImage` or a `GeometryPath` **by reference**: the same content in a new object costs as much as the first time. `RedrawHistory` also takes a new image or gradient for a change, but compares paths, glyphs and nested pictures by content.
 - **Keep one renderer** for the life of the window. Its caches belong to it. One GPU renderer can serve several windows.
 - **Record everything, draw little.** Recording costs microseconds. Do not write your own dirty rectangles: `RedrawHistory` finds them.
 - **Stop when nothing moves.** Wait for an event instead of drawing at 60 frames per second.

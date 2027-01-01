@@ -23,7 +23,7 @@ async Task ShowAsync(string path, ImageSlot place, Action askForFrame, Cancellat
 {
     try
     {
-        Bitmap image = await Task.Run(() => Bitmap.Load(path), cancellationToken); // decoding takes the CPU
+        Bitmap image = await Bitmap.LoadAsync(path, cancellationToken); // decodes on a thread of the pool
         place.SetContent(image);
         askForFrame();
     }
@@ -34,7 +34,7 @@ async Task ShowAsync(string path, ImageSlot place, Action askForFrame, Cancellat
 }
 ```
 
-`LoadAsync` reads the file without blocking. Decoding still needs a thread, so use `Task.Run` on a thread of a user interface.
+`LoadAsync` never holds up the thread of a user interface, and the token stops reading and decoding. Do not wrap `Load` in a `Task.Run`.
 
 ## Only what can be seen
 

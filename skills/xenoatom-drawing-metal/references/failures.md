@@ -18,7 +18,7 @@ The GPU works after your code, so there is no exception. `FailureCount` grows by
 ```csharp
 int failures = renderer.FailureCount;
 
-bool NeedsAllPixels() // ask before each frame
+bool NeedsAllPixels() // ask before each frame, and before you decide that none is needed
 {
     if (renderer.FailureCount == failures)
     {
@@ -28,6 +28,8 @@ bool NeedsAllPixels() // ask before each frame
     return true; // history.Invalidate(), and draw each DrawingSurface again
 }
 ```
+
+A window that sleeps does not ask. So wake it in a completion handler of the command buffer: [example-window.md](example-window.md) does it.
 
 Usual causes: your own commands in the same buffer, too much memory, or a frame that took too long.
 
@@ -52,7 +54,7 @@ MetalRenderer RenderOrReplace(MetalRenderer current, Action<MetalRenderer> showF
 }
 ```
 
-Pictures, bitmaps, fonts and paths still work. Surfaces, textures and `TextureImage` objects must be made again. Set the device of the layer again.
+Bitmaps, fonts, paths and the pictures with them still work. Surfaces, textures and `TextureImage` objects must be made again, and the pictures that show them too. Set the device of the layer again.
 
 `MetalException` is the base class: a texture or a pipeline could not be created.
 

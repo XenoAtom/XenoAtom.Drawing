@@ -16,7 +16,8 @@ void DrawFrameRate(double rate)
 }
 ```
 
-- It allocates nothing once builder and layout have seen texts of this length, and the cache of the builder is full. So give the builder a small `cacheBudget`.
+- It allocates nothing once builder and layout have seen texts of this length and these styles, and the cache of the builder is full. So give the builder a small `cacheBudget`.
+- Still allocates: above 65,536 `char`, 1,024 changes of style, or eight kinds of characters from other fonts.
 - The recorder copies the glyphs. Fill the layout again at once.
 - One thread at a time.
 - Use the feature `tnum` in the font, so that the digits do not jump.

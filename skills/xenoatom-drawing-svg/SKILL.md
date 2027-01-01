@@ -30,7 +30,7 @@ recorder.ToBitmap(new(140, 140)).Save("logo.png");
 - `.svgz` must go through a `GZipStream`.
 - Transparent parts look different from a browser until the frame or a layer mixes `BlendSpace.EncodedSrgb`.
 - Text needs its fonts on this computer, and looks different elsewhere. Give fonts of your own.
-- Animations, scripts and `foreignObject` are left out. `Omissions` lists everything that is: a `ReadOnlySpan<SvgOmission>`, so `foreach` and `Length`, no `Count` and no LINQ.
+- Animations, scripts and `foreignObject` are left out. `Omissions` lists each kind once, at most 100: a `ReadOnlySpan<SvgOmission>`, so `foreach` and `Length`, no `Count` and no LINQ.
 
 ## You want to
 

@@ -24,10 +24,10 @@ using (recorder.Clip(field))
 | :--- | :--- |
 | Left, Right | `GetPositionLeftOf(caret)`, `GetPositionRightOf(caret)`: on the screen, also over line breaks and in Hebrew. At the end you get the same position |
 | Up, Down | `GetCaret(caret)`, then `HitTest` one line higher or lower with the **x where the movement began** |
-| Home, End | `GetLineIndex(caret)`, then `Lines[i].Range.Start` or `Lines[i].ContentEnd` |
+| Home, End | `GetLineIndex(caret)`, then `new TextPosition(Lines[i].Range.Start)`, or `new TextPosition(Lines[i].ContentEnd) { IsAfterPrevious = true }`: without it, the caret of a wrapped line goes to the next one |
 | Delete | Remove `GetCharacter(caret.Index)` |
 | Backspace | Remove `GetCharacter(caret.Index - 1)` if the index is above 0 |
-| Ctrl+Left, Ctrl+Right | `GetWord(index)` and its `Start` or `End` |
+| Ctrl+Left, Ctrl+Right | `GetWord(index - 1).Start` if the index is above 0, or `GetWord(index).End`. Spaces are words too |
 
 ```csharp
 TextPosition MoveVertically(TextLayout text, TextPosition position, int lines, double x)

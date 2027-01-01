@@ -17,7 +17,7 @@ using (var writer = plot.LockWrite(new Rect32(100, 50, 140, 60))) // only the pa
 ```
 
 - `GetRow(y)` counts from the top of the locked area, and holds only its columns.
-- Lock as little as possible. Only this area is uploaded, and only it counts as changed.
+- Lock as little as possible. Only what was locked since the last frame is uploaded and counts as changed. Areas that are far apart can become one.
 - Do not read from the row what you did not write in this lock, unless you want the old pixels: they are there.
 - **End the lock before you draw, save or lock again.** On the same thread a second lock throws. Another thread waits.
 - `Write(area, pixels, stride)` copies ready pixels in one call.

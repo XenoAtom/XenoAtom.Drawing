@@ -31,10 +31,11 @@ The defaults fit HD video. Set what the decoder tells you. Wrong values show wro
 | :--- | :--- | :--- |
 | `Matrix` | `Bt709`, `Bt601` for old SD, `Bt2020` for HDR and UHD | `Bt709` |
 | `Subsampling` | `Chroma420`, `Chroma422`, `Chroma444` | `Chroma420` |
-| `IsFullRange` | 0 to 255 instead of 16 to 235. True for JPEG frames and many webcams | `false` |
+| `IsFullRange` | 0 to 255, instead of 16 to 235 for Y and 16 to 240 for U and V. True for JPEG frames and many webcams | `false` |
 | `BitDepth`, `UsesUpperBits` | 10 or 12 bits. P010 uses the upper bits | 8 |
 | `ChromaPosition` | `Left`, `Center`, `TopLeft` | `Left` |
 | `Profile` | `ColorProfile.FromCicp(9, 16)` for HDR10, `FromCicp(9, 18)` for HLG | sRGB |
+| `IsAlphaPremultiplied` | The colors were multiplied by the alpha before they became YUV, as macOS does for HEVC | `false` |
 | `PeakLuminance` | The brightest light, in cd/m² | from the profile |
 
 Gray or too dark blacks: `IsFullRange` is wrong. Greens that are a bit off: `Matrix` is wrong.

@@ -14,7 +14,8 @@ static VulkanRenderer? TryCreateRenderer(out GraphicsDevice? device)
     device = null;
     try
     {
-        device = GraphicsManager.Create().GetBestAdapter().CreateDevice();
+        using var manager = GraphicsManager.Create(); // the device keeps what it needs of it
+        device = manager.GetBestAdapter().CreateDevice();
         return new VulkanRenderer(device);
     }
     catch (Exception error) when (error is GraphicsException or DllNotFoundException or PlatformNotSupportedException)

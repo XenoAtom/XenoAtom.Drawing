@@ -14,7 +14,7 @@ var cpu = new BitmapRenderer(budgets);
 using var text = new TextLayoutBuilder(cacheBudget: 1L << 20);
 ```
 
-- A value that is not set keeps the default: up to 256 MiB for images and 64 MiB for shapes with a GPU.
+- Without a value, a GPU renderer usually keeps up to 256 MiB of images and 64 MiB of edges, more if a frame needs it, and drops what it has not used for a while. Set one if you need a limit.
 - A frame can use more while it draws. The budget is for what stays afterwards.
 - Too small budgets cost time and allocations in each frame. Look at `Evicted` in the statistics.
 

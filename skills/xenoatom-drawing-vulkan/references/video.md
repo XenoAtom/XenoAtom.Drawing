@@ -19,15 +19,15 @@ After `SetPlanes`, draw the window again. The recording stays the same, and `Red
 Planes that are already on the GPU are used without a copy:
 
 ```csharp
-void Show(VideoImage image, Texture luma, Texture chroma)
-{
-    using TextureView y = device.CreateTextureView(luma);
-    using TextureView uv = device.CreateTextureView(chroma);
-    image.SetTextures(new VideoTextures(y, uv));
-}
+// Once for each buffer of the decoder
+VideoTextures Wrap(Texture luma, Texture chroma) => new(device.CreateTextureView(luma), device.CreateTextureView(chroma));
+
+// For each frame
+void Show(VideoImage image, VideoTextures buffer) => image.SetTextures(buffer);
 ```
 
-- The textures must keep the frame until the GPU has read it. Use them in turns, three or more.
+- **Keep the views as long as the buffer.** `Render` needs them, and throws when one of them is disposed.
+- Write a new frame into a buffer only when the GPU has done every submission that reads the old one. `Submit` returns what you can wait for. Three buffers or more avoid the wait.
 - Three planes: `new VideoTextures(y, u, v)`. A fourth for transparency: `Alpha = …`, with `HasAlpha = true` on the image.
 - On macOS, this renderer cannot read the `IOSurface` of a decoder. Lock it and pass its planes to `SetPlanes`, or use the skill `xenoatom-drawing-metal`.
 - Decode in a command buffer that is submitted before the one of the picture.

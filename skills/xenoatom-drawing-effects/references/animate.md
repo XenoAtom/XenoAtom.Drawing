@@ -47,7 +47,7 @@ void DrawAt(double time)
 - The recorder copies the numbers. Nothing is allocated.
 - The steps must be parts of the filter of this layer.
 - A curve, a kernel or a seed cannot change this way.
-- The content of the layer can be a `Picture` that stays the same. Then only the filter runs again.
+- A kept `Picture` in the layer saves the recording, but its shapes are drawn again. If they are expensive, draw a `PictureImage` in the layer: then only the filter runs again.
 - With a `RedrawHistory`, a change of a filter draws the area that the filter can reach.
 
 Ease the time, not the filter: `amount = 1 - Math.Pow(1 - t, 3)` for a movement that slows down. Take `t` from a clock.

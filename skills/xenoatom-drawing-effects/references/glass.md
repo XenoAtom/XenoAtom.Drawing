@@ -15,7 +15,7 @@ recorder.StrokeRoundedRect(bar.Deflate(0.5), new Stroke(1), Colors.White.WithAlp
 ```
 
 - It sees what was drawn **before, in the same layer**. It sees nothing of `RenderOptions.Background`: draw the background as a rectangle.
-- Inside a `Layer`, it sees only that layer. Set `IsOpenToBackdrops = true` on the layer to let it look through. An opacity below 1 or a filter on that layer stops the view again.
+- Inside a `Layer`, it sees only that layer. Set `IsOpenToBackdrops = true` on the layer to let it look through. An opacity below 1, a filter, a blend mode or glass of its own on that layer stops the view again.
 - For another shape put a `Clip` with a path around it.
 - It can darken or gray too: a `Backdrop` with only a `ColorMatrix`.
 

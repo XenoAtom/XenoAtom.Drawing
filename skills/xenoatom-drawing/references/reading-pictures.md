@@ -37,7 +37,8 @@ Look at `Kind` before you read a property. One for another kind throws `InvalidO
 | `ClipRect`, `ClipRoundedRect`, `ClipPath` | The shape, `IsClipOut` |
 | `ClipUnion` | `ClipShapeCount`, `GetClipShape(i)` |
 | `Layer` | `LayerOptions`, `ReadFilterChanges()` |
-| `Plane`, `Space`, `SharpEdges` | `PlaneTransform`, `PlaneOptions` |
+| `Plane` | `PlaneTransform`, `PlaneOptions` |
+| `Space`, `SharpEdges` | Only `Transform` |
 | `Mark` | `MarkId` |
 | `EndClip`, `EndLayer`, and the other ends | |
 

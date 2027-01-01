@@ -62,7 +62,7 @@ Polygons of a map or a chart that touch at a slanted edge show a thin line of th
 
 ## What is free
 
-- `Layer(1)` without other options, also with a matrix.
+- `Layer(1)` without other options, also with a matrix, unless blend modes or glass are inside.
 - An opacity around a single shape or image.
 
 Everything else needs memory for its pixels and draws them twice. Put a `Clip` around a layer that reaches outside of the window.

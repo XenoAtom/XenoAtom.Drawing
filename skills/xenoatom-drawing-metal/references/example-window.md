@@ -1,6 +1,6 @@
 # Example: a window with SDL3
 
-A complete program. It sleeps while nothing changes. Packages: `XenoAtom.Drawing`, `XenoAtom.Drawing.Metal`, `SDL3-CS`, `SDL3-CS.MacOS`.
+A complete program. It sleeps while nothing changes, and wakes when the GPU could not complete a frame. Packages: `XenoAtom.Drawing`, `XenoAtom.Drawing.Metal`, `SDL3-CS`, `SDL3-CS.MacOS`.
 
 ```csharp
 using System.Runtime.Versioning;
@@ -31,6 +31,14 @@ using (var renderer = new MetalRenderer())
     var mouse = new PointF64(400, 250);
     var size = Size32.Zero;
     int failures = 0;
+    using var wakeUp = new MTLCommandBufferHandler(static commands => // on a thread of Metal
+    {
+        if (commands.Status() == MTLCommandBufferStatus.MTLCommandBufferStatusError)
+        {
+            var e = new SDL.Event { Type = (uint)SDL.EventType.User };
+            SDL.PushEvent(ref e);
+        }
+    });
     var needsFrame = true;
     var isRunning = true;
     while (isRunning)
@@ -56,6 +64,9 @@ using (var renderer = new MetalRenderer())
         {
             case SDL.EventType.Quit:
                 isRunning = false;
+                break;
+            case SDL.EventType.User:
+                needsFrame = true;
                 break;
             case SDL.EventType.MouseMotion:
                 mouse = new PointF64(e.Motion.X, e.Motion.Y);
@@ -108,6 +119,7 @@ using (var renderer = new MetalRenderer())
         }
         var commands = renderer.CommandQueue.CommandBuffer();
         RenderResult result = renderer.Render(commands, drawable.Texture(), recorder, options with { History = history });
+        commands.AddCompletedHandler(wakeUp);
         commands.PresentDrawable(drawable.AsMTLDrawableProtocol);
         commands.Commit();
         history.EndFrame(result);

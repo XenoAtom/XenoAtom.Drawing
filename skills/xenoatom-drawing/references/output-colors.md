@@ -55,4 +55,4 @@ var hdr = new RenderOptions
 
 Take `WhiteLevel` (cd/m²) and `Headroom` (brightest light as a multiple of white) from the system. The skills for Vulkan and Metal say which format goes with which curve.
 
-A wide gamut file: render into a `WritableBitmap` with `Rgba8DisplayP3` or `RgbaF16Linear`, and save it as PNG. `ToBitmap` always gives sRGB.
+A wide gamut file: render into a `WritableBitmap` with `Rgba8DisplayP3`, and save it as PNG. A bitmap with floats is saved as sRGB with 16 bits, and `ToBitmap` always gives sRGB.

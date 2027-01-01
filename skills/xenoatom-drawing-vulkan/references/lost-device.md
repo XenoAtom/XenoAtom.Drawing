@@ -34,7 +34,7 @@ In the new loop:
 2. Call `history.Invalidate()` for each window.
 3. Create textures and surfaces again, and record the pictures that show them.
 
-Stop other threads that use the device before you dispose it. If it fails again and again, draw with the `BitmapRenderer`: the same pictures work.
+Stop other threads that use the device before you dispose it. If it fails again and again, draw with the `BitmapRenderer`. It takes the same pictures, except those that show a texture, a video from textures or a surface of the device: give a `TextureImage` a `Fallback`, or record without them.
 
 ## Other errors
 

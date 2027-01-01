@@ -4,7 +4,7 @@ The reader opens no file and no address, and runs no script. Limits are on by de
 
 | `SvgOptions` | Default | Above it |
 | :--- | :--- | :--- |
-| `MaxLength` | 32 MiB of text | The file is an error |
+| `MaxLength` | 32 MiB of a file, or as many `char` of a string | The file is an error |
 | `MaxElements` | 250,000 units of work. Each copy of a `use` counts | The file is an error |
 | `MaxImageBytes` | 256 MiB of decoded pixels | The image is left out |
 

@@ -3,19 +3,19 @@
 A `RedrawHistory` compares each frame with the ones before and gives the pixels that differ. One per window.
 
 ```csharp
+var renderer = new BitmapRenderer();                     // keep it, or take one for the GPU
+
 history.Update(recorder, options);                       // 1. always the whole frame, with the options
 if (history.HasChanges(size))                            // 2. false: do not acquire, draw or present
 {
     PixelArea area = history.GetArea(size, age: 1);      // 3. after you have the target
-    RenderResult result = new BitmapRenderer().Render(target, recorder, options with { Area = area, History = history });
+    RenderResult result = renderer.Render(target, recorder, options with { Area = area, History = history });
     history.EndFrame(result);                            // 4. only when the frame was shown
 }
 ```
 
-(Keep the renderer in a field.)
-
 - **`age`** is how many frames old the pixels of the target are. 1: it holds the last frame, as your own bitmap or texture. 0: unknown, everything is drawn. With a swapchain, pass `swapchain.ImageAge` **after** `Acquire`.
-- **Set a `Background`**, also if it is `Colors.Transparent`. Otherwise the area is painted over itself.
+- **Set a `Background`**, also if it is `Colors.Transparent`. An `Area` without one throws.
 - Do not clear the target yourself.
 - **`EndFrame` only for a shown frame.** If you drop one, its changes go into the next.
 - **`History = history`** makes the renderer draw the same content of an `ImageSlot` that was compared, when other threads change it.

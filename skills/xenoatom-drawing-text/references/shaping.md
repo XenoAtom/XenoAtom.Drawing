@@ -68,4 +68,4 @@ var (first, count) = label.GetGlyphRange(new TextRange(0, 4));
 recorder.DrawGlyphs(run.Slice(first, count), Colors.Crimson);
 ```
 
-A ligature belongs to both parts. Draw the whole run twice with a clip at `GetOffset(index)` if that matters.
+A ligature belongs only to the part where its text starts. To color its halves, draw the whole run twice, each time with a clip that ends or begins at `GetOffset(index)`.

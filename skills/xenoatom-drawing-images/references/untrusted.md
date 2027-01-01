@@ -3,25 +3,20 @@
 A file of a few kilobytes can ask for gigabytes. Limits are checked **before** memory is allocated. The defaults are 32,768 x 32,768 pixels and 512 MiB. For uploads take less:
 
 ```csharp
+private const int Side = 256;
+
 private static readonly BitmapDecodeOptions s_upload = new()
 {
     MaxWidth = 8192,
     MaxHeight = 8192,
     MaxBytes = 128L << 20,             // decoded pixels and working memory
     MaxAnimationPixels = 100_000_000,  // all frames together
+    MinSize = new Size32(Side, Side),  // a large JPEG is decoded smaller
 };
 
 static byte[]? MakeAvatar(byte[] file, CancellationToken cancellationToken)
 {
-    const int Side = 256;
-    var options = new BitmapDecodeOptions
-    {
-        MaxWidth = s_upload.MaxWidth,
-        MaxHeight = s_upload.MaxHeight,
-        MaxBytes = s_upload.MaxBytes,
-        MinSize = new Size32(Side, Side), // a large JPEG is decoded smaller
-    };
-    if (!Bitmap.TryDecode(file, options, out Bitmap? image, out BitmapDecodeError? error, cancellationToken))
+    if (!Bitmap.TryDecode(file, s_upload, out Bitmap? image, out BitmapDecodeError? error, cancellationToken))
     {
         Console.WriteLine($"Rejected: {error}");
         return null;

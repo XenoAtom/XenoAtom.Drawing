@@ -35,13 +35,15 @@ From a pointer of another library: `new CVBufferRef(pointer)`.
 ```csharp
 TextureImage WrapCapture(CVBufferRef pixelBuffer, out SurfaceTexture surface)
 {
-    surface = new SurfaceTexture(renderer.Device, pixelBuffer); // keep it as long as the image
+    surface = new SurfaceTexture(renderer.Device, pixelBuffer); // dispose it after the image, see below
     return new TextureImage(surface.Texture, BitmapAlpha.Opaque)
     {
         Primaries = ColorPrimaries.DisplayP3, // what the capture was asked for. The default is sRGB
     };
 }
 ```
+
+**The pixel buffer goes back to its pool when you dispose the `SurfaceTexture`.** So do it only when the last command buffer that reads the frame is completed. The image keeps the texture alive, not the buffer.
 
 For 10 bits in `BGR10A2Unorm`, also set `IsSrgbEncoded = true`.
 

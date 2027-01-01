@@ -14,7 +14,7 @@ From cheap to expensive, for the same number of pixels:
 | A new path, or one that turns or grows | By its edges | Use a `PictureImage` if it is huge |
 | Clip by a path or a round rectangle | Small to medium | |
 | A layer with an opacity around one shape | None | The shape gets the opacity |
-| `Layer(1)`, also with a matrix | None | |
+| `Layer(1)`, also with a matrix | None | With blend modes or glass inside, it is a real layer |
 | A layer around several shapes | Its pixels, twice | Put a clip around it |
 | A blend mode | A layer, often with a copy of what is below | |
 | `IsSeamless`, `IsCutOnce`, a mask | A layer, and more per edge | Only where needed |

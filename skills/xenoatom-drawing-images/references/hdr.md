@@ -45,4 +45,4 @@ output.Save("wide.png");
 
 ## HDR images without a gain map
 
-A PNG with PQ or HLG loads as `RgbaF16Linear`, where 1 is white and larger numbers are brighter. `PeakLuminance` holds the brightest light. Draw it as a `Bitmap`: bright parts are rolled off to fit the screen. A `WritableBitmap` is cut instead, so take `ToBitmap()` of it first. `bitmap.WithPeakLuminance(1000)` sets a missing value.
+Load a PNG with PQ or HLG with `Format = BitmapFormat.RgbaF16Linear`: 1 is white, and larger numbers are brighter. With the default format the bright parts are lost. `PeakLuminance` holds the brightest light, if the file says it. Draw it as a `Bitmap`: bright parts are rolled off to fit the screen. A `WritableBitmap` is cut instead, so take `ToBitmap()` of it first. `bitmap.WithPeakLuminance(1000)` sets a missing value.

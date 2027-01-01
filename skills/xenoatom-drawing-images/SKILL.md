@@ -39,7 +39,7 @@ All of these are an `ImageSource`, which `DrawImage` and `ImagePattern` take.
 - **Renderers cache images by reference.** Load once and keep the object. A new `Bitmap` in each frame is uploaded each time.
 - `DrawImage` stretches. It keeps no aspect ratio: compute the rectangle, or crop with `ImageOptions.Source`.
 - `Source` and `NineSliceCenter` are in **pixels of the image**, the destination in units of the picture.
-- `BitmapAlpha` is not checked. The wrong one gives dark or light edges without an error. PNG-like data is `Straight`, and most native surfaces are `PremultipliedEncoded`.
+- Nobody can see that a `BitmapAlpha` does not fit the pixels. The wrong one gives dark or light edges without an error. PNG-like data is `Straight`, and most native surfaces are `PremultipliedEncoded`.
 - An `ImagePattern` starts at (0, 0) of the picture, not at the shape, and one pixel is one unit. Move it with `Transform`. Its default tile is `Clamp`, not `Repeat`.
 - JPEG has no alpha. Draw over a color before you save.
 - Close the writer of a `WritableBitmap` before you draw or save, on the same thread it throws.

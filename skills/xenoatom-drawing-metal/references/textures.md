@@ -45,7 +45,7 @@ renderer.Render(commands, target, recorder, options);
 - The image keeps the texture alive until `Dispose`, or until it is collected.
 - Draw the scene with the queue of the renderer, before the picture.
 - A picture cannot draw into a texture that it reads.
-- For a texture that is drawn much smaller, generate its mip levels with a blit encoder after each change.
+- A texture that is drawn much smaller needs mip levels, made again after each change. A blit encoder makes them right for linear numbers and for formats with `_sRGB`. Not for encoded colors in another format, and not for `PremultipliedEncoded` with transparency: average those in linear light yourself.
 
 An opacity, a rotation and round corners, as for any image:
 

@@ -233,6 +233,6 @@ if (renderer.FailureCount != failureCount)
 }
 ```
 
-The GPU works after your code, so no exception says that it could not complete a frame. `FailureCount` grows instead. Draw the whole window again, and the content of each [drawing surface](surfaces.md).
+The GPU works after your code, so no exception says that it could not complete a frame. `FailureCount` grows instead. Draw the whole window again, and the content of each [drawing surface](surfaces.md). A window that waits for events does not ask, so wake it with `AddCompletedHandler` of the command buffer when its status is an error.
 
 If `IsDeviceLost` is true, the renderer throws a `MetalDeviceLostException`. Dispose of it and create a new one with a new queue. Your pictures, bitmaps, fonts and paths still work.
