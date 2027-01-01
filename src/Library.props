@@ -96,12 +96,12 @@
   </Target>
 
   <!--
-    Compares each new package with the one of this version on nuget.org, and fails when code that was compiled with it would break. Switched off until
-    there is a 1.0 to compare with: write 1.0.0 here when it is published, and then each version after it. doc/development.md, "The public API", says more.
+    Compares each new package with the one of this version on nuget.org, and fails when code that was compiled with it would break. Write
+    each new version here after it is published. doc/development.md, "The public API", says more.
   -->
   <PropertyGroup>
-    <PackageValidationBaselineVersion></PackageValidationBaselineVersion>
-    <EnablePackageValidation Condition="'$(PackageValidationBaselineVersion)' != ''">true</EnablePackageValidation>
+    <PackageValidationBaselineVersion>1.0.0</PackageValidationBaselineVersion>
+    <EnablePackageValidation>true</EnablePackageValidation>
   </PropertyGroup>
 
   <ItemGroup>

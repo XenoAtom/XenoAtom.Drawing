@@ -118,7 +118,7 @@ Each package has a text file in [api/](../api) listing every public type and mem
 XAD_API=write dotnet test XenoAtom.Drawing.Docs.Tests -c Release --filter PublicApi
 ```
 
-[Library.props](../src/Library.props) prepares .NET package validation (`PackageValidationBaselineVersion` / `EnablePackageValidation`), left empty until 1.0.0 is published so future 1.x releases are verified for binary compatibility against it.
+A pack also compares each package with the version in `PackageValidationBaselineVersion` of [Library.props](../src/Library.props) on nuget.org, and fails when code that was compiled with it would break. Write each new version there after it is published.
 
 [Docs.Tests](../src/XenoAtom.Drawing.Docs.Tests) compiles the C# examples, checks links, titles and headings, and compares the Gallery pictures. Each C# block with its own `using` directives is a program. Other blocks can use the names in [Surroundings.cs](../src/XenoAtom.Drawing.Docs.Tests/Surroundings.cs). Use `<!-- does not compile: reason -->` directly above a block only when it needs to show invalid code.
 
