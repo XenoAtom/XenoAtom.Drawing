@@ -11,7 +11,7 @@ namespace XenoAtom.Drawing.Docs.Tests;
 [TestClass]
 public partial class SkillTests
 {
-    private const BindingFlags AllMembers = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.FlattenHierarchy;
+    private const BindingFlags PublicMembers = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.FlattenHierarchy;
 
     // Names in the text that are none of the API: of other libraries, of formats and of files
     private static readonly HashSet<string> s_otherNames =
@@ -143,6 +143,7 @@ public partial class SkillTests
         Assert.IsFalse(Exists(["PictureRecorder", "FillCircle"]));
         Assert.IsFalse(Exists(["FillCircle"]));
         Assert.IsFalse(Exists(["Recorder"]));
+        Assert.IsFalse(Exists(["TextureImage", "DeviceTexture"]), "It is internal");
         Assert.AreEqual("PictureRecorder.Clear", ApiName.Match("PictureRecorder.Clear()").Value);
     }
 
@@ -190,7 +191,7 @@ public partial class SkillTests
         public static HashSet<string> Namespaces { get; }
 
         public static bool HasMember(Type type, string name)
-            => type.GetMembers(AllMembers).Any(member => member.Name == name || member.Name.EndsWith($".{name}", StringComparison.Ordinal))
+            => type.GetMembers(PublicMembers).Any(member => member.Name == name)
                 || type.GetInterfaces().Any(parent => parent.GetMember(name).Length > 0);
     }
 

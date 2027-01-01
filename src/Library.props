@@ -52,11 +52,14 @@
     <Unzip SourceFiles="$(_SkillsPackage)" DestinationFolder="$(_SkillsFolder)" Include="skills/*" />
     <ItemGroup>
       <_ExpectedSkill Include="$(PackageSkills)" />
-      <_ExpectedSkillFile Include="$(MSBuildThisFileDirectory)../skills/%(_ExpectedSkill.Identity)/**/*" />
+      <_ExpectedSkillFile Include="$(MSBuildThisFileDirectory)../skills/%(_ExpectedSkill.Identity)/**/*" Skill="%(_ExpectedSkill.Identity)" />
       <_PackedSkillFile Include="$(_SkillsFolder)skills/**/*" />
+      <_ExpectedSkillPath Include="@(_ExpectedSkillFile->'%(Skill)/%(RecursiveDir)%(Filename)%(Extension)')" />
+      <_PackedSkillPath Include="@(_PackedSkillFile->'%(RecursiveDir)%(Filename)%(Extension)')" />
+      <_MissingSkillPath Include="@(_ExpectedSkillPath)" Exclude="@(_PackedSkillPath)" />
+      <_OtherSkillPath Include="@(_PackedSkillPath)" Exclude="@(_ExpectedSkillPath)" />
     </ItemGroup>
-    <Error Condition="!Exists('$(_SkillsFolder)skills/%(_ExpectedSkill.Identity)/SKILL.md')" Text="$(_SkillsPackage) does not have the skill %(_ExpectedSkill.Identity)." />
-    <Error Condition="'@(_ExpectedSkillFile->Count())' != '@(_PackedSkillFile->Count())'" Text="$(_SkillsPackage) has @(_PackedSkillFile->Count()) files of skills, and not @(_ExpectedSkillFile->Count())." />
+    <Error Condition="'@(_ExpectedSkillPath)' == '' or '@(_MissingSkillPath)@(_OtherSkillPath)' != ''" Text="The skills in $(_SkillsPackage) are wrong. Missing: @(_MissingSkillPath). Not expected: @(_OtherSkillPath)." />
   </Target>
 
   <!--
