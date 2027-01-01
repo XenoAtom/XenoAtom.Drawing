@@ -80,7 +80,7 @@ public sealed unsafe class SurfaceTexture : IDisposable
         }
         finally
         {
-            CFRelease((void*)surface.Handle); // The texture keeps it
+            CFRelease(surface); // The texture keeps it
         }
     }
 
@@ -225,14 +225,14 @@ public sealed unsafe class SurfaceTexture : IDisposable
         Set(kIOSurfaceBytesPerElement, bytesPerPixel);
         Set(kIOSurfacePixelFormat, (int)type);
         var surface = IOSurfaceCreate(new(properties.Handle)); // It chooses the bytes of a row
-        CFRelease((void*)properties.Handle);
+        CFRelease(properties);
         return surface.Handle != 0 ? surface : throw new MetalException($"There is no memory for a surface of {size.Width} × {size.Height} pixels.");
 
         void Set(CFStringRef key, int value)
         {
             var number = CFNumberCreate(default, CFNumberType.kCFNumberSInt32Type, &value);
             CFDictionarySetValue(properties, (void*)key.Handle, (void*)number.Handle);
-            CFRelease((void*)number.Handle);
+            CFRelease(number);
         }
     }
 

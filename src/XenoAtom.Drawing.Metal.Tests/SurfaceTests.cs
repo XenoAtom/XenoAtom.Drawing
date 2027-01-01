@@ -82,7 +82,7 @@ internal sealed unsafe partial class SurfaceTests
         var found = IOSurfaceLookup(IOSurfaceGetID(target.Surface));
         Assert.AreNotEqual(0, found.Handle);
         using var same = new SurfaceTexture(Native, found);
-        CFRelease((void*)found.Handle);
+        CFRelease(found);
         var recorder = new PictureRecorder();
         recorder.DrawImage(new TextureImage(same.Texture, BitmapAlpha.Opaque), new(0, 0, Width, Height));
         application.Submit(commands => Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(commands, target.Texture, recorder)));
@@ -577,8 +577,8 @@ internal sealed unsafe partial class SurfaceTests
             }
             CVBufferRef buffer;
             var result = CVPixelBufferCreate(default, (nuint)width, Height, format, new(attributes.Handle), &buffer);
-            CFRelease((void*)attributes.Handle);
-            CFRelease((void*)empty.Handle);
+            CFRelease(attributes);
+            CFRelease(empty);
             if (result == kCVReturnInvalidPixelFormat && (char)(format >> 24) is '&' or '-')
             {
                 Assert.Inconclusive("A virtual Mac has no compressed surfaces.");
@@ -611,7 +611,7 @@ internal sealed unsafe partial class SurfaceTests
             {
                 var data = CFDataCreate(default, bytes, value.Length);
                 Attach(key, data.Handle);
-                CFRelease((void*)data.Handle);
+                CFRelease(data);
             }
         }
 
@@ -624,13 +624,13 @@ internal sealed unsafe partial class SurfaceTests
                 using var key = new NativeString(name);
                 var value = CFNumberCreate(default, CFNumberType.kCFNumberDoubleType, &number);
                 CFDictionarySetValue(area, (void*)key.Handle, (void*)value.Handle);
-                CFRelease((void*)value.Handle);
+                CFRelease(value);
             }
             Attach("CVCleanAperture", area.Handle);
-            CFRelease((void*)area.Handle);
+            CFRelease(area);
         }
 
-        public void Dispose() => CFRelease((void*)Native.Handle);
+        public void Dispose() => CFRelease(Native);
 
         private void Attach(string key, nint value)
         {

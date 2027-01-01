@@ -37,7 +37,7 @@ internal sealed class VideoPlaneHolder(VideoImage video) : CriticalFinalizerObje
             throw new ArgumentException($"The pixel buffer has no IOSurface. Create it, or the decoder, with {nameof(kCVPixelBufferIOSurfacePropertiesKey)}.", nameof(pixelBuffer));
         }
         using var pool = new AutoreleasePool();
-        PixelBuffer = (nint)CFRetain((void*)pixelBuffer.Handle);
+        PixelBuffer = CFRetain(pixelBuffer).Handle;
         for (var i = 0; i < layout.PlaneCount; i++)
         {
             var isPair = i == 1 && !layout.HasThreeColorPlanes;

@@ -83,9 +83,9 @@ internal readonly record struct PixelBufferLayout(ChromaSubsampling Subsampling,
             PeakLuminance = transfer is 16 or 18 ? GetPeakLuminance(pixelBuffer) : null,
         };
 
-        int GetCode(void* key)
+        int GetCode(CFStringRef key)
         {
-            var value = CVBufferCopyAttachment(pixelBuffer, new((nint)key), null);
+            var value = CVBufferCopyAttachment(pixelBuffer, key, null);
             if (value is null)
             {
                 return 2;
@@ -103,7 +103,7 @@ internal readonly record struct PixelBufferLayout(ChromaSubsampling Subsampling,
     // Without the attachment, the colors are multiplied, as for the encoder of VideoToolbox.
     private static unsafe bool IsAlphaStraight(CVBufferRef pixelBuffer)
     {
-        var value = CVBufferCopyAttachment(pixelBuffer, new((nint)kCVImageBufferAlphaChannelModeKey), null);
+        var value = CVBufferCopyAttachment(pixelBuffer, kCVImageBufferAlphaChannelModeKey, null);
         if (value is null)
         {
             return false;
@@ -166,7 +166,7 @@ internal readonly record struct PixelBufferLayout(ChromaSubsampling Subsampling,
 
     private static unsafe ChromaPosition GetChromaPosition(CVBufferRef pixelBuffer)
     {
-        var value = CVBufferCopyAttachment(pixelBuffer, new((nint)kCVImageBufferChromaLocationTopFieldKey), null);
+        var value = CVBufferCopyAttachment(pixelBuffer, kCVImageBufferChromaLocationTopFieldKey, null);
         if (value is null)
         {
             return ChromaPosition.Left;
@@ -179,7 +179,7 @@ internal readonly record struct PixelBufferLayout(ChromaSubsampling Subsampling,
         CFRelease(value);
         return position;
 
-        bool Is(void* text) => CFEqual(value, text) != 0;
+        bool Is(CFStringRef text) => CFEqual(value, text) != 0;
     }
 
     // The brightest pixel of the content, or else the brightest one of the display on which it was made. Both have the bytes of H.265, with the highest first.
@@ -191,9 +191,9 @@ internal readonly record struct PixelBufferLayout(ChromaSubsampling Subsampling,
         }
         return Read(kCVImageBufferMasteringDisplayColorVolumeKey, 16, 4) is > 0 and var display ? display / 10000.0 : null;
 
-        uint Read(void* key, int offset, int size)
+        uint Read(CFStringRef key, int offset, int size)
         {
-            var value = CVBufferCopyAttachment(pixelBuffer, new((nint)key), null);
+            var value = CVBufferCopyAttachment(pixelBuffer, key, null);
             if (value is null)
             {
                 return 0;

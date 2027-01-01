@@ -753,9 +753,10 @@ internal sealed unsafe class CommandRecording(GraphicsDevice device)
         {
             return Check(Native);
         }
-        using var pool = new AutoreleasePool();
-        var native = objc_loadWeak(_weak);
-        return native.Handle == 0 || Check(new(native.Handle));
+        var native = objc_loadWeakRetained(_weak);
+        var isCompleted = native.Handle == 0 || Check(new(native.Handle));
+        objc_release(native);
+        return isCompleted;
     }
 
     public void Release()

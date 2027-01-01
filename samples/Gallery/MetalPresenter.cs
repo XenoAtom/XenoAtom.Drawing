@@ -54,7 +54,7 @@ internal sealed class MetalPresenter : IPagePresenter
         _layer.SetWantsExtendedDynamicRangeContent(mode is WindowColorMode.Hdr or WindowColorMode.Pq);
         var colorSpace = CGColorSpaceCreateWithName(space);
         _layer.SetColorspace(colorSpace);
-        objc_release(new(colorSpace.Handle)); // The layer keeps it
+        CGColorSpaceRelease(colorSpace); // The layer keeps it
         ActiveFormat = $"{mode} ({format.ToString()["MTLPixelFormat".Length..]}), Metal";
         _page.Invalidate();
     }
