@@ -47,5 +47,5 @@ The project references the packages of Pomme from NuGet. Changes to Pomme are ma
 - [x] 8. A frame allocates nothing, the validation of Metal finds nothing, NativeAOT without a warning, a long run.
 - [x] 9. CI on macOS, docs, website, gallery.
 - [x] 10. All benchmarks again. The published numbers of the Mac are from an M4 Pro, and this one is an M4: both backends and Skia are measured here, and never mixed with the old numbers.
-- [x] 11. The Pomme release with all changes: 0.2.0.
+- [x] 11. The Pomme release with all changes: 0.3.0, and only its package without AppKit.
 - [ ] 12. Release: version tag, NuGet, website.

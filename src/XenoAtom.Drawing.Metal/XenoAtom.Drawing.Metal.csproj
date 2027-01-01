@@ -33,7 +33,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Pomme.AppKit" />
+    <PackageReference Include="Pomme.QuartzCore" />
     <PackageReference Include="XenoAtom.Collections" />
   </ItemGroup>
 
