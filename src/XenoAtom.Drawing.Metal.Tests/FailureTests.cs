@@ -76,6 +76,37 @@ internal sealed unsafe class FailureTests
     }
 
     [TestMethod]
+    public void AFailedCommandBuffer_WithSeveralPictures_IsCountedOnceByEachRenderer()
+    {
+        using var application = new TestApplication();
+        using var renderer = new MetalRenderer(application.Queue);
+        using var other = new MetalRenderer(application.Queue);
+        using var target = new TestTarget(MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB, Width, Height);
+        using var pass = new FailingPass();
+        var picture = CreatePicture(Colors.Blue);
+        for (var count = 1; count <= 2; count++)
+        {
+            using var pool = new AutoreleasePool();
+            var commands = application.Queue.CommandBuffer();
+            for (var i = 0; i < 3; i++)
+            {
+                renderer.Render(commands, target.Texture, picture, s_options);
+            }
+            other.Render(commands, target.Texture, picture, s_options);
+            pass.Record(commands);
+
+            // Metal calls the handlers in their order, so this one comes after those of the renderers
+            using var isCounted = new ManualResetEventSlim();
+            using var handler = new MTLCommandBufferHandler(_ => isCounted.Set());
+            commands.AddCompletedHandler(handler);
+            commands.Commit();
+            Assert.IsTrue(isCounted.Wait(TimeSpan.FromSeconds(30)));
+            Assert.AreEqual(MTLCommandBufferStatus.MTLCommandBufferStatusError, commands.Status());
+            Assert.AreEqual((count, count), (renderer.FailureCount, other.FailureCount));
+        }
+    }
+
+    [TestMethod]
     public void AFailureAfterTheRenderer_IsNotLost_AndDoesNotCrash()
     {
         using var application = new TestApplication();

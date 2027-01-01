@@ -496,8 +496,8 @@ public sealed class MetalRenderer : IDisposable
     /// <remarks>
     /// <para>
     /// Compare it with its last value, such as before you decide that a window needs no new frame. If it has grown, the pixels of a frame are missing or wrong: draw
-    /// the whole window again, and the pixels of each <see cref="DrawingSurface"/>. The next frame prepares its tiles and images again. An error of other commands in
-    /// the same command buffer counts too, and one command buffer can count more than once.
+    /// the whole window again, and the pixels of each <see cref="DrawingSurface"/>. The next frame prepares its tiles and images again. A command buffer
+    /// counts once, also with several pictures, and an error of other commands in it counts too.
     /// </para>
     /// <para>
     /// The GPU draws a frame after it is submitted, so a failure comes some time later, also when the application has already released the command buffer. Any thread
