@@ -11,7 +11,7 @@ using XenoAtom.Drawing.Svg;
 SvgPicture logo = SvgPicture.Load("logo.svg"); // read once, keep it, use it on any thread
 
 var recorder = new PictureRecorder();
-var place = new RectF64(20, 20, 120, 120);
+var place = RectF64.FromSize(20, 20, 100, 100); // left, top, width, height
 var source = new RectF64(PointF64.Zero, logo.Size);
 recorder.Draw(logo.Picture, Matrix3x2F64.CreateFromRects(source, place)); // stretched to the place
 recorder.ToBitmap(new(140, 140)).Save("logo.png");
@@ -29,7 +29,7 @@ recorder.ToBitmap(new(140, 140)).Save("logo.png");
 - `.svgz` must go through a `GZipStream`.
 - Transparent parts look different from a browser until the frame or a layer mixes `BlendSpace.EncodedSrgb`.
 - Text needs its fonts on this computer, and looks different elsewhere. Give fonts of your own.
-- Animations, scripts and `foreignObject` are left out. `Omissions` lists everything that is.
+- Animations, scripts and `foreignObject` are left out. `Omissions` lists everything that is: a `ReadOnlySpan<SvgOmission>`, so `foreach` and `Length`, no `Count` and no LINQ.
 
 ## You want to
 

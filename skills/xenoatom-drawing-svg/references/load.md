@@ -24,7 +24,7 @@ if (!SvgPicture.TryParse(File.ReadAllBytes("logo.svg"), out SvgPicture? svg, out
 | `Picture` | What to draw |
 | `Size` | The size in CSS pixels, from `width` and `height`, or from the `viewBox` |
 | `ViewBox` | The attribute, or `null`. For information only |
-| `Omissions` | What was left out |
+| `Omissions` | What was left out, as a `ReadOnlySpan<SvgOmission>` with `Feature` and `Line` |
 
 ## Compressed, embedded, in the background
 

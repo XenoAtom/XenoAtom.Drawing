@@ -25,6 +25,7 @@ if (renderer.LastStatistics is { } frame)
 - Compare only numbers of the same renderer and the same version. `DrawnPixels`, `TargetPixels`, `Area`, `TargetSize` and `FrameNumber` keep their meaning in all versions, the others describe internal work.
 - Without a GPU, `NewShapes` counts all paths of the frame, because that renderer keeps no edges.
 - The numbers are a struct. Copy them, and keep a list of the last frames.
+- `LastStatistics` is a `RenderStatistics?`: use `is { } frame`, `?.` or `.Value`. It is `null` until a frame was counted.
 - Each `Render` is a frame, also the one of a `DrawingSurface`.
 
 ## Is it the GPU or the CPU?

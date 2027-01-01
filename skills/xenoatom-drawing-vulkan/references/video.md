@@ -29,6 +29,7 @@ void Show(VideoImage image, Texture luma, Texture chroma)
 
 - The textures must keep the frame until the GPU has read it. Use them in turns, three or more.
 - Three planes: `new VideoTextures(y, u, v)`. A fourth for transparency: `Alpha = …`, with `HasAlpha = true` on the image.
+- On macOS, this renderer cannot read the `IOSurface` of a decoder. Lock it and pass its planes to `SetPlanes`, or use the skill `xenoatom-drawing-metal`.
 - Decode in a command buffer that is submitted before the one of the picture.
 
 ## Right colors

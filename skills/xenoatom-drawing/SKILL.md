@@ -85,4 +85,6 @@ recorder
 
 All packages must have the same version. They need .NET 11, and work with NativeAOT. The library opens no window: take one from SDL3 or another library.
 
+It does not have: a PDF writer, boolean operations on paths (`Clip` and `ClipOut` draw intersections and differences), and decoders for AVIF, JPEG XL or video.
+
 The guide for people has more depth, as Markdown: `https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/site/docs/drawing.md`, and beside it `primitives.md`, `paths.md`, `paints.md`, `rendering.md`, `cpu.md`, `surfaces.md`, `reading.md`, `web-engine.md` and `web-reference.md`.

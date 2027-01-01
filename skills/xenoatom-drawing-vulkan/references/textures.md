@@ -26,9 +26,23 @@ device.Submit(commands, swapchain);
 - A picture cannot draw into a texture that it reads.
 - Floats and formats without `_SRgb` mean linear light, unless you say otherwise.
 
+An opacity, a rotation and round corners, as for any image:
+
+```csharp
+void DrawThree(TextureImage image)
+{
+    recorder.DrawImage(image, box, new ImageOptions { Opacity = 0.5 });
+    recorder.DrawImage(image, box, Matrix3x2F64.CreateRotation(0.3, box.Center));
+    using (recorder.Clip(new RoundedRectF64(box, 24)))
+    {
+        recorder.DrawImage(image, box);
+    }
+}
+```
+
 ## Drawn smaller
 
-Without mip levels, a texture that is drawn much smaller flickers. Give it levels, and fill them after each change:
+Without mip levels, a texture that is drawn at less than half of its size gets rough edges and flickers. Give it levels, and fill them after each change:
 
 ```csharp
 Texture withLevels = device.CreateTexture(TextureDescription.Texture2D(1024, 1024, 11, 1, PixelFormat.R8_G8_B8_A8_UNorm_SRgb,

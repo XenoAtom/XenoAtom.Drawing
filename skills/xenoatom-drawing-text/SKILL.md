@@ -41,7 +41,7 @@ Measuring needs only `XenoAtom.Drawing.Text`. The recorder is in `XenoAtom.Drawi
 - The default color is black. Give a `TextStyle` a color.
 - **A layout is the expensive part, drawing it is cheap.** Keep the `TextLayout` while text, style and width stay the same.
 - `Alignment` needs `MaxWidth`. Without it a layout is as wide as its text. To center one line, use `layout.Width`.
-- Sizes are units of the picture, which are pixels at a scale of 1. 12 pt is 16.
+- Sizes are units of the picture, which are pixels at a scale of 1. 12 pt is 16. For a sharp picture at a scale of 2, keep the sizes, double the ones of `ToBitmap`, and pass `new RenderOptions { Transform = Matrix3x2F64.CreateScale(2) }`.
 - `GetFont("Some Name", …)` throws `KeyNotFoundException` if the family is missing. End a list with a generic name: `GetFont(["Inter", "sans-serif"], 16)`.
 - Generic names are `system-ui`, `sans-serif`, `serif`, `monospace` and `emoji`.
 - A Linux container can have **no fonts at all**. Ship your own and use `FontCollection.FromFolder`.

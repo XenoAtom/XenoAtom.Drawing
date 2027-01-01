@@ -25,7 +25,7 @@ foreach (SvgOmission omission in map.Omissions)
 }
 ```
 
-In a build or a test, fail when `Omissions` is not empty. Then you learn of it before your users do.
+In a build or a test, fail when `map.Omissions.Length > 0`. Then you learn of it before your users do.
 
 ## Repair a file
 

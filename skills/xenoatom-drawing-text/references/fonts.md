@@ -17,6 +17,7 @@ Font larger = body.WithSize(20);
 - Names are not case-sensitive. They are **families**: `"Arial"` with a bold style, not `"Arial Bold"`.
 - Generic names: `system-ui`, `sans-serif`, `serif`, `monospace`, `emoji`.
 - You get the closest style of the family. Check `font.Style`, it may not be bold.
+- PingFang of macOS cannot be read. Ask for `"Hiragino Sans GB"`, or let the fallback choose.
 - The first use of `FontCollection.System` reads the names of all fonts. Call `GetFamilyNames()` on another thread at the start if that is too slow. Fonts that are installed later appear after a restart.
 
 ## The same look on every computer

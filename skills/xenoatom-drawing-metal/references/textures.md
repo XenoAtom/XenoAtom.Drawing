@@ -47,6 +47,20 @@ renderer.Render(commands, target, recorder, options);
 - A picture cannot draw into a texture that it reads.
 - For a texture that is drawn much smaller, generate its mip levels with a blit encoder after each change.
 
+An opacity, a rotation and round corners, as for any image:
+
+```csharp
+void DrawThree(TextureImage image)
+{
+    recorder.DrawImage(image, box, new ImageOptions { Opacity = 0.5 });
+    recorder.DrawImage(image, box, Matrix3x2F64.CreateRotation(0.3, box.Center));
+    using (recorder.Clip(new RoundedRectF64(box, 24)))
+    {
+        recorder.DrawImage(image, box);
+    }
+}
+```
+
 For a scene that can pause, so that frames can be skipped:
 
 ```csharp

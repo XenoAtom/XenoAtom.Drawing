@@ -14,7 +14,7 @@
 
 ## Why is too much drawn?
 
-Print `LastStatistics.DrawnPixels`, or show the area:
+Print `LastStatistics?.DrawnPixels`, or show the area:
 
 ```csharp
 void ShowArea(PixelArea area, PictureRecorder overlay) // a second picture over the window, for debugging
