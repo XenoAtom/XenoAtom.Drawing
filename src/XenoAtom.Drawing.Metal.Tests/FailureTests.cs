@@ -35,7 +35,7 @@ internal sealed unsafe class FailureTests
         using var application = new TestApplication();
         using var renderer = new MetalRenderer(application.Queue);
         using var target = new TestTarget(MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB, Width, Height);
-        using var pass = new FailingPass(application.Queue);
+        using var pass = new FailingPass();
         var picture = CreatePicture(Colors.Blue);
         Submit(fails: false);
         WaitForQueue(application.Queue);
@@ -80,7 +80,7 @@ internal sealed unsafe class FailureTests
     {
         using var application = new TestApplication();
         using var target = new TestTarget(MTLPixelFormat.MTLPixelFormatRGBA8Unorm_sRGB, Width, Height);
-        using var pass = new FailingPass(application.Queue);
+        using var pass = new FailingPass();
         using var pool = new AutoreleasePool();
         var commands = application.Queue.CommandBuffer();
         var renderer = new MetalRenderer(application.Queue);
@@ -99,7 +99,7 @@ internal sealed unsafe class FailureTests
     public void TheDevice_KnowsTheReasonAtOnce()
     {
         using var device = GpuDevice.Instance.Adapter.CreateDevice();
-        using var pass = new FailingPass(device.Queue);
+        using var pass = new FailingPass();
         using var recording = device.CreateCommandBuffer();
         using var pool = new AutoreleasePool();
         var commands = device.Queue.CommandBuffer();
@@ -205,13 +205,15 @@ internal sealed unsafe class FailureTests
             fragment float4 fragmentMain(Varyings input [[stage_in]]) { return input.a + input.b * input.c - input.d; }
             """;
 
+        private static bool? s_fails;
+
         private readonly MTLRenderPipelineStateProtocol _pipeline;
         private readonly MTLDepthStencilStateProtocol _depthState;
         private readonly MTLTextureProtocol _color;
         private readonly MTLTextureProtocol _depth;
 
         /// <summary>Creates the pass, or ends the test if the GPU can complete it.</summary>
-        public FailingPass(MTLCommandQueueProtocol queue)
+        public FailingPass()
         {
             using var pool = new AutoreleasePool();
             NSError error = default;
@@ -237,11 +239,7 @@ internal sealed unsafe class FailureTests
             _color = CreateTexture(MTLPixelFormat.MTLPixelFormatRGBA8Unorm, MTLStorageMode.MTLStorageModePrivate);
             _depth = CreateTexture(MTLPixelFormat.MTLPixelFormatDepth32Float, MTLStorageMode.MTLStorageModeMemoryless);
 
-            var commands = queue.CommandBuffer();
-            Record(commands);
-            commands.Commit();
-            commands.WaitUntilCompleted();
-            if (commands.Status() == MTLCommandBufferStatus.MTLCommandBufferStatusCompleted)
+            if (!(s_fails ??= Fails()))
             {
                 Dispose();
                 Assert.Inconclusive("This GPU can draw the pass.");
@@ -264,6 +262,18 @@ internal sealed unsafe class FailureTests
             encoder.SetDepthStencilState(_depthState);
             encoder.DrawPrimitivesVertexStartVertexCount(MTLPrimitiveType.MTLPrimitiveTypeTriangle, 0, TooManyTriangles * 3);
             encoder.AsMTLCommandEncoderProtocol.EndEncoding();
+        }
+
+        /// <summary>Tries the pass on a queue of its own: after two failures, macOS can ignore all that comes from a queue.</summary>
+        private bool Fails()
+        {
+            var queue = Native.NewCommandQueue();
+            var commands = queue.CommandBuffer();
+            Record(commands);
+            commands.Commit();
+            commands.WaitUntilCompleted();
+            objc_release(new(queue.Handle));
+            return commands.Status() == MTLCommandBufferStatus.MTLCommandBufferStatusError;
         }
 
         public void Dispose()

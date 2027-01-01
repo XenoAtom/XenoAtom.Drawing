@@ -73,7 +73,9 @@ internal sealed class DepthMemoryTests
     }
 
     [TestMethod]
-    public void AfterAPassWithTooManyShapes_EachDepthHasMemory_AndThePixelsAreTheSame()
+    [DataRow(MTLCommandBufferError.MTLCommandBufferErrorMemoryless)]
+    [DataRow(MTLCommandBufferError.MTLCommandBufferErrorTimeout)] // What the GPU of a virtual Mac reports
+    public void AfterAPassWithTooManyShapes_EachDepthHasMemory_AndThePixelsAreTheSame(MTLCommandBufferError error)
     {
         using var device = CreateDevice();
         using var target = new GpuTarget(Width, Height, hasDepth: true, device: device);
@@ -86,7 +88,7 @@ internal sealed class DepthMemoryTests
         Draw();
         Assert.AreEqual(MTLStorageMode.MTLStorageModeMemoryless, GetStorage(target));
 
-        device.Failures.Add(MTLCommandBufferError.MTLCommandBufferErrorMemoryless);
+        device.Failures.Add(error);
         CollectionAssert.AreEqual(expected, Draw());
         Assert.AreEqual(MTLStorageMode.MTLStorageModePrivate, GetStorage(target));
 

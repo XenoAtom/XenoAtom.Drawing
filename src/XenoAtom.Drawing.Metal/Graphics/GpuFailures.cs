@@ -22,7 +22,7 @@ internal sealed class GpuFailures
     /// <summary>Gets whether the device cannot be used any more.</summary>
     public bool IsLost => Volatile.Read(ref _isLost);
 
-    /// <summary>Gets whether a pass had too many shapes for a depth without memory.</summary>
+    /// <summary>Gets whether a pass had, or can have had, too many shapes for a depth without memory.</summary>
     public bool NeedsDepthMemory => Volatile.Read(ref _needsDepthMemory);
 
     /// <summary>Metal calls this on a thread of its own, when a command buffer of the application is completed.</summary>
@@ -49,8 +49,9 @@ internal sealed class GpuFailures
         {
             Volatile.Write(ref _isLost, true);
         }
-        else if (error == MTLCommandBufferError.MTLCommandBufferErrorMemoryless)
+        else if (error is MTLCommandBufferError.MTLCommandBufferErrorMemoryless or MTLCommandBufferError.MTLCommandBufferErrorTimeout)
         {
+            // The GPU of a virtual Mac hangs instead of saying that there were too many shapes. After a second time, macOS ignores the whole queue.
             Volatile.Write(ref _needsDepthMemory, true);
         }
     }
