@@ -125,22 +125,34 @@ internal sealed unsafe class FailureTests
         Assert.IsFalse(renderer.IsDeviceLost);
     }
 
-    /// <summary>The next frame can begin before Metal has called the handler.</summary>
+    /// <summary>The next frame can begin before Metal has called the handler of the device, and must not use the caches of a failed frame.</summary>
     [TestMethod]
-    public void TheDevice_KnowsTheReasonAtOnce()
+    public void TheDevice_CountsAtOnce_AndNotAgainInTheHandler()
     {
         using var device = GpuDevice.Instance.Adapter.CreateDevice();
         using var pass = new FailingPass();
         using var recording = device.CreateCommandBuffer();
         using var pool = new AutoreleasePool();
         var commands = device.Queue.CommandBuffer();
+
+        // Metal calls the handlers in their order, so the first one comes before the one of the device, and the last one after it
+        var (countBefore, needsDepthMemory) = (0, false);
+        using var isCounted = new ManualResetEventSlim();
+        using var first = new MTLCommandBufferHandler(_ =>
+        {
+            device.Refresh();
+            (countBefore, needsDepthMemory) = (device.Failures.Count, device.Failures.NeedsDepthMemory);
+        });
+        using var last = new MTLCommandBufferHandler(_ => isCounted.Set());
+        commands.AddCompletedHandler(first);
         recording.Begin(commands);
         recording.End();
         pass.Record(commands);
+        commands.AddCompletedHandler(last);
         commands.Commit();
-        commands.WaitUntilCompleted();
-        device.Refresh();
-        Assert.IsTrue(device.Failures.NeedsDepthMemory);
+        Assert.IsTrue(isCounted.Wait(TimeSpan.FromSeconds(30)));
+        Assert.AreEqual((1, true), (countBefore, needsDepthMemory));
+        Assert.AreEqual(1, device.Failures.Count);
     }
 
     [TestMethod]

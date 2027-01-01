@@ -53,7 +53,7 @@ internal static partial class GpuDevice
     public static void CheckMessages() => Assert.AreEqual(0, s_device?.Failures.Count ?? 0);
 
     /// <summary>Lets a device believe that it is lost.</summary>
-    public static void Lose(GraphicsDevice device) => device.Failures.Learn(MTLCommandBufferError.MTLCommandBufferErrorDeviceRemoved);
+    public static void Lose(GraphicsDevice device) => device.Failures.Add(MTLCommandBufferError.MTLCommandBufferErrorDeviceRemoved);
 
     [AssemblyCleanup]
     public static void Dispose()

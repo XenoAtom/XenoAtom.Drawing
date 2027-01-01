@@ -32,37 +32,30 @@ internal sealed unsafe class GpuFailures
     public bool NeedsDepthMemory => Volatile.Read(ref _needsDepthMemory);
 
     /// <summary>
-    /// Metal calls this on a thread of its own, when a command buffer of the application is completed. It does so once for each picture that was drawn with the
-    /// command buffer, and only the first call counts.
+    /// Counts a completed command buffer if it failed. Only the first call for it counts: Metal calls this on a thread of its own, once for each picture that was drawn
+    /// with the command buffer, and a frame that begins before that finds the failure itself.
     /// </summary>
     public void OnCompleted(MTLCommandBufferProtocol commands)
     {
-        if (commands.Status() == MTLCommandBufferStatus.MTLCommandBufferStatusError)
+        if (commands.Status() != MTLCommandBufferStatus.MTLCommandBufferStatusError)
         {
-            using var pool = new AutoreleasePool();
-            lock (_lock)
+            return;
+        }
+        using var pool = new AutoreleasePool();
+        lock (_lock)
+        {
+            // The mark is in the command buffer itself: another one can get the same address later
+            var owner = new ObjCObject(commands.Handle);
+            if (objc_getAssociatedObject(owner, (void*)_key).Handle == 0)
             {
-                // The mark is in the command buffer itself: another one can get the same address later
-                var owner = new ObjCObject(commands.Handle);
-                if (objc_getAssociatedObject(owner, (void*)_key).Handle != 0)
-                {
-                    return;
-                }
+                Add(GetCode(commands.Error()));
                 objc_setAssociatedObject(owner, (void*)_key, new(commands.Device().Handle), objc_AssociationPolicy.OBJC_ASSOCIATION_ASSIGN);
             }
-            Add(GetCode(commands.Error()));
         }
     }
 
-    /// <summary>Counts a failure.</summary>
+    /// <summary>Counts a failure, after it has used what the error says.</summary>
     public void Add(MTLCommandBufferError error)
-    {
-        Learn(error);
-        Interlocked.Increment(ref _count);
-    }
-
-    /// <summary>Uses what an error says, without counting it. This can happen several times for one error.</summary>
-    public void Learn(MTLCommandBufferError error)
     {
         if (error is MTLCommandBufferError.MTLCommandBufferErrorAccessRevoked or MTLCommandBufferError.MTLCommandBufferErrorDeviceRemoved)
         {
@@ -73,6 +66,7 @@ internal sealed unsafe class GpuFailures
             // The GPU of a virtual Mac hangs instead of saying that there were too many shapes. After a second time, macOS ignores the whole queue.
             Volatile.Write(ref _needsDepthMemory, true);
         }
+        Interlocked.Increment(ref _count);
     }
 
     public static MTLCommandBufferError GetCode(NSError error) => error.Handle == 0 ? MTLCommandBufferError.MTLCommandBufferErrorInternal : (MTLCommandBufferError)error.Code();

@@ -803,15 +803,7 @@ internal sealed unsafe class CommandRecording(GraphicsDevice device)
             using var pool = new AutoreleasePool();
             var error = native.Error();
             (FailedGeneration, Failure) = (Generation, GraphicsDevice.GetMessage(error));
-            var code = GpuFailures.GetCode(error);
-            if (IsExternal)
-            {
-                Device.Failures.Learn(code); // The handler counts it, maybe after the next frame
-            }
-            else
-            {
-                Device.Failures.Add(code);
-            }
+            Device.Failures.OnCompleted(native); // For a command buffer of the application, the handler can come after the next frame
             return true;
         }
         return status == MTLCommandBufferStatus.MTLCommandBufferStatusCompleted;
