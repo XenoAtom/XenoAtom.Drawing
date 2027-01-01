@@ -47,15 +47,17 @@ internal static class EdgeStudy
 
         using var manager = GraphicsManager.Create();
         using var device = GpuChoice.GetAdapter(manager).CreateDevice();
-        string[] linear = [VulkanSceneRenderer.GetName(true, BlendSpace.Linear), VulkanSceneRenderer.GetName(false, BlendSpace.Linear)];
-        foreach (var renderer in SceneRenderer.CreateAll(device, linear, Console.Error.WriteLine))
+        foreach (var renderer in SceneRenderer.CreateAll(device, [], Console.Error.WriteLine))
         {
-            Write(renderer.Name, content =>
+            if (!renderer.IsLinear) // The exact coverage is compared with the numbers of sRGB
             {
-                renderer.Submit(renderer.Canvas.CreatePicture(content.Draw), Matrix3x2F64.Identity);
-                renderer.Wait();
-                return renderer.ReadPixels();
-            });
+                Write(renderer.Name, content =>
+                {
+                    renderer.Submit(renderer.Canvas.CreatePicture(content.Draw), Matrix3x2F64.Identity);
+                    renderer.Wait();
+                    return renderer.ReadPixels();
+                });
+            }
             renderer.Dispose();
         }
 
