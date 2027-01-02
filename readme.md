@@ -1,4 +1,4 @@
-# XenoAtom.Drawing [![ci](https://github.com/XenoAtom/XenoAtom.Drawing/actions/workflows/ci.yml/badge.svg)](https://github.com/XenoAtom/XenoAtom.Drawing/actions/workflows/ci.yml)
+# XenoAtom.Drawing [![ci](https://github.com/XenoAtom/XenoAtom.Drawing/actions/workflows/ci.yml/badge.svg)](https://github.com/XenoAtom/XenoAtom.Drawing/actions/workflows/ci.yml) [![NuGet](https://img.shields.io/nuget/v/XenoAtom.Drawing.svg)](https://www.nuget.org/packages/XenoAtom.Drawing/)
 
 [![The logo and the name XenoAtom.Drawing beside a wall of pictures: a fox, fish, lanterns, a penguin, a heart and more](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/site/img/banner.png)](https://xenoatom.github.io/drawing/)
 
@@ -36,15 +36,15 @@ The window uses [Metal](https://xenoatom.github.io/drawing/docs/metal/) on a Mac
 
 ## 📦 Packages
 
-| Package | What it does |
-| :--- | :--- |
-| `XenoAtom.Drawing` | Records shapes and images, draws them on the processor, and [sends them to another process](https://xenoatom.github.io/drawing/docs/reading/#send-a-picture-to-another-process) |
-| `XenoAtom.Drawing.Vulkan` | Draws on the GPU, into a window or a texture |
-| `XenoAtom.Drawing.Metal` | The same with Metal, on a Mac with Apple silicon and macOS 26 |
-| `XenoAtom.Drawing.Text` | Finds fonts, and lays out text with HarfBuzz |
-| `XenoAtom.Drawing.Text.Words` | Finds the words of Thai, Lao, Khmer and Burmese |
-| `XenoAtom.Drawing.Svg` | Reads SVG files into pictures |
-| `XenoAtom.Drawing.Primitives` | Points, colors and paths. It comes with the others |
+| Package | Version | What it does |
+| :--- | :--- | :--- |
+| `XenoAtom.Drawing` | [![NuGet](https://img.shields.io/nuget/v/XenoAtom.Drawing.svg)](https://www.nuget.org/packages/XenoAtom.Drawing/) | Records shapes and images, draws them on the processor, and [sends them to another process](https://xenoatom.github.io/drawing/docs/reading/#send-a-picture-to-another-process) |
+| `XenoAtom.Drawing.Vulkan` | [![NuGet](https://img.shields.io/nuget/v/XenoAtom.Drawing.Vulkan.svg)](https://www.nuget.org/packages/XenoAtom.Drawing.Vulkan/) | Draws on the GPU, into a window or a texture |
+| `XenoAtom.Drawing.Metal` | [![NuGet](https://img.shields.io/nuget/v/XenoAtom.Drawing.Metal.svg)](https://www.nuget.org/packages/XenoAtom.Drawing.Metal/) | The same with Metal, on a Mac with Apple silicon and macOS 26 |
+| `XenoAtom.Drawing.Text` | [![NuGet](https://img.shields.io/nuget/v/XenoAtom.Drawing.Text.svg)](https://www.nuget.org/packages/XenoAtom.Drawing.Text/) | Finds fonts, and lays out text with HarfBuzz |
+| `XenoAtom.Drawing.Text.Words` | [![NuGet](https://img.shields.io/nuget/v/XenoAtom.Drawing.Text.Words.svg)](https://www.nuget.org/packages/XenoAtom.Drawing.Text.Words/) | Finds the words of Thai, Lao, Khmer and Burmese |
+| `XenoAtom.Drawing.Svg` | [![NuGet](https://img.shields.io/nuget/v/XenoAtom.Drawing.Svg.svg)](https://www.nuget.org/packages/XenoAtom.Drawing.Svg/) | Reads SVG files into pictures |
+| `XenoAtom.Drawing.Primitives` | [![NuGet](https://img.shields.io/nuget/v/XenoAtom.Drawing.Primitives.svg)](https://www.nuget.org/packages/XenoAtom.Drawing.Primitives/) | Points, colors and paths. It comes with the others |
 
 They need .NET 11. Use the same version for all of them. [Systems and versions](https://xenoatom.github.io/drawing/docs/getting-started/#systems) says what is tested.
 
