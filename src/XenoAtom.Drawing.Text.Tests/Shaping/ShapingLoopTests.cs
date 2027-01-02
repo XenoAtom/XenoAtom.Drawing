@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using XenoAtom.Drawing.Testing;
-using static XenoAtom.Interop.harfbuzz;
 
 namespace XenoAtom.Drawing.Text.Tests.Shaping;
 
@@ -12,11 +11,6 @@ public sealed class ShapingLoopTests
     [TestMethod]
     public void MarksInACircle_ComeToAnEnd()
     {
-        if (hb_version_atleast(15, 1, 0) == 0)
-        {
-            Assert.Inconclusive("HarfBuzz 15.0 never ends here. See what to do for a newer one in Directory.Packages.props.");
-        }
-
         // Nothing can stop a thread that hangs in native code, so this is another process.
         using var process = Process.Start("dotnet", [typeof(ShapingLoopTests).Assembly.Location, Argument]);
         var hasEnded = process.WaitForExit(TimeSpan.FromSeconds(60));

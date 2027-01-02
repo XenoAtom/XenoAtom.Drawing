@@ -127,10 +127,7 @@ var fox = new Font(face, 48, new FontOptions
 
 ## Fonts you do not trust
 
-> [!WARNING]
-> A crafted font can make the bundled HarfBuzz 15.0 loop forever. Load untrusted fonts and shape their text in a separate process that you can stop.
-
-Limit the download size too. For a web font you can also limit how large it may be when unpacked.
+Limit the download size. For a web font you can also limit how large it may be when unpacked.
 
 ```csharp
 static FontFace? ReadFont(byte[] file)
@@ -144,25 +141,16 @@ static FontFace? ReadFont(byte[] file)
 
 ## The native library
 
-`XenoAtom.Drawing.Text` brings HarfBuzz for Windows, macOS and Linux. To use your own HarfBuzz, take version 8.0 or later, and leave the bundled files out in the project of the application:
+`XenoAtom.Drawing.Text` brings HarfBuzz 15.1 for Windows, macOS and Linux, in the package [XenoAtom.Interop.harfbuzz](https://www.nuget.org/packages/XenoAtom.Interop.harfbuzz). It is the file `xenoatom_harfbuzz.dll`, `libxenoatom_harfbuzz.dylib` or `libxenoatom_harfbuzz.so` beside your application.
+
+With NativeAOT, HarfBuzz is linked into the executable and there is no such file. To ship the file instead, set this property in the project of the application:
 
 ```xml
-<ItemGroup>
-  <PackageReference
-      Include="HarfBuzzSharp.NativeAssets.Linux"
-      Version="*"
-      ExcludeAssets="all" />
-  <PackageReference
-      Include="HarfBuzzSharp.NativeAssets.macOS"
-      Version="*"
-      ExcludeAssets="all" />
-  <PackageReference
-      Include="HarfBuzzSharp.NativeAssets.Win32"
-      Version="*"
-      ExcludeAssets="all" />
-</ItemGroup>
+<PropertyGroup>
+  <XenoAtomInteropHarfbuzzStaticLinking>false</XenoAtomInteropHarfbuzzStaticLinking>
+</PropertyGroup>
 ```
 
-Put `harfbuzz.dll` on Windows or `libharfbuzz.0.dylib` on macOS beside the application. On Linux you can use the installed `libharfbuzz.so.0`. For another path, set `harfbuzz.HarfbuzzDllImporterResolver` in `XenoAtom.Interop` before loading the first font.
+To use your own HarfBuzz, take version 8.0 or later and set `harfbuzz.HarfbuzzDllImporterResolver` in `XenoAtom.Interop` before loading the first font. With NativeAOT, set the property above too.
 
 A change of HarfBuzz or Unicode version can change the glyphs and where lines end. Save the original text with your document.

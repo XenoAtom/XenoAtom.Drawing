@@ -550,7 +550,7 @@ public sealed unsafe class TextShaper : IDisposable
 
     /// <summary>
     /// Tests for a text where HarfBuzz 15 can say that a place is safe to cut although it is not. Cutting it shapes both sides again then, which is
-    /// always right. A newer HarfBuzz that passes the tests without this removes it.
+    /// always right. HarfBuzz 15.1.0 still needs all three cases. A newer one that passes the tests without this removes it.
     /// </summary>
     private static bool HasWrongFlags(in ShapingRequest request, bool isReversed, ReadOnlySpan<ShapedGlyph> glyphs)
     {
